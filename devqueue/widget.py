@@ -305,6 +305,7 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
         "GdipCreateFontFamilyFromName": [W, P, P], "GdipCreateFont": [P, F, I, I, P], "GdipDeleteFont": [P],
         "GdipDeleteFontFamily": [P], "GdipCreateStringFormat": [I, I, P], "GdipSetStringFormatAlign": [P, I],
         "GdipSetStringFormatLineAlign": [P, I], "GdipDeleteStringFormat": [P], "GdipDrawString": [P, W, I, P, P, P, P],
+        "GdipSetStringFormatTrimming": [P, I],
         "GdipDeleteGraphics": [P], "GdipDisposeImage": [P],
     }
     for name, argtypes in signatures.items():
@@ -353,7 +354,7 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
         return max(1, round(value * scale))
 
     height, gap = px(config["size"]), px(4)
-    widths = [px(58), px(68), px(96)]  # CPU, RAM, hàng đợi (ba cột: RUN | WAIT | OUT)
+    widths = [px(62), px(82), px(100)]  # CPU, RAM, hàng đợi (ba cột: RUN | WAIT | OUT); vừa "CPU 4.8GHz", "31.9/32G"
     width = sum(widths) + gap * 2
     state = {"s": summarize(None), "outside": None, "cpu": None, "times": None, "mem": None, "pos": (0, 0),
              "mhz": None,
@@ -412,7 +413,8 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
 
     family, fmt = P(), P()
     gp.GdipCreateFontFamilyFromName("Segoe UI", None, ctypes.byref(family))
-    gp.GdipCreateStringFormat(0x1000, 0, ctypes.byref(fmt))  # NoWrap
+    gp.GdipCreateStringFormat(0x1000 | 0x4000, 0, ctypes.byref(fmt))  # NoWrap | NoClip
+    gp.GdipSetStringFormatTrimming(fmt, 0)  # không bỏ bớt ký tự khi chữ chạm mép cột: số liệu luôn hiện đủ
     gp.GdipSetStringFormatAlign(fmt, 1)  # giữa theo chiều ngang
     gp.GdipSetStringFormatLineAlign(fmt, 1)  # giữa theo chiều dọc
     title_font, value_font = P(), P()
