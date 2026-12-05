@@ -3,24 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>X-DevQueu · Điều phối tài nguyên</title>
-<style>
-:root{color-scheme:dark;--bg:#11151d;--panel:#1b212c;--line:#30394b;--ink:#eef1f7;--muted:#a7b2c5;--heavy:#b0a1ff;--common:#70d8c4}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,sans-serif}
-main{max-width:1180px;margin:0 auto;padding:42px 28px 64px}header{display:flex;justify-content:space-between;gap:20px;align-items:center;margin-bottom:36px}
-.eyebrow{font-size:12px;letter-spacing:.16em;color:var(--common);font-weight:700}h1{font-size:32px;line-height:1.2;margin:10px 0}p{color:var(--muted);margin:8px 0}
-.badge{border:1px solid var(--line);padding:7px 12px;border-radius:20px;color:var(--common);white-space:nowrap}
-.grid{display:grid;grid-template-columns:1.35fr 1fr;gap:18px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:24px}
-h2{font-size:17px;margin:0 0 18px}.bar{height:22px;display:flex;border-radius:6px;overflow:hidden;margin:18px 0;background:var(--line)}.heavy{background:var(--heavy);width:0;transition:width .3s}.common{background:var(--common);width:0;transition:width .3s}
-.legend{display:flex;justify-content:space-between;gap:14px;font-size:14px}.legend strong{font-size:24px;display:block}.purple{color:var(--heavy)}.green{color:var(--common)}
-.numbers{display:grid;grid-template-columns:1fr 1fr;gap:20px}.numbers strong{display:block;font-size:25px}.small{font-size:13px;color:var(--muted)}
-.notice{margin:20px 0;padding:12px 16px;border:1px solid #65562a;background:#302919;border-radius:10px;display:none}
-.jobs{margin-top:22px}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left}th{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:500}
-th,td{padding:13px 12px;border-bottom:1px solid var(--line);vertical-align:top}th:first-child,td:first-child{padding-left:0}
-td.command{font:13px/1.6 ui-monospace,monospace;overflow-wrap:anywhere;min-width:240px}.state{display:inline-block;border-radius:5px;padding:2px 8px;background:#2b3445;white-space:nowrap}
-.state.running{color:var(--heavy);background:#37314e}.state.succeeded{color:var(--common);background:#213e38}.state.failed,.state.blocked{color:#ffb2aa;background:#492e31}
-.empty{padding:30px 0;color:var(--muted)}footer{margin-top:22px;color:var(--muted);font-size:12px}code{font-family:ui-monospace,monospace}button{font:inherit;background:#2d3544;color:var(--ink);border:1px solid var(--line);padding:8px 12px;border-radius:8px;cursor:pointer}
-@media(max-width:720px){main{padding:24px 16px}.grid{grid-template-columns:1fr}header{align-items:flex-start}h1{font-size:25px}.panel{padding:18px}.badge{font-size:11px}}
-</style>
+<link rel="stylesheet" href="/dashboard.css">
 </head>
 <body><main>
 <header><div><div class="eyebrow">DEVQUEUE / UBUNTU · WSL</div><h1>Mỗi tác vụ, đúng lượt.</h1><p>Luân phiên tác vụ nặng. Giữ phần tài nguyên cho các phiên còn lại.</p></div><span class="badge" id="connection">Đang kết nối</span></header>
@@ -32,23 +15,4 @@ td.command{font:13px/1.6 ui-monospace,monospace;overflow-wrap:anywhere;min-width
 <section class="panel jobs"><h2>Hàng đợi và lịch sử</h2><div class="scroll"><table><thead><tr><th>Phiên</th><th>Trạng thái</th><th>Tác vụ</th><th>RAM đã cấp</th><th>Mã thoát</th></tr></thead><tbody id="jobs"></tbody></table><div class="empty" id="empty">Chưa có tác vụ. Chạy <code>devq run -- npm test</code> trong phiên của bạn.</div></div></section>
 <footer>Chỉ những phiên/tác vụ đăng ký với DevQueue trong WSL này nằm trong ngân sách. RAM được xét trước mỗi lượt, không thu hồi từ phiên đang chạy. Màn hình chỉ đọc; dùng <code>devq cancel ID</code> để hủy. <span id="updated"></span></footer>
 </main>
-<script>
-const $=id=>document.getElementById(id);
-const labels={queued:"Đang chờ",running:"Đang chạy",succeeded:"Hoàn tất",failed:"Lỗi",cancelled:"Đã hủy",interrupted:"Gián đoạn",blocked:"Cần xử lý"};
-function bytes(value){return value==null?"—":(value/1073741824).toFixed(2)+" GiB"}
-function cell(row,value,className){const td=document.createElement("td");td.textContent=value;if(className)td.className=className;row.append(td);return td}
-async function refresh(){try{
- const response=await fetch("/api/status",{cache:"no-store"});const data=await response.json();if(!response.ok)throw new Error(data.error||"Không đọc được trạng thái");
- const p=data.policy,m=data.memory,active=p.active||data.jobs.some(j=>j.state==="running"||j.state==="blocked"),test=!p.enforcement;
- const actual=p.actual_cpu_percent||{},heavy=active?(test?p.heavy_cpu_percent:actual.heavy):0,common=test?p.common_cpu_percent:actual.common;
- const percent=value=>typeof value==="number"?Number(value.toFixed(2))+"%":"—";
- const width=value=>typeof value==="number"?Math.min(100,Math.max(0,value))+"%":"0%";
- $("connection").textContent=test?"CHẾ ĐỘ KIỂM THỬ":(p.quota_verified?"Đã kết nối":"Cần kiểm tra hạn mức");
- $("heavy-percent").textContent=percent(heavy);$("common-percent").textContent=percent(common);$("heavy-bar").style.width=width(heavy);$("common-bar").style.width=width(common);
- $("cpu-note").textContent=test?"Kiểm thử logic: không áp hạn mức CPU/RAM thực tế.":(!p.quota_verified?"Hạn mức đọc từ kernel chưa khớp chính sách hoặc chưa xác nhận được; xem trạng thái bên dưới.":(active?"Trần CPU đọc từ kernel cho các nhóm được quản lý; đây không phải số CPU đang sử dụng.":"Chưa có tác vụ nặng chạy. Trần CPU nhóm chung đã được xác nhận từ kernel."));
- $("heavy-ram").textContent=bytes(m.heavy_cap);$("common-ram").textContent=bytes(m.common_cap);$("grant-ram").textContent=bytes(m.allocatable);$("reserve-ram").textContent=bytes(m.reserve);
- const notice=data.error||data.waiting_reason||m.error||"";$("notice").textContent=notice;$("notice").style.display=notice?"block":"none";
- $("jobs").replaceChildren();for(const j of data.jobs.slice(0,60)){const row=document.createElement("tr");cell(row,j.session);const state=cell(row,"");const badge=document.createElement("span");badge.className="state "+j.state;badge.textContent=labels[j.state]||j.state;state.append(badge);const cmd=cell(row,j.command.join(" "),"command");cmd.title=j.id;cell(row,bytes(j.allocated_memory_bytes));cell(row,j.exit_code==null?"—":String(j.exit_code));$("jobs").append(row)}$("empty").style.display=data.jobs.length?"none":"block";$("updated").textContent="Cập nhật "+new Date().toLocaleTimeString("vi-VN")+".";
- }catch(error){$("connection").textContent="Mất kết nối";$("notice").textContent=error.message;$("notice").style.display="block";$("heavy-percent").textContent="—";$("common-percent").textContent="—";$("heavy-bar").style.width="0%";$("common-bar").style.width="0%";$("cpu-note").textContent="Chưa có số đo mới. Không thể xác nhận hạn mức khi mất kết nối."}}
-refresh();setInterval(refresh,1500);
-</script></body></html>
+<script src="/dashboard.js"></script></body></html>

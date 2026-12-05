@@ -159,7 +159,7 @@ raise AssertionError('Pass-through must replace the dispatcher')
         self.assertEqual(passed_state, self.state)
         self.assertEqual(vars(passed_args), {
             "command": [str(real), *literal], "session": None, "memory": None,
-            "timeout": 1800.0, "detach": False,
+            "timeout": None, "detach": False,
         })
         self.assertEqual(arguments.command, ["--", *literal])
 

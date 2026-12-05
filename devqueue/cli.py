@@ -32,7 +32,9 @@ def parser() -> argparse.ArgumentParser:
     run = sub.add_parser("run", help="Queue a noninteractive heavy command, stream logs, return its exit code.")
     run.add_argument("--session")
     run.add_argument("--memory", type=parse_size, help="Required maximum RAM, e.g. 4G; queues until it fits.")
-    run.add_argument("--timeout", type=float, default=1800, help="Execution timeout in seconds; excludes queue wait.")
+    run.add_argument("--timeout", type=float, default=None,
+                     help="Execution timeout in seconds; excludes queue wait. "
+                          "Default: config default_timeout_seconds, else 1800.")
     run.add_argument("--detach", action="store_true", help="Submit and print the job ID without waiting.")
     run.add_argument("command", nargs=argparse.REMAINDER)
     session = sub.add_parser("session", help="Start a common terminal/agent in the shared CPU group.")
@@ -100,25 +102,26 @@ def _follow(state: Path, job_id: str, wait: bool = True) -> int:
     while True:
         try:
             data = rpc(state, {"action": "logs", "id": job_id, "offset": offset})
-            if data["text"]:
+            chunk = base64.b64decode(data["data_base64"])
+            if chunk:
                 binary = getattr(sys.stdout, "buffer", None)
-                if binary is not None and "data_base64" in data:
-                    binary.write(base64.b64decode(data["data_base64"]))
+                if binary is not None:
+                    binary.write(chunk)
                     binary.flush()
                 else:
-                    sys.stdout.write(data["text"])
+                    sys.stdout.write(chunk.decode("utf-8", errors="replace"))
                     sys.stdout.flush()
             offset = data["offset"]
             if wait and data["state"] != last_state:
                 print(f"[devq] {job_id}: {data['state']}", file=sys.stderr)
                 last_state = data["state"]
-            if data["state"] in TERMINAL_STATES and not data["text"]:
+            if data["state"] in TERMINAL_STATES and not chunk:
                 if data.get("error"):
                     print(f"[devq] {data['error']}", file=sys.stderr)
                 return data["exit_code"] if data["exit_code"] is not None else (
                     130 if data["state"] == "cancelled" else 125
                 )
-            if not wait and not data["text"]:
+            if not wait and not chunk:
                 return 0
             if data["state"] == "blocked":
                 print(f"[devq] Resource cleanup is blocked: {data.get('error')}", file=sys.stderr)
@@ -155,11 +158,14 @@ def _run(state: Path, args) -> int:
         print("[devq] Nested command uses the existing CPU/RAM grant and deadline.", file=sys.stderr)
         # Replace this nested wrapper; the original cgroup and environment stay in effect.
         os.execvpe(command[0], command, dict(os.environ))
-    job = rpc(state, {
+    request = {
         "action": "submit", "session": args.session or os.environ.get("DEVQUEUE_SESSION", "default"),
         "command": command, "cwd": os.getcwd(), "env": dict(os.environ),
-        "memory_bytes": args.memory, "timeout": args.timeout,
-    })
+        "memory_bytes": args.memory,
+    }
+    if args.timeout is not None:
+        request["timeout"] = args.timeout
+    job = rpc(state, request)
     if args.detach:
         print(job["id"])
         return 0

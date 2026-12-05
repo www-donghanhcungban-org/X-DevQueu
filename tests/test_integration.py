@@ -8,6 +8,7 @@ where /sys/fs/cgroup is not mounted. Exact systemd quotas have separate tests.
 
 from __future__ import annotations
 
+import base64
 import json
 import errno
 import os
@@ -218,7 +219,7 @@ class DaemonCliIntegrationTests(unittest.TestCase):
         self.assertEqual(jobs[0]["exit_code"], 7)
         self.assertEqual(jobs[0]["state"], "failed")
         log = self.request({"action": "logs", "id": jobs[0]["id"], "offset": 0})
-        self.assertIn("output from test", log["text"])
+        self.assertIn("output from test", base64.b64decode(log["data_base64"]).decode())
 
     def test_nested_cli_reuses_one_grant_without_a_second_queue_entry(self) -> None:
         result = self.run_cli(
@@ -414,7 +415,7 @@ class DaemonWorkerIntegrationTests(unittest.TestCase):
         for job in jobs:
             self.assertEqual(self.wait_terminal(job["id"])["exit_code"], 0)
             data = self.daemon.handle({"action": "logs", "id": job["id"]})
-            self.assertIn("completed-" + job["session"], data["text"])
+            self.assertIn("completed-" + job["session"], base64.b64decode(data["data_base64"]).decode())
         records = [json.loads(line) for line in events.read_text().splitlines()]
         self.assertEqual(len(records), 6)
         self.assertEqual([record[1] for record in records], ["start", "end"] * 3)
@@ -426,7 +427,8 @@ class DaemonWorkerIntegrationTests(unittest.TestCase):
         second = self.submit([sys.executable, "-c", "print('after failure')"], "B")
         failed = self.wait_terminal(first["id"])
         self.assertEqual((failed["state"], failed["exit_code"]), ("failed", 7))
-        self.assertIn("failure log", self.daemon.handle({"action": "logs", "id": first["id"]})["text"])
+        self.assertIn("failure log", base64.b64decode(
+            self.daemon.handle({"action": "logs", "id": first["id"]})["data_base64"]).decode())
         self.assertEqual(self.wait_terminal(second["id"])["exit_code"], 0)
 
     def test_timeout_stops_real_process_and_returns_slot_to_idle(self) -> None:

@@ -104,7 +104,8 @@ class Daemon:
         with self.store.condition:
             jobs = self.store.list_jobs()
             current = next((self.store.get_job(j["id"]) for j in jobs if j["state"] in ("running", "blocked")), None)
-            metrics = self.backend.metrics(current) if current else {}
+        # systemctl can take seconds; never block submit/cancel/worker meanwhile.
+        metrics = self.backend.metrics(current) if current else {}
         return {
             "version": __version__,
             "daemon_pid": os.getpid(),
@@ -148,7 +149,12 @@ class Daemon:
                 raise ValueError("Memory request must be a positive integer in bytes.")
             if requested is not None and requested < os.sysconf("SC_PAGE_SIZE"):
                 raise ValueError("Memory request must be at least one operating-system page.")
-            timeout = float(message.get("timeout", self.config.get("default_timeout_seconds", 1800)))
+            raw_timeout = message.get("timeout")
+            if raw_timeout is None:
+                raw_timeout = self.config.get("default_timeout_seconds", 1800)
+            if isinstance(raw_timeout, bool) or not isinstance(raw_timeout, (int, float)):
+                raise ValueError("Timeout must be a number of seconds.")
+            timeout = float(raw_timeout)
             if not math.isfinite(timeout) or timeout <= 0:
                 raise ValueError("Timeout must be finite and positive.")
             if requested is not None:
@@ -188,8 +194,7 @@ class Daemon:
                     new_offset = stream.tell()
             except FileNotFoundError:
                 data, new_offset = b"", offset
-            return {"text": data.decode("utf-8", errors="replace"),
-                    "data_base64": base64.b64encode(data).decode("ascii"), "offset": new_offset,
+            return {"data_base64": base64.b64encode(data).decode("ascii"), "offset": new_offset,
                     "state": job.state, "exit_code": job.exit_code, "error": job.error}
         if action == "stop":
             self.stopping.set()

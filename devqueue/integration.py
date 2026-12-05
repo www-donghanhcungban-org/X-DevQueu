@@ -191,14 +191,24 @@ def _rc_block(script: Path) -> str:
     )
 
 
-def _shim(launcher: Path, state_dir: Path, tool: str) -> str:
+def _shim(launcher: Path, state_dir: Path, tool: str, shim_dir: Path) -> str:
     argv = [str(launcher), "--state-dir", str(state_dir), "auto", "dispatch", "--tool", tool, "--"]
-    return "#!/bin/sh\n" + SHIM_MARKER + "exec " + shlex.join(argv) + ' "$@"\n'
+    # If the launcher was removed, behave as the real tool instead of breaking it.
+    fallback = (
+        f"if [ ! -x {shlex.quote(str(launcher))} ]; then\n"
+        f"    __d={shlex.quote(str(shim_dir))}; __p=; __o=$IFS; IFS=:\n"
+        '    for __e in $PATH; do [ "$__e" = "$__d" ] || __p="${__p:+$__p:}$__e"; done\n'
+        "    IFS=$__o; PATH=$__p; export PATH\n"
+        f'    exec {tool} "$@"\n'
+        "fi\n"
+    )
+    return "#!/bin/sh\n" + SHIM_MARKER + fallback + "exec " + shlex.join(argv) + ' "$@"\n'
 
 
 def _bash_script(launcher: Path, state_dir: Path, shims: Path, rc_file: Path, tools: list[str]) -> str:
     command = shlex.join([str(launcher), "--state-dir", str(state_dir), "auto"])
     shim_q, bin_q = shlex.quote(str(shims)), shlex.quote(str(launcher.parent))
+    launcher_q = shlex.quote(str(launcher))
     lines = [
         SCRIPT_MARKER.rstrip("\n"),
         '# Only an interactive Bash should alter its startup or command lookup.',
@@ -218,7 +228,7 @@ def _bash_script(launcher: Path, state_dir: Path, shims: Path, rc_file: Path, to
             f'if ! builtin declare -F -- {tool} >/dev/null 2>&1 && ! builtin alias -- {tool} >/dev/null 2>&1 && [[ $(builtin type -t -- {tool}) != builtin ]]; then',
             # The function keyword keeps an existing alias from expanding the
             # name while Bash parses the body, before the guard can skip it.
-            f'    function {tool} {{ command {command} dispatch --tool {shlex.quote(tool)} -- "$@"; }}',
+            f'    function {tool} {{ if [[ -x {launcher_q} ]]; then command {command} dispatch --tool {shlex.quote(tool)} -- "$@"; else command {tool} "$@"; fi; }}',
             'fi',
         ])
     lines.extend([
@@ -299,7 +309,7 @@ def enable(launcher: Path, state_dir: Path, rc_file: Path | None = None) -> dict
         for tool in tools:
             path = shims / tool
             old = _check_managed_file(path, ("#!/bin/sh\n" + SHIM_MARKER).encode())
-            shim_updates.append((path, old, (_shim(launcher, state_dir, tool).encode(), 0o755)))
+            shim_updates.append((path, old, (_shim(launcher, state_dir, tool, shims).encode(), 0o755)))
         data = dict(previous or {})
         data.update({
             "managed_by": APP_ID, "format": FORMAT, "enabled": True,

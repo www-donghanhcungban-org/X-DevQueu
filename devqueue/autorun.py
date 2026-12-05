@@ -16,7 +16,7 @@ from typing import Mapping
 DEFAULT_TOOLS = (
     "npm", "pnpm", "yarn", "pytest", "py.test", "python", "python3",
     "cargo", "go", "make", "cmake", "ctest", "jest", "vitest", "tsc",
-    "eslint", "ruff", "mypy", "pre-commit", "lint-staged", "git",
+    "eslint", "ruff", "mypy", "pre-commit", "lint-staged",
 )
 _TOOL_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.\-]{0,63}\Z")
 _TASKS = frozenset({"test", "build", "lint", "check", "typecheck", "ci"})
@@ -241,7 +241,7 @@ def classify(tool: str, argv: list[str], extra_rules: list[dict] | None = None) 
         prefix = tuple(rule["args"])
         if tool == rule["tool"] and args[:len(prefix)] == prefix:
             return True
-    if tool not in DEFAULT_TOOLS or tool == "git":
+    if tool not in DEFAULT_TOOLS:
         return False
     if any(arg in {"--help", "-h", "--version"} for arg in args) or _watching(args):
         return False

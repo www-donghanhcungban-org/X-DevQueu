@@ -96,7 +96,7 @@ class CommandClassificationTests(unittest.TestCase):
         for tool, args in cases:
             with self.subTest(tool=tool, args=args):
                 self.assertFalse(classify(tool, args))
-        self.assertIn("git", DEFAULT_TOOLS)
+        self.assertNotIn("git", DEFAULT_TOOLS)
 
     def test_explicit_rules_match_literal_prefixes_and_override_defaults(self):
         rules = [

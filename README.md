@@ -28,7 +28,7 @@ git commit
 
 Terminal tự vào nhóm chung; các lệnh test/build được nhận diện tự chờ lượt nặng. `git commit` vẫn nhận bàn phím và mở editor như bình thường; những lệnh test/lint được hỗ trợ trong hook hiện có tự xin lượt. Mỗi terminal mới có tên phiên riêng. Không cần gõ `devq session` hoặc bọc `devq run` cho từng lệnh đã hỗ trợ.
 
-Xem [chế độ tự động, danh sách lệnh và giới hạn tích hợp](docs/AUTO_MODE.md). Dùng `devq auto status` để xem cấu hình, `devq status --watch` để xem hàng đợi, hoặc `devq dashboard` rồi mở `http://localhost:8765`.
+Xem [chế độ tự động, danh sách lệnh và giới hạn tích hợp](docs/AUTO_MODE.md). Dùng `devq auto status` để xem cấu hình, `devq status --watch` để xem hàng đợi, hoặc `devq dashboard` rồi mở địa chỉ (kèm token sau dấu `#`) mà lệnh in ra.
 
 DevQueue dành cho các phiên lập trình chạy trong **cùng một tài khoản Ubuntu trên WSL 2**. Các tác vụ nặng đăng ký trước khi chạy, đợi đến lượt, rồi chạy trong một nhóm tiến trình riêng. Editor, terminal và agent của những phiên khác vẫn hoạt động trong nhóm chung.
 
@@ -201,7 +201,7 @@ CPU và RAM cùng tham gia quyết định cấp lượt. Với RAM, nguyên t�
 - Nếu không đặt `--memory`, bộ điều phối tính ngân sách lúc cấp lượt theo phần khả dụng ở trên và không vượt phần 70% của nhóm nặng.
 - Phần dự phòng mặc định là giá trị lớn hơn giữa 512 MiB và 10% tổng bộ nhớ hiệu lực. Cần ít nhất 256 MiB có thể cấp cho một tác vụ mặc định.
 - Trần bộ nhớ chỉ đặt cho **nhóm tác vụ nặng mới** bằng `MemoryMax`. Ngân sách đã cấp cho tác vụ được giữ ổn định trong lượt đó; DevQueue không đặt `MemoryHigh` để điều tiết hoặc hạ hạn mức RAM của nhóm chung. Tiến trình vượt trần của chính tác vụ có thể bị Linux kết thúc; xem log và gửi lại với ngân sách phù hợp.
-- Timeout mặc định là 1.800 giây, tính từ khi bắt đầu thực thi; `--timeout` có thể thay đổi cho từng tác vụ.
+- Timeout mặc định là 1.800 giây, tính từ khi bắt đầu thực thi; đặt `default_timeout_seconds` trong `~/.config/devqueue/config.json` để đổi mặc định, hoặc `--timeout` cho từng tác vụ.
 
 Một tác vụ ở đầu hàng đợi cần nhiều RAM có thể tiếp tục chờ dù có các tác vụ nhỏ hơn đằng sau. Có thể hủy yêu cầu đó và gửi lại với ngân sách phù hợp; DevQueue không tự thay đổi yêu cầu đã gửi.
 
@@ -232,7 +232,7 @@ Dashboard cục bộ chỉ để xem trạng thái:
 devq dashboard --port 8765
 ```
 
-Mở địa chỉ `http://localhost:8765` trong trình duyệt. Dashboard chỉ bind vào địa chỉ loopback, không mở ra mạng LAN. Đóng terminal dashboard không làm dừng bộ điều phối.
+Mở đúng địa chỉ `http://localhost:8765/#<token>` mà lệnh in ra; token ngẫu nhiên theo từng lần chạy và bắt buộc để đọc `/api/status`, nên người dùng cục bộ khác không xem được lệnh của bạn. Dashboard chỉ bind vào địa chỉ loopback, không mở ra mạng LAN. Đóng terminal dashboard không làm dừng bộ điều phối.
 
 Hủy tác vụ đang chạy sẽ dừng nhóm tiến trình của tác vụ đó. Chỉ khi việc dọn nhóm hoàn tất, bộ điều phối mới trả lượt và khôi phục ngân sách CPU của nhóm chung. Nếu không xác nhận được việc dọn nhóm, hàng đợi dừng cấp lượt mới và báo trạng thái cần xử lý.
 

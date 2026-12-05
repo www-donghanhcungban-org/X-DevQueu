@@ -135,7 +135,7 @@ def dispatch(state: Path, args, run) -> int:
     ensure_running(state)
     os.environ["PATH"] = env["PATH"]
     return run(state, argparse.Namespace(command=[real, *command], session=None, memory=None,
-                                         timeout=1800.0, detach=False))
+                                         timeout=None, detach=False))
 
 
 _SHELL_HELPER = r'''import os, pathlib, sys

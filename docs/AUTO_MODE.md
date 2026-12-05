@@ -9,7 +9,7 @@ npm run build
 git commit
 ```
 
-Mỗi terminal tự vào nhóm chung và nhận tên phiên riêng. Các lệnh nặng được nhận diện tự gửi vào hàng đợi, giữ nguyên thư mục chạy, các đối số và môi trường công cụ. Nhiều terminal gửi cùng lúc sẽ luân phiên lượt nặng theo chính sách của bộ điều phối. Thời gian chạy mặc định của một lượt là 1.800 giây, không tính thời gian chờ.
+Mỗi terminal tự vào nhóm chung và nhận tên phiên riêng. Các lệnh nặng được nhận diện tự gửi vào hàng đợi, giữ nguyên thư mục chạy, các đối số và môi trường công cụ. Nhiều terminal gửi cùng lúc sẽ luân phiên lượt nặng theo chính sách của bộ điều phối. Thời gian chạy mặc định của một lượt là 1.800 giây (đổi bằng `default_timeout_seconds` trong `config.json`), không tính thời gian chờ.
 
 ## Điều gì tự động, điều gì vẫn là cấu hình một lần?
 
