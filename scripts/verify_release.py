@@ -40,7 +40,7 @@ def verify(directory: Path) -> dict:
         required = ["install.py", "scripts/setup_wsl.py", "scripts/verify_wsl.py",
                     "devqueue/dashboard.html", "README.md", "docs/WSL_DEPLOYMENT.md",
                     "docs/AUTO_MODE.md", "devqueue/auto_cli.py", "devqueue/integration.py",
-                    "devqueue/autorun.py", "scripts/verify_auto.py"]
+                    "devqueue/autorun.py", "scripts/verify_auto.py", "devqueue/widget.py"]
         for name in required:
             if not (app_source / name).is_file():
                 raise RuntimeError(f"Release is missing {name}")

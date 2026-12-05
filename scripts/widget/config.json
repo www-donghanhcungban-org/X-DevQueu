@@ -1,8 +1,0 @@
-{
-  "distro": "Ubuntu",
-  "command": "devq",
-  "intervalSeconds": 1,
-  "size": 40,
-  "offsetX": 0,
-  "offsetY": 0
-}
