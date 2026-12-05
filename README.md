@@ -244,7 +244,7 @@ devq widget status
 devq widget uninstall [--purge] # thoát widget, tắt tự khởi động; --purge xoá luôn thư mục cài
 ```
 
-Cả taskbar thành một **cảnh thiên nhiên động**: cá bơi, chim bay, thú chạy nhảy luồn qua các biểu tượng ứng dụng (biểu tượng vẫn bấm được như thường), tự đổi cảnh mỗi 5 phút (dưới nước, bờ biển, rừng, bầu trời, đồng cỏ). Chuột phải vào widget để đổi cảnh hoặc tắt; tắt hẳn bằng `"nature": false` trong `config.json`.
+Cả taskbar thành một **cảnh thiên nhiên động**: cá bơi, chim bay, thú chạy nhảy luồn qua các biểu tượng ứng dụng (biểu tượng vẫn bấm được như thường), tự đổi cảnh mỗi 5 phút (dưới nước, bờ biển, rừng, bầu trời, đồng cỏ, thảo nguyên). Biểu tượng ứng dụng được khoét đúng hình, chữ và biểu tượng trắng của khay, đồng hồ đổi sang xanh; ba ô số liệu trong suốt, nhãn xanh đậm. Chuột phải vào widget để đổi cảnh hoặc tắt; tắt hẳn bằng `"nature": false` trong `config.json`.
 
 Chạy lại `install` sau khi cập nhật devq để cập nhật widget; `config.json` đã chỉnh được giữ nguyên (trừ khi có `--reset-config`). Widget không đánh thức WSL khi WSL đang tắt. Chuột phải vào widget để làm mới hoặc thoát. Chi tiết và giới hạn: [docs/specs/taskbar-widget.md](docs/specs/taskbar-widget.md).
 

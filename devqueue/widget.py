@@ -12,7 +12,8 @@ CPU: % toàn máy Windows kèm xung nhịp (GHz). RAM: đã dùng/tổng RAM Win
 RUN = việc đang chạy trong hàng đợi, WAIT = việc đang chờ, OUT = tiến trình chạy ngoài hàng đợi
 (`devq outside`). Cột 0 việc màu xám, `!` đỏ khi không đọc được WSL. Nền và viền theo taskbar.
 Cả taskbar thành một cảnh thiên nhiên động (`widget_nature.py`): cá bơi, chim bay, thú chạy nhảy luồn qua các
-biểu tượng ứng dụng; đổi cảnh mỗi `natureMinutes` phút (dưới nước, bờ biển, rừng, bầu trời, đồng cỏ).
+biểu tượng ứng dụng; đổi cảnh mỗi `natureMinutes` phút (dưới nước, bờ biển, rừng, bầu trời, đồng cỏ, thảo
+nguyên). Khi cảnh đang phủ, ba ô trong suốt không viền, nhãn xanh đậm theo màu nền taskbar.
 Chuột phải: Làm mới, Đổi cảnh, Bật/tắt cảnh thiên nhiên, Thoát. Cấu hình tuỳ chọn: `config.json` cạnh file
 widget (xem DEFAULTS).
 """
@@ -418,46 +419,64 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
     gp.GdipCreateFont(family, F(height * 0.215), 1, 2, ctypes.byref(title_font))  # bold, pixel
     gp.GdipCreateFont(family, F(height * 0.40), 1, 2, ctypes.byref(value_font))
 
-    def label(value, font, rgb, x, y, wd, ht):
+    def label(value, font, rgb, x, y, wd, ht, glow=None):
+        if glow:  # quầng sáng quanh chữ: chữ đậm màu vẫn tách khỏi cảnh, kể cả cảnh tối (biển, rừng)
+            for reach, alpha in ((max(1.0, scale * 1.6), 34), (max(1.0, scale * 0.8), 96)):
+                halo = solid(glow, alpha)
+                for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (-0.7, -0.7), (0.7, -0.7), (-0.7, 0.7), (0.7, 0.7)):
+                    gp.GdipDrawString(gfx, value, -1, font, (F * 4)(x + dx * reach, y + dy * reach, wd, ht), fmt, halo)
+                gp.GdipDeleteBrush(halo)
         brush, rect = solid(rgb), (F * 4)(x, y, wd, ht)
         gp.GdipDrawString(gfx, value, -1, font, rect, fmt, brush)
         gp.GdipDeleteBrush(brush)
 
     def render():
-        theme = THEMES[state["light"]]
+        # Cảnh thiên nhiên đang phủ taskbar: ô trong suốt, không viền, nhãn xanh đậm như nền taskbar; số liệu dùng
+        # bảng màu đậm của nền sáng (cảnh phần lớn là trời, cỏ, cát) kèm quầng sáng để đọc được trên mọi cảnh.
+        clear = bool(panel and panel.enabled and panel.shown and not panel.paused)
+        ink, glow = (panel.ink, panel.glow) if clear else (None, None)
+        light = True if clear else state["light"]
+        theme = THEMES[light]
         gp.GdipGraphicsClear(gfx, 0)
         x, radius, pad = 0.0, height * 0.10, height * 0.22
-        for columns, cell in zip(boxes(state["s"], state["cpu"], state["light"], state["mhz"], state["mem"],
+        for columns, cell in zip(boxes(state["s"], state["cpu"], light, state["mhz"], state["mem"],
                                        state["outside"]), widths):
             card = rounded(x + 0.5, 0.5, cell - 1, height - 1, radius)
-            fill(card, solid(state["bg"] or theme["bg"], 255 if state["bg"] else theme["bg_alpha"]))  # nền = màu taskbar
-            if theme["shine"]:
-                fill(card, gradient(0, 0, 0, height, (255, 255, 255, theme["shine"]), (255, 255, 255, 3)))
-            pen = P()
-            gp.GdipCreatePen1(argb(theme["border"], theme["border_alpha"]), F(max(1.0, scale * 1.2)), 2,
-                              ctypes.byref(pen))
-            gp.GdipDrawPath(gfx, pen, card)  # viền
-            gp.GdipDeletePen(pen)
+            if clear:
+                fill(card, solid((0, 0, 0), 1))  # alpha 1: nhìn trong suốt nhưng vẫn nhận chuột (menu chuột phải)
+            else:
+                fill(card, solid(state["bg"] or theme["bg"], 255 if state["bg"] else theme["bg_alpha"]))  # nền = màu taskbar
+                if theme["shine"]:
+                    fill(card, gradient(0, 0, 0, height, (255, 255, 255, theme["shine"]), (255, 255, 255, 3)))
+                pen = P()
+                gp.GdipCreatePen1(argb(theme["border"], theme["border_alpha"]), F(max(1.0, scale * 1.2)), 2,
+                                  ctypes.byref(pen))
+                gp.GdipDrawPath(gfx, pen, card)  # viền
+                gp.GdipDeletePen(pen)
             gp.GdipDeletePath(card)
             column_w = cell / len(columns)
             for index, (title, value, rgb, fraction) in enumerate(columns):
                 left = x + index * column_w
-                if index:  # đường kẻ ngăn giữa hai cột
+                if index and not clear:  # đường kẻ ngăn giữa hai cột
                     divider = P()
                     gp.GdipCreatePen1(argb(theme["border"], theme["border_alpha"] // 2), F(max(1.0, scale)), 2,
                                       ctypes.byref(divider))
                     gp.GdipDrawLine(gfx, divider, F(left), F(height * 0.16), F(left), F(height * 0.84))
                     gp.GdipDeletePen(divider)
-                label(title, title_font, theme["title"], left, height * 0.07, column_w, height * 0.36)
-                label(value, value_font, rgb, left, height * 0.34, column_w, height * 0.40)
+                label(title, title_font, ink or theme["title"], left, height * 0.07, column_w, height * 0.36, glow)
+                if clear and rgb == theme["grey"]:  # số xám/trắng ("0", "--") đổi sang xanh như nhãn
+                    label(value, value_font, ink, left, height * 0.34, column_w, height * 0.40, glow)
+                else:
+                    label(value, value_font, rgb, left, height * 0.34, column_w, height * 0.40, glow)
                 bar_h, bar_y, bar_w = max(3.0, height * 0.075), height * 0.80, column_w - pad * 2
                 track = rounded(left + pad, bar_y, bar_w, bar_h, bar_h / 2)
-                fill(track, solid(theme["track"], theme["track_alpha"]))
+                # trên cảnh: rãnh sáng màu quầng, thấy được trên cả cảnh tối
+                fill(track, solid(glow, 140) if clear else solid(theme["track"], theme["track_alpha"]))
                 gp.GdipDeletePath(track)
                 if fraction is not None:
                     span = max(bar_h, bar_w * fraction)
                     bar = rounded(left + pad, bar_y, span, bar_h, bar_h / 2)
-                    shade = tuple(min(255, c + 45) for c in rgb) if not state["light"] else rgb
+                    shade = tuple(min(255, c + 45) for c in rgb) if not light else rgb
                     fill(bar, gradient(left + pad, 0, left + pad + span + 1, 0, (*rgb, 255), (*shade, 255)))
                     gp.GdipDeletePath(bar)
             x += cell + gap

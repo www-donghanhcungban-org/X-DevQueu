@@ -41,14 +41,14 @@ class ScheduleTest(unittest.TestCase):
     def test_scene_changes_on_each_clock_boundary(self):
         self.assertEqual(nature.schedule(0, 5), (0, 0, 0))
         self.assertEqual(nature.schedule(299.5, 5)[1], 0)
-        cycle, index, into = nature.schedule(300 * 7 + 12, 5)
-        self.assertEqual((cycle, index, into), (7, 2, 12))
+        cycle, index, into = nature.schedule(300 * 8 + 12, 5)
+        self.assertEqual((cycle, index, into), (8, 2, 12))
         self.assertEqual(nature.SCENES[nature.schedule(301, 5)[1]], "shore")
 
     def test_offset_skips_ahead_and_minutes_are_at_least_one(self):
         self.assertEqual(nature.schedule(0, 5, offset=1)[1], 1)
         self.assertEqual(nature.schedule(61, 0)[0], 1)
-        self.assertEqual(nature.schedule(300 * 5, 5)[1], 0)  # vòng lại cảnh đầu
+        self.assertEqual(nature.schedule(300 * len(nature.SCENES), 5)[1], 0)  # vòng lại cảnh đầu
 
     def test_every_scene_has_a_title(self):
         self.assertEqual(set(nature.TITLES), set(nature.SCENES))
@@ -136,10 +136,6 @@ class ShapesTest(unittest.TestCase):
         self.assertLess(nature.pitch(-5, 10, 1), 0)
         self.assertGreater(nature.pitch(-5, 10, -1), 0)
         self.assertEqual(nature.pitch(-100, 1, 1, limit=20), -20)
-        self.assertEqual(nature.leg_foot(0, 0.5, 20, 5), (10, 0))
-        x, y = nature.leg_foot(0.75, 0.5, 20, 5)
-        self.assertAlmostEqual(x, 0)
-        self.assertAlmostEqual(y, -5)
 
 
 class CanvasTest(unittest.TestCase):
@@ -309,16 +305,6 @@ class CreatureBehaviourTest(unittest.TestCase):
         fly.update(0.01, scene)
         self.assertGreater(fly.x, scene.w)
 
-    def test_deer_stops_to_graze(self):
-        scene = self.scene("forest")
-        deer = nature.Quad(scene, "deer", 0.0, 40, 90, 14, "walk", grazer=True)
-        deer.timer = 0.0
-        deer.update(0.05, scene)
-        self.assertFalse(deer.moving)
-        for _ in range(100):
-            deer.update(0.05, scene)
-        self.assertLess(deer.go, 0.1)
-
     def test_particles_recycle(self):
         ocean = self.scene("ocean")
         ocean.bubbles[0][1] = -10
@@ -375,11 +361,202 @@ class CreatureBehaviourTest(unittest.TestCase):
         self.assertIsNone(c.fog)
         self.assertEqual(c.depth, 0)
 
-    def test_unknown_coat_falls_back_to_species_colours(self):
+
+BG = (3, 43, 75)  # nền taskbar xanh navy như máy thật
+
+
+def bar_image(width, height, paint):
+    """Ảnh chụp taskbar BGRA tổng hợp: nền `BG`, `paint` = {(x, y): (r, g, b)}."""
+    pixels = bytearray(bytes((BG[2], BG[1], BG[0], 255)) * width * height)
+    for (x, y), (r, g, b) in paint.items():
+        i = (y * width + x) * 4
+        pixels[i:i + 3] = bytes((b, g, r))
+    return bytes(pixels)
+
+
+def alpha(image, width, x, y):
+    return image[(y * width + x) * 4 + 3]
+
+
+class IconCutTest(unittest.TestCase):
+    def test_ink_follows_a_dark_blue_taskbar_and_falls_back_to_navy(self):
+        self.assertEqual(nature.ink_color(BG), BG)
+        self.assertEqual(nature.ink_color((32, 32, 32)), nature.INK)  # xám tối: không phải xanh
+        self.assertEqual(nature.ink_color((100, 160, 250)), nature.INK)  # xanh nhưng quá sáng để làm chữ
+        self.assertEqual(nature.ink_color(None), nature.INK)
+
+    def test_spans_merge_into_rectangles_down_the_rows(self):
+        rects = nature.cut_rects([[(1, 3)], [(1, 3), (5, 6)], [(5, 6)], []])
+        self.assertEqual(rects, [(1, 0, 2, 2), (5, 1, 1, 2)])
+        self.assertEqual(nature.cut_rects([]), [])
+
+    def test_coloured_icon_is_cut_to_its_core_with_a_soft_rim(self):
+        width, height = 30, 12
+        paint = {(x, y): (220, 40, 40) for x in range(16, 23) for y in range(3, 9)}
+        paint[(23, 5)] = (24, 66, 80)  # mép chống răng cưa: lệch giữa ngưỡng `lo` và `core`
+        paint[(15, 5)] = (3, 68, 75)  # lệch ít nhưng sát lõi: vẫn là mép
+        paint[(19, 11)] = (3, 73, 75)  # lệch ít, xa lõi: nền
+        for x in range(10, 13):  # ô sáng rất mờ của ứng dụng đang mở: bỏ qua
+            for y in range(1, 11):
+                paint[(x, y)] = (22, 59, 88)
+        rects, image = nature.cut_cluster(bar_image(width, height, paint), width, 0, width, 0, height, BG, BG)
+        self.assertEqual(rects, [(16, 3, 7, 6)])
+        self.assertTrue(0 < alpha(image, width, 23, 5) < 0.6 * 255)
+        self.assertGreater(alpha(image, width, 15, 5), 0)
+        self.assertEqual(alpha(image, width, 19, 11), 0)
+        self.assertEqual(alpha(image, width, 18, 5), 0)  # lõi là lỗ khoét, không vẽ đè
+        self.assertFalse(any(alpha(image, width, x, y) for x in range(9, 14) for y in range(height)))
+
+    def test_white_glyphs_are_redrawn_in_ink_with_a_glow_instead_of_cut(self):
+        width, height = 20, 10
+        paint = {(x, y): (255, 255, 255) for x in range(6, 9) for y in range(3, 7)}
+        paint[(9, 4)] = (130, 150, 165)  # mép chữ trắng nửa phủ
+        rects, image = nature.cut_cluster(bar_image(width, height, paint), width, 2, 18, 1, height, BG, (16, 52, 120),
+                                          spread=2)
+        self.assertEqual(rects, [])
+        w = 16
+        i = ((4 - 1) * w + (7 - 2)) * 4
+        self.assertEqual(tuple(image[i:i + 4]), (120, 52, 16, 255))  # BGRA nhân sẵn alpha: đúng màu mực
+        self.assertTrue(0 < alpha(image, w, 7 - 2 + 3, 4 - 1) < 255)  # quầng sáng loang ra ngoài nét
+        self.assertTrue(0 < alpha(image, w, 7 - 2 + 4, 4 - 1) < alpha(image, w, 7 - 2 + 3, 4 - 1))  # xa hơn mờ hơn
+        self.assertEqual(alpha(image, w, 0, 8), 0)
+
+
+class RigTest(unittest.TestCase):
+    def test_vector_helpers(self):
+        x, y = nature.rot((10, 0), 90)
+        self.assertAlmostEqual(x, 0)
+        self.assertAlmostEqual(y, 10)
+        self.assertEqual(nature.along((0, 0), (10, 20), 0.5), (5, 10))
+        pts = nature.chain((0, 0), (0, 90), (5, 3))
+        self.assertAlmostEqual(pts[1][0], -5)
+        self.assertAlmostEqual(pts[2][1], 3)
+
+    def test_spline_passes_through_keys_and_holds_the_ends(self):
+        keys = ((0, (0.0,)), (0.5, (10.0,)), (1, (0.0,)))
+        self.assertEqual(nature.spline(keys, -1), (0.0,))
+        self.assertAlmostEqual(nature.spline(keys, 0.5)[0], 10)
+        self.assertGreater(nature.spline(keys, 0.25)[0], 4)
+        self.assertEqual(nature.spline(keys, 2), (0.0,))
+
+    def test_every_species_draws_every_gait_and_grazes(self):
+        for kind, sp in nature.BEASTS.items():
+            for gait in sp["speeds"]:
+                for phase in (0.0, 0.37, 0.81):
+                    with self.subTest(kind=kind, gait=gait, phase=phase):
+                        pose = nature.beast_pose(sp, gait, phase, graze=0.5 if gait == "stand" else 0.0)
+                        self.assertEqual(len(pose["feet"]), 4)
+                        c = nature.Recorder()
+                        nature.draw_beast(c, sp, pose)
+                        self.assertEqual(c.depth, 0)
+                        self.assertGreater(len(c.ops), 30)
+
+    def test_pose_mix_is_halfway(self):
+        sp = nature.BEASTS["horse"]
+        a, b = nature.beast_pose(sp, "walk", 0.2), nature.beast_pose(sp, "gallop", 0.2)
+        mid = nature.mix_pose(a, b, 0.5)
+        self.assertAlmostEqual(mid["rise"], (a["rise"] + b["rise"]) / 2)
+
+    def test_coats_patterns_and_species_without_marks(self):
         c = nature.Recorder()
-        nature.draw_quad(c, nature.QUADS["fox"], "trot", 0.3, 18)
-        nature.draw_quad(c, nature.QUADS["horse"], "gallop", 0.7, 48, coat=((1, 1, 1), (2, 2, 2), (3, 3, 3)))
-        nature.draw_quad(c, nature.QUADS["deer"], "walk", 0.1, -48, antlers=True)
+        sp = nature.BEASTS["horse"]
+        for coat in nature.HORSE_COATS:
+            nature.draw_beast(c, sp, nature.beast_pose(sp, "canter", 0.3), coat)
+        pinto = nature.scaled(sp, "pinto", 1.0, 1.0, pattern="pinto")
+        nature.draw_beast(c, pinto, nature.beast_pose(pinto, "trot", 0.6))
+        elephant = nature.BEASTS["elephant"]
+        nature.draw_beast(c, elephant, nature.beast_pose(elephant, "walk", 0.1), {"tusks": False})
+        self.assertEqual(c.depth, 0)
+        self.assertEqual(nature.body_marks("horse"), [])
+        self.assertEqual(nature.body_marks("zebra"), nature.body_marks("zebra"))  # cố định theo loài
+
+
+class BeastTest(unittest.TestCase):
+    def setUp(self):
+        self.scene = nature.make_scene("meadow", 1000, 3)
+
+    def test_speeding_up_walks_then_trots_then_gallops_without_sliding(self):
+        horse = nature.Beast(self.scene, "horse", 0.0, 46, 90)
+        horse.task, horse.timer, horse.v = "gallop", 1e9, 0.0
+        seen = []
+        for _ in range(400):
+            horse.update(0.02, self.scene)
+            if not seen or seen[-1] != horse.gait:
+                seen.append(horse.gait)
+        self.assertEqual(seen[-1], "gallop")
+        self.assertLess(seen.index("walk"), seen.index("trot"))
+        self.assertLess(seen.index("trot"), seen.index("gallop"))
+        self.assertEqual(horse.prev, "gallop")
+        phase = horse.phase
+        horse.update(0.02, self.scene)
+        # pha bước tăng đúng bằng quãng đi / độ dài một chu kỳ bước: móng không trượt
+        self.assertAlmostEqual((horse.phase - phase) % 1.0 * horse.travel("gallop"), 0.02 * horse.v, places=6)
+        self.assertEqual(horse.travel("stand"), horse.travel("walk"))
+
+    def test_grazing_lowers_the_head_slowly(self):
+        deer = nature.Beast(self.scene, "deer", 0.0, 40, 90)
+        deer.task, deer.timer = "graze", 1e9
+        deer.update(0.5, self.scene)
+        self.assertAlmostEqual(deer.graze, 0.4)
+        self.assertEqual(deer.want(), 0.0)
+
+    def test_frame_key_has_one_inbetween_pose(self):
+        zebra = nature.Beast(self.scene, "zebra", 0.33, 40, 90)
+        self.assertEqual(zebra.z, 0.3)  # độ xa làm tròn để cả đàn chung ảnh đệm
+        zebra.gait, zebra.prev = "trot", "walk"
+        for blend, expect in ((0.1, ("walk", "walk", 1.0)), (0.5, ("trot", "walk", 0.5)), (0.9, ("trot", "trot", 1.0))):
+            zebra.blend = blend
+            gait, _, prev, mix, _ = zebra.frame()
+            self.assertEqual((gait, prev, mix), expect)
+        c = Sprites()
+        zebra.draw(c)
+        self.assertIs(c.sprites[0][0], nature.look("zebra", None))
+        self.assertIsNot(nature.look("horse", {"blaze": True}), nature.look("horse", None))
+        self.assertIs(nature.look("horse", {"blaze": True}), nature.look("horse", {"blaze": True}))
+
+    def test_task_choice_survives_rounding_past_the_last_weight(self):
+        sheep = nature.Beast(self.scene, "sheep", 0.0, 30, 90, plan=(("walk", 0.1, 1, 1), ("trot", 0.2, 2, 2)))
+        sheep.rng = FixedRandom(1.0)
+        sheep.choose()
+        self.assertEqual((sheep.task, sheep.timer), ("trot", 2))
+
+
+class BirdAndSeaTest(unittest.TestCase):
+    def test_every_bird_flaps_glides_and_is_seen_from_above_and_below(self):
+        for kind, sp in nature.BIRDS.items():
+            x0, y0, x1, y1 = nature.bird_bounds(sp)
+            self.assertTrue(x0 < x1 and y0 < y1)
+            for phase, glide, view in ((0.0, 0.0, 28.0), (0.5, 0.0, -30.0), (0.3, 1.0, 28.0)):
+                with self.subTest(kind=kind, phase=phase, glide=glide, view=view):
+                    c = nature.Recorder()
+                    nature.draw_bird(c, sp, phase, glide, view)
+                    self.assertEqual(c.depth, 0)
+
+    def test_sparrow_folds_its_wings_and_dips_between_bursts(self):
+        scene = nature.make_scene("meadow", 1000, 3)
+        bird = nature.Flyer(scene, "sparrow", 0.0, 14, 40, 60)
+        bird.gliding, bird.glide, bird.rng = True, 1.0, FixedRandom(0.99)
+        y0 = bird.y0
+        bird.update(0.5, scene)
+        self.assertGreater(bird.y0, y0)  # gập cánh thì rơi
+        bird.gliding, bird.glide = False, 0.0
+        bird.update(0.5, scene)
+        self.assertLess(bird.y0, y0 + 7)  # vỗ cánh thì vọt lên
+
+    def test_dolphin_pod_swims_together_and_seahorse_hovers(self):
+        scene = nature.make_scene("ocean", 1200, 5)
+        pod = nature.Swimmer(scene, "dolphin", 0.3, 58, 40, 34, count=3)
+        self.assertEqual(len(pod.members), 3)
+        pod.update(0.1, scene)
+        c = Sprites()
+        pod.draw(c)
+        self.assertEqual(len(c.sprites), 3)
+        horse = nature.Seahorse(scene, 0.1, 30, 400, 75)
+        for _ in range(100):
+            horse.update(0.1, scene)
+            self.assertLess(abs(horse.x - 400), 7)
+            self.assertLess(abs(horse.y - 75), 5)
+        horse.draw(c)
         self.assertEqual(c.depth, 0)
 
 

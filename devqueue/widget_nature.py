@@ -1,10 +1,12 @@
 """Cảnh thiên nhiên động phủ cả taskbar: cá bơi, chim bay, thú chạy nhảy luồn qua các biểu tượng ứng dụng.
 
-Năm cảnh luân phiên đúng mốc mỗi `natureMinutes` phút (mặc định 5): dưới nước, bờ biển, rừng, bầu trời,
-đồng cỏ; chuyển cảnh bằng hoà tan. Mọi hình là vector (đường cong Bézier, dải màu, đổ bóng) vẽ bằng GDI+,
-không cần ảnh hay thư viện ngoài. Mỗi biểu tượng của taskbar (ứng dụng, khay, đồng hồ) được khoét thành một ô
-trong suốt để biểu tượng thật vẫn hiện và vẫn bấm được; con vật ở xa lượn sau các ô, con vật ở gần lướt trước. Phần mô tả cảnh (hình dạng, chuyển động) chỉ nói chuyện với lớp `Canvas`
-nên test được trên mọi hệ điều hành; phần vẽ thật (`GdipCanvas`, `Panel`) chỉ chạy trên Windows.
+Sáu cảnh luân phiên đúng mốc mỗi `natureMinutes` phút (mặc định 5): dưới nước, bờ biển, rừng, bầu trời,
+đồng cỏ, thảo nguyên; chuyển cảnh bằng hoà tan. Mọi hình là vector (đường cong Bézier, dải màu, đổ bóng) vẽ bằng
+GDI+, không cần ảnh hay thư viện ngoài. Biểu tượng ứng dụng trên taskbar được khoét đúng hình (không ô, không
+viền) để biểu tượng thật vẫn hiện và vẫn bấm được; chữ và biểu tượng trắng (khay, đồng hồ) được vẽ lại bằng màu
+xanh. Con vật ở xa lượn sau biểu tượng, con vật ở gần lướt trước. Phần mô tả cảnh (hình dạng, chuyển động) chỉ
+nói chuyện với lớp `Canvas` nên test được trên mọi hệ điều hành; phần vẽ thật (`GdipCanvas`, `Panel`) chỉ chạy
+trên Windows.
 
     python widget_nature.py preview out.png [--scene ocean] [--width 900] [--height 50] [--time 12]
 """
@@ -18,8 +20,9 @@ from collections import namedtuple
 from pathlib import Path
 
 TAU = math.tau
-SCENES = ("ocean", "shore", "forest", "sky", "meadow")
-TITLES = {"ocean": "Dưới nước", "shore": "Bờ biển", "forest": "Rừng", "sky": "Bầu trời", "meadow": "Đồng cỏ"}
+SCENES = ("ocean", "shore", "forest", "sky", "meadow", "savanna")
+TITLES = {"ocean": "Dưới nước", "shore": "Bờ biển", "forest": "Rừng", "sky": "Bầu trời", "meadow": "Đồng cỏ",
+          "savanna": "Thảo nguyên"}
 FADE_SECONDS = 2.5
 
 Linear = namedtuple("Linear", "x1 y1 x2 y2 stops")  # dải màu thẳng; stops = ((vị trí 0..1, màu), ...)
@@ -105,6 +108,141 @@ def busy_columns(pixels: bytes, width: int, rows: list[int], reference: tuple, t
                 if abs(pixels[i] - blue) + abs(pixels[i + 1] - green) + abs(pixels[i + 2] - red) > threshold:
                     busy[x] = True
     return busy
+
+
+INK = (16, 52, 120)  # xanh đậm thay cho chữ và biểu tượng trắng khi nền taskbar không phải màu xanh
+GLOW = (236, 244, 255)  # quầng sáng mờ quanh chữ xanh để vẫn đọc được trên cảnh tối (biển đêm, rừng)
+
+
+def ink_color(background: tuple | None) -> tuple:
+    """Màu vẽ lại chữ/biểu tượng trắng: chính màu nền taskbar nếu nó là xanh đậm, không thì xanh `INK`."""
+    if background:
+        red, green, blue = background
+        if blue >= red + 16 and blue >= green and 0.299 * red + 0.587 * green + 0.114 * blue < 110:
+            return tuple(background)
+    return INK
+
+
+def cut_rects(spans: list[list[tuple[int, int]]]) -> list[tuple[int, int, int, int]]:
+    """Gộp các đoạn ngang theo từng hàng thành hình chữ nhật (x, y, rộng, cao): đoạn giống hệt ở hàng kế tiếp
+    thì kéo dài hình chữ nhật xuống thay vì thêm hình mới."""
+    done: list[tuple[int, int, int, int]] = []
+    open_: dict[tuple[int, int], list[int]] = {}
+    for y, row in enumerate(spans + [[]]):
+        keep = {}
+        for span in row:
+            if span in open_:
+                keep[span] = open_.pop(span)
+                keep[span][1] += 1
+            else:
+                keep[span] = [y, 1]
+        done.extend((a, top, b - a, height) for (a, b), (top, height) in open_.items())
+        open_ = keep
+    return sorted(done, key=lambda r: (r[1], r[0]))
+
+
+def cut_cluster(pixels: bytes, width: int, x0: int, x1: int, y0: int, y1: int, background: tuple, ink: tuple,
+                lo: int = 46, core: int = 56, white: float = 0.8, spread: int = 1) -> tuple[list, bytearray]:
+    """Tách một cụm biểu tượng của ảnh chụp taskbar (BGRA rộng `width`, nền `background` RGB) trong khung
+    [x0, x1) × [y0, y1). Trả về (lỗ khoét [(x, y, rộng, cao)], ảnh BGRA nhân sẵn alpha cỡ khung), toạ độ tính
+    từ góc khung.
+
+    Cụm chia thành mảnh theo các cột liền nhau khác nền (lệch tổng ba kênh ≥ `lo`; ô sáng khi rê chuột thấp hơn).
+    Mảnh gần như toàn trắng/xám (chữ, đồng hồ, biểu tượng khay) không khoét mà vẽ lại bằng màu `ink` với quầng
+    sáng mờ loang `spread` điểm ảnh; mảnh có màu (biểu tượng ứng dụng) khoét đúng phần lõi (lệch ≥ `core`) để biểu tượng thật hiện qua
+    và vẫn đổi trạng thái tức thì, viền chống răng cưa mỏng vẽ lại từ ảnh chụp cho mép mượt."""
+    w, h = x1 - x0, y1 - y0
+    br, bgr, bb = background
+    room = (max(1, 255 - br), max(1, 255 - bgr), max(1, 255 - bb))
+    dist, cover, neutral = [0] * (w * h), [0.0] * (w * h), [False] * (w * h)
+    used = [False] * w
+    for y in range(h):
+        base = ((y0 + y) * width + x0) * 4
+        row = pixels[base:base + w * 4]
+        blues, greens, reds = row[0::4], row[1::4], row[2::4]
+        if (max(abs(max(blues) - bb), abs(min(blues) - bb)) + max(abs(max(greens) - bgr), abs(min(greens) - bgr)) +
+                max(abs(max(reds) - br), abs(min(reds) - br))) < lo:
+            continue  # cả hàng là nền: bỏ qua nhanh
+        for x in range(w):
+            b, g, r = blues[x], greens[x], reds[x]
+            d = abs(b - bb) + abs(g - bgr) + abs(r - br)
+            if d < lo // 3:
+                continue
+            k = y * w + x
+            cr, cg, cb = (r - br) / room[0], (g - bgr) / room[1], (b - bb) / room[2]
+            low, high = min(cr, cg, cb), max(cr, cg, cb)
+            cover[k] = (cr + cg + cb) / 3
+            if low > 0 and high - low < 0.05 and high < 0.2:
+                continue  # lớp trắng rất mờ: ô sáng và viền ô khi rê chuột hay ứng dụng đang mở, không phải biểu tượng
+            dist[k], neutral[k] = d, low > 0.1 and high - low < 0.2
+            if d >= lo:
+                used[x] = True
+    rects: list[tuple[int, int, int, int]] = []
+    image = bytearray(w * h * 4)
+    x = 0
+    while x < w:
+        if not used[x]:
+            x += 1
+            continue
+        start = x
+        while x < w and used[x]:
+            x += 1
+        weight = whiteish = 0
+        for y in range(h):
+            for k in range(y * w + start, y * w + x):
+                if dist[k] >= lo:
+                    weight += dist[k]
+                    whiteish += dist[k] if neutral[k] else 0
+        if whiteish >= white * weight:
+            _glyph(image, w, h, max(0, start - spread), min(w, x + spread), cover, ink, spread)
+        else:
+            rects.extend(_icon(image, pixels, width, x0, y0, w, h, start, x, dist, lo, core))
+    return rects, image
+
+
+def _glyph(image: bytearray, w: int, h: int, a: int, b: int, cover: list, ink: tuple, spread: int) -> None:
+    """Vẽ lại chữ trắng bằng màu `ink` (độ phủ = độ trắng) trên quầng sáng `GLOW` loang `spread` điểm ảnh."""
+    alpha = [[clamp((cover[y * w + x] - 0.1) / 0.75) for x in range(a, b)] for y in range(h)]
+    n = b - a
+    halos = []
+    for reach in range(1, spread + 1):  # loang ngang rồi dọc, mỗi vòng xa hơn mờ hơn
+        wide = [[max(row[max(0, i - reach):i + reach + 1]) for i in range(n)] for row in alpha]
+        halos.append((0.62 * (spread + 1 - reach) / spread,
+                      [[max(row[i] for row in wide[max(0, y - reach):y + reach + 1]) for i in range(n)] for y in range(h)]))
+    for y in range(h):
+        for i in range(n):
+            ia, ga = alpha[y][i], max(level * grid[y][i] for level, grid in halos)
+            if ga <= 0:
+                continue
+            out, k = ia + ga * (1 - ia), (y * w + a + i) * 4
+            image[k:k + 4] = bytes((round(ink[2] * ia + GLOW[2] * ga * (1 - ia)), round(ink[1] * ia + GLOW[1] * ga * (1 - ia)),
+                                    round(ink[0] * ia + GLOW[0] * ga * (1 - ia)), round(out * 255)))
+
+
+def _icon(image: bytearray, pixels: bytes, width: int, x0: int, y0: int, w: int, h: int, a: int, b: int,
+          dist: list, lo: int, core: int) -> list:
+    """Lõi biểu tượng có màu thành lỗ khoét. Mép mờ chép từ ảnh chụp, nửa trong suốt: điểm lệch giữa `lo` và
+    `core`, và điểm lệch ít hơn nhưng nằm sát lõi (răng cưa ngoài cùng)."""
+    spans: list[list[tuple[int, int]]] = []
+    faint, a, b = lo // 3, max(0, a - 1), min(w, b + 1)  # thêm một cột mỗi bên: răng cưa ngoài cùng của mảnh
+    for y in range(h):
+        row, start = [], None
+        for x in range(a, b + 1):
+            d = dist[y * w + x] if x < b else 0
+            if d >= core and start is None:
+                start = x
+            elif d < core and start is not None:
+                row.append((start, x))
+                start = None
+            if faint <= d < core and (d >= lo or any(
+                    0 <= xx < w and 0 <= yy < h and dist[yy * w + xx] >= core
+                    for xx, yy in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)))):
+                alpha = 0.6 * (d - faint) / (core - faint)
+                i, j = (y * w + x) * 4, ((y0 + y) * width + x0 + x) * 4
+                image[i:i + 4] = bytes((round(pixels[j] * alpha), round(pixels[j + 1] * alpha),
+                                        round(pixels[j + 2] * alpha), round(alpha * 255)))
+        spans.append(row)
+    return cut_rects(spans)
 
 
 # ---------------------------------------------------------------- hình
@@ -534,96 +672,516 @@ class Jelly(Creature):
                  (255, 255, 255, 110), 1.6)
 
 
-# ---------------------------------------------------------------- chim bay
+# ---------------------------------------------------------------- cá heo, cá mập, cá đuối, cá ngựa
 
-BIRDS = {
-    "gull": dict(span=92, chord=22, sweep=0.5, body=(246, 247, 250), belly=(255, 255, 255), wing=(170, 180, 192),
-                 tip=(24, 24, 28), tip_at=0.72, beak=(246, 196, 40), tail="fan", flap=5.0),
-    "eagle": dict(span=118, chord=34, sweep=0.3, body=(70, 46, 26), belly=(56, 36, 20), wing=(72, 48, 28),
-                  tip=(30, 22, 16), tip_at=0.8, beak=(250, 196, 30), head=(248, 248, 244), tail="fan",
-                  tail_color=(250, 250, 246), fingers=True, flap=2.6),
-    "goose": dict(span=96, chord=26, sweep=0.4, body=(126, 112, 96), belly=(214, 206, 192), wing=(110, 98, 84),
-                  tip=(52, 46, 40), tip_at=0.75, beak=(26, 26, 26), neck=True, tail="fan", flap=4.2),
-    "swallow": dict(span=80, chord=16, sweep=0.75, body=(22, 40, 92), belly=(244, 236, 226), wing=(20, 32, 70),
-                    tip=(14, 20, 44), tip_at=0.8, beak=(20, 20, 20), throat=(196, 84, 40), tail="fork", flap=8.0),
-    "sparrow": dict(span=66, chord=20, sweep=0.35, body=(138, 98, 62), belly=(224, 210, 186), wing=(118, 82, 50),
-                    tip=(70, 50, 34), tip_at=0.75, beak=(60, 48, 40), tail="fan", flap=11.0),
+def body_outline(spine, top, bottom) -> list:
+    """Viền thân dọc một sống lưng cong: mỗi điểm sống có bề dày trên/dưới riêng (thân cá heo, cá mập)."""
+    upper, lower, n = [], [], len(spine)
+    for i, (x, y) in enumerate(spine):
+        ax, ay = spine[max(i - 1, 0)]
+        bx, by = spine[min(i + 1, n - 1)]
+        length = math.hypot(bx - ax, by - ay) or 1.0
+        nx, ny = (by - ay) / length, -(bx - ax) / length  # pháp tuyến hướng lên (sống lưng đi từ mũi về đuôi)
+        upper.append((x - nx * top[i], y - ny * top[i]))
+        lower.append((x + nx * bottom[i], y + ny * bottom[i]))
+    return upper + lower[::-1]
+
+
+def draw_dolphin(c: Canvas, phase: float) -> None:
+    """Cá heo mũi chai nhìn ngang, mõm bên phải: thân uốn lên xuống, vây đuôi đập dọc như cá voi."""
+    back, belly = (96, 108, 122), (228, 232, 234)
+    spine = [(52 - k * 12.5, 7 * (k / 8) ** 2.2 * math.sin(phase - k * 0.28)) for k in range(9)]
+    top = (0.8, 7.5, 11.5, 12, 11, 9, 6, 3.2, 2.2)
+    bottom = (1.4, 3.4, 8.5, 11, 10.5, 8, 5, 3, 2.2)
+    end, before = spine[-1], spine[-2]
+    slope = math.degrees(math.atan2(end[1] - before[1], before[0] - end[0]))
+    c.save()
+    c.translate(*end)
+    c.rotate(-slope + 26 * math.cos(phase - 2.4))
+    c.fill(blob([(3, -2), (-11, -5), (-18, -2.2), (-14, 0), (-18, 2.2), (-11, 5), (3, 2)]), shade(back, -0.08))
+    c.restore()
+    x, y = spine[4]
+    c.fill(blob([(x + 7, y - 10), (x - 1, y - 23), (x - 7, y - 25), (x - 5, y - 18), (x - 9, y - 9)]), shade(back, -0.1))
+    outline = blob(body_outline(spine, top, bottom))
+    c.fill(outline, Linear(0, -12, 0, 6, ((0, shade(back, -0.18)), (0.55, back), (1, shade(back, 0.12)))))
+    c.save()
+    c.clip(outline)
+    belly_top = (-1.0, -1.6, 0.6, 1.8, 0.6, -1.6, -4.2, -3.2, -2.4)  # ranh bụng trắng chạy theo sống lưng
+    c.fill(blob(body_outline(spine, belly_top, [v + 1 for v in bottom])), Linear(0, -2, 0, 11, ((0, mix(back, belly, 0.7)),
+                                                                                              (0.3, belly), (1, belly))))
+    c.fill(rect(-60, -14, 120, 9), Linear(0, -14, 0, -5, ((0, (255, 255, 255, 0)), (1, (255, 255, 255, 40)))))
+    c.restore()
+    x, y = spine[2]
+    c.fill(blob([(x + 2, y + 6), (x - 9, y + 15), (x - 13, y + 16), (x - 6, y + 9)]), shade(back, -0.15))
+    c.stroke(blob([(51, 1.6), (44, 2.6), (37, 1.6)], closed=False), (40, 46, 52, 170), 0.8)
+    eye(c, 35, -0.6, 1.3)
+    c.oval(22, -11.2, 1.0, 0.5, (40, 46, 52, 160))
+
+
+def draw_shark(c: Canvas, phase: float) -> None:
+    """Cá mập vây đen rạn san hô: đuôi lệch (thuỳ trên dài), vây lưng cao chót đen, năm khe mang."""
+    back, belly, tip = (112, 126, 134), (234, 238, 238), (24, 26, 30)
+    sweep = 0.72 + 0.28 * math.cos(phase)  # đuôi quẫy ngang: nhìn ngang thấy thuỳ đuôi co giãn
+    s = sweep
+    c.fill(blob([(-44, -2.5), (-56, -8), (-66 - 6 * s, -17 - 4 * s), (-71 - 8 * s, -22 - 4 * s), (-66 - 2 * s, -12),
+                 (-59, -1), (-63 - 4 * s, 8 + 2 * s), (-60 - 4 * s, 11 + 2 * s), (-51, 4), (-44, 2)], tension=0.45),
+           Linear(-44, 0, -76, 0, ((0, back), (0.75, back), (1, tip))))
+    body = blob([(52, 2), (46, -4), (30, -9), (10, -11), (-14, -8), (-34, -4), (-46, -2), (-50, 0), (-46, 2),
+                 (-30, 4.5), (-8, 8), (14, 9), (34, 7), (46, 5)])
+    c.fill(body, Linear(0, -11, 0, 9, ((0, shade(back, -0.1)), (0.45, back), (0.6, belly), (1, belly))))
+    c.fill(blob([(8, -10), (-2, -24), (-8, -25), (-6, -18), (-12, -8)]), Linear(0, -10, 0, -25, ((0, back), (0.6, back),
+                                                                                                  (0.8, tip), (1, tip))))
+    c.fill(blob([(-30, -4), (-34, -9), (-37, -8), (-36, -3)]), back)
+    c.fill(blob([(24, 6), (12, 20), (6, 21), (10, 10)]), Linear(16, 6, 8, 21, ((0, back), (0.7, back), (1, tip))))
+    for k in range(5):
+        c.stroke(blob([(29 - k * 2.4, -3), (28 - k * 2.4, 0), (29 - k * 2.4, 3)], closed=False), (60, 70, 76, 150), 0.6)
+    eye(c, 40, -3, 1.4, (60, 70, 70))
+    c.stroke(blob([(48, 4), (42, 5.5), (37, 5)], closed=False), (50, 56, 60, 140), 0.7)
+
+
+def draw_seahorse(c: Canvas, phase: float, color: tuple) -> None:
+    """Cá ngựa đứng thẳng (gốc ở bụng), mõm ống, đuôi cuộn; vây lưng rung rất nhanh."""
+    dark = shade(color, -0.35)
+    spine = [(4, -38), (8, -28), (9, -16), (6, -4), (0, 6), (-2, 15), (2, 22), (8, 24), (10, 18), (6, 15)]
+    c.fill(ribbon(spine, [10, 14, 16, 15, 11, 8, 6, 4.5, 3.4, 1.6]), Linear(-6, 0, 14, 0, ((0, dark), (0.6, color),
+                                                                                         (1, shade(color, 0.3)))))
+    for i in range(1, 8):
+        x, y = spine[i]
+        c.stroke(poly([(x - 6 + i * 0.5, y - 1), (x + 6 - i * 0.6, y + 1)], False), fade(dark, 140), 0.7)
+    flutter = 0.6 + 0.4 * math.sin(phase * 3)
+    c.fill(blob([(-2, -18), (-2 - 7 * flutter, -14), (-2 - 8 * flutter, -6), (-1, -4)]), fade(shade(color, 0.4), 170))
+    c.fill(ribbon([(6, -44), (16, -45), (25, -44)], [6, 3.6, 3.4]), color)
+    c.fill(ellipse(5, -44, 7, 6.5), Linear(5, -50, 5, -38, ((0, shade(color, 0.2)), (1, color))))
+    for dx in (-2, 1, 4):
+        c.fill(poly([(dx, -49), (dx + 1, -54), (dx + 2, -49)]), dark)
+    eye(c, 7, -45, 1.4)
+    c.fill(blob([(9, -36), (5, -32), (8, -30)]), fade(shade(color, 0.4), 170))
+
+
+def draw_manta(c: Canvas, phase: float) -> None:
+    """Cá đuối manta nhìn chếch từ trên: đôi vây ngực vỗ như cánh chim, chót vây trễ nhịp."""
+    top, under = (40, 46, 62), (232, 234, 236)
+    e, yaw = math.radians(50), 0.25
+    ce, se = math.cos(e), math.sin(e)
+
+    def project(x, r, a1, a2, side):
+        rw = 26.0
+        if r <= rw:
+            y, z = r * math.sin(a1), r * math.cos(a1)
+        else:
+            y = rw * math.sin(a1) + (r - rw) * math.sin(a2)
+            z = rw * math.cos(a1) + (r - rw) * math.cos(a2)
+        z *= side
+        return (x + yaw * z, -(y * ce - z * se))
+
+    wing = ((22, 6), (4, 30), (-12, 58), (-16, 56), (-18, 32), (-22, 8))
+    beat = math.sin(phase)
+    a1, a2 = math.radians(24 * beat), math.radians(34 * math.sin(phase - 0.7))
+    for side in (-1, 1):
+        pts = [project(x, r, a1, a2, side) for x, r in wing]
+        visible_top = math.sin(e - side * a1) > 0
+        color = top if visible_top else under
+        if side < 0:
+            color = shade(color, -0.25)
+        c.fill(blob(pts, tension=0.7), Linear(0, 0, pts[2][0], pts[2][1], ((0, color), (1, shade(color, -0.15)))))
+        if side < 0:
+            body = blob([project(x, r, 0, 0, 1) for x, r in ((26, 0), (20, 7), (-12, 9), (-24, 4), (-26, 0))] +
+                        [project(x, r, 0, 0, -1) for x, r in ((-24, 4), (-12, 9), (20, 7))])
+            c.stroke(blob([project(-24, 0, 0, 0, 1), (-44, 2), (-60, 6)], closed=False), shade(top, -0.2), 1.4)
+            c.fill(body, Linear(0, -8, 0, 8, ((0, shade(top, 0.1)), (1, top))))
+            for dz in (-1, 1):
+                fx, fy = project(26, 6, 0, 0, dz)
+                c.fill(blob([(fx - 2, fy - 1.5), (fx + 7, fy - 1), (fx + 6, fy + 1.5), (fx - 2, fy + 1.5)]),
+                       shade(top, -0.1))
+    c.oval(*project(6, 14, a1, a2, 1), 5, 3, fade(under, 150))
+
+SWIMMERS = {  # vẽ, khung ảnh đệm, nhịp quẫy (rad/giây), biên độ nhấp nhô
+    "dolphin": (draw_dolphin, (-76, -30, 62, 22), 4.0, 9.0),
+    "shark": (draw_shark, (-80, -30, 56, 26), 2.4, 3.0),
+    "manta": (draw_manta, (-66, -52, 48, 52), 1.5, 5.0),
 }
 
 
-def draw_wing(c: Canvas, sp: dict, root, f: float, f2: float, far: bool) -> None:
-    """Cánh hai đoạn (cánh tay + bàn cánh trễ nhịp), nhìn ngang: f = 1 cánh giơ cao, -1 cánh hạ thấp."""
-    span, chord = sp["span"], sp["chord"]
+class Swimmer(Mover):
+    """Cá heo, cá mập, cá đuối: bơi đường dài, nhấp nhô theo sóng, thân ngóc theo hướng lên xuống. `count` > 1
+    là cả bầy bơi cùng nhau, mỗi con lệch chỗ và lệch nhịp (đàn cá heo)."""
+
+    def __init__(self, scene: Scene, kind: str, z: float, size: float, y: float, speed: float, count: int = 1):
+        super().__init__(scene, z, size, speed, y, turn=0.006)
+        rng = self.rng
+        self.kind, self.phase = kind, rng.uniform(0, TAU)
+        self.paint, self.bounds, self.beat, self.bob = SWIMMERS[kind]
+        self.members = [(0.0, 0.0, 0.0)] + [(-i * 80 + rng.uniform(-20, 20), (-1) ** i * rng.uniform(6, 16), rng.uniform(0.6, 2.6))
+                                            for i in range(1, count)]
+        self.margin = self.size * (1.8 + 0.8 * count)
+
+    def update(self, dt, scene):
+        self.advance(dt, scene)
+        self.phase += dt * self.beat
+
+    def draw(self, c):
+        for ox, oy, lag in self.members:
+            wave = self.t * 0.7 + self.seed + lag
+            y = self.y0 + oy + self.bob * math.sin(wave)
+            tilt = pitch(self.bob * 0.7 * math.cos(wave), self.speed, self.face, 22)
+            q = quant(self.phase + lag * 2, 24)
+            c.sprite(self, q, lambda k, q=q: self.paint(k, q * TAU / 24), self.bounds,
+                     self.x + ox * self.size / 100 * self.face, y, self.size, self.face, tilt)
+
+
+class Seahorse(Creature):
+    """Cá ngựa đứng thẳng trôi nhè nhẹ quanh một chỗ (thường cạnh rong), vây lưng rung liên tục."""
+
+    def __init__(self, scene: Scene, z: float, size: float, x: float, y: float):
+        rng = scene.rng
+        self.z, self.size, self.x0, self.y0 = z, size * (1 - 0.4 * z), x, y
+        self.x, self.y, self.t, self.seed = x, y, 0.0, rng.uniform(0, TAU)
+        self.face = rng.choice((-1.0, 1.0))
+        self.color = rng.choice(((236, 170, 60), (232, 120, 70), (214, 196, 120)))
+
+    def update(self, dt, scene):
+        self.t += dt
+        self.x = self.x0 + 6 * math.sin(self.t * 0.21 + self.seed)
+        self.y = self.y0 + 4 * math.sin(self.t * 0.5 + self.seed)
+
+    def draw(self, c):
+        q = quant(self.t * 9, 8)
+        c.sprite(self, q, lambda k: draw_seahorse(k, q * TAU / 8, self.color), (-16, -58, 30, 28), self.x, self.y,
+                 self.size, self.face, 6 * math.sin(self.t * 0.4 + self.seed))
+
+
+# ---------------------------------------------------------------- chim bay
+
+# Cánh là mặt phẳng ba chiều: cánh tay (vai → cổ tay) và bàn cánh (cổ tay → chót) quay quanh trục thân với độ
+# nâng riêng, bàn cánh trễ nhịp sau cánh tay (cánh uốn như sóng). Khi vỗ lên, cánh gập ở khuỷu và cổ tay cho đỡ
+# cản gió; chim sẻ gập hẳn cánh giữa các loạt vỗ (bay nhấp nhô). Hình chiếu nhìn ngang hơi cao (hoặc thấp) nên
+# cánh gần hạ xuống dưới thân, cánh xa nhô lên trên, thấy mặt trên hay mặt dưới cánh tuỳ góc.
+BIRD_FOLD = (-78, 104, -152)  # góc xương cánh tay, cẳng cánh, bàn cánh khi gập kín (độ, 0 = chĩa ra ngoài)
+
+BIRDS = {
+    "gull": dict(span=92, bones=(0.2, 0.3, 0.5), chord=0.2, primary=0.26, tip="point", open=(-14, 14, -14),
+                 beat=(50, -32), lag=0.08, freq=3.2, down=0.5, fold=0.35, glide=(8, -8, 0.22),
+                 top=((196, 202, 212), (178, 186, 198), (24, 24, 28), 0.66), under=((246, 248, 250), (236, 238, 242),
+                                                                              (96, 96, 102), 0.78),
+                 mirror=True, edge=(255, 255, 255), len=70, depth=12, back=(198, 204, 212), belly=(250, 251, 253),
+                 head=(250, 251, 253), hr=8.5, neck=(36, -4), beak=(14, 4.2, (246, 196, 40), "gull"), eye=(230, 220, 160),
+                 tail=(22, 14, (250, 251, 253), "fan")),
+    "eagle": dict(span=114, bones=(0.22, 0.32, 0.46), chord=0.3, primary=0.32, tip="slots", slots=6,
+                  open=(-12, 10, -4), beat=(30, -22), lag=0.1, freq=1.8, down=0.55, fold=0.15, glide=(10, 16, 0.04),
+                  top=((80, 54, 30), (52, 36, 24), (34, 26, 20), 0.75), under=((74, 52, 34), (58, 44, 32),
+                                                                           (40, 32, 26), 0.8),
+                  len=78, depth=15, back=(70, 46, 26), belly=(58, 38, 22), head=(248, 248, 244), hr=9.5, neck=(40, -5),
+                  beak=(13, 6.5, (250, 196, 30), "hook"), eye=(240, 200, 60), tail=(26, 16, (250, 250, 246), "fan")),
+    "goose": dict(span=96, bones=(0.22, 0.3, 0.48), chord=0.24, primary=0.26, tip="point", open=(-12, 12, -10),
+                  beat=(42, -38), lag=0.08, freq=3.0, down=0.5, fold=0.2, glide=(4, 0, 0.1),
+                  top=((138, 124, 106), (96, 86, 76), (44, 40, 36), 0.7), under=((160, 150, 138), (120, 112, 102),
+                                                                             (60, 56, 50), 0.8),
+                  len=74, depth=13, back=(120, 106, 90), belly=(222, 214, 200), head=(24, 22, 20), hr=6.5,
+                  neck=(64, -8), neck_color=(26, 24, 22), cheek=(242, 240, 234), beak=(10, 3.6, (26, 24, 22), "flat"),
+                  eye=(20, 16, 12), tail=(16, 12, (40, 36, 32), "fan")),
+    "swallow": dict(span=80, bones=(0.16, 0.26, 0.58), chord=0.15, primary=0.24, tip="point", open=(-10, 24, -34),
+                    beat=(55, -40), lag=0.06, freq=7.0, down=0.5, fold=0.55, glide=(4, -10, 0.45),
+                    top=((30, 46, 104), (22, 34, 80), (16, 22, 52), 0.85), under=((214, 204, 190), (176, 168, 158),
+                                                                              (120, 116, 110), 0.85),
+                    len=62, depth=10, back=(24, 42, 96), belly=(244, 234, 220), head=(24, 42, 96), hr=7, neck=(30, -2),
+                    throat=(196, 82, 40), beak=(6, 2.6, (20, 18, 18), "cone"), eye=(20, 16, 12),
+                    tail=(40, 9, (24, 36, 84), "fork")),
+    "sparrow": dict(span=64, bones=(0.22, 0.3, 0.48), chord=0.26, primary=0.24, tip="round", open=(-10, 14, -8),
+                    beat=(72, -52), lag=0.06, freq=12.0, down=0.5, fold=0.6, glide=(-62, -62, 1.0),
+                    top=((150, 104, 62), (116, 80, 48), (74, 54, 38), 0.8), under=((206, 192, 172), (170, 156, 138),
+                                                                             (120, 108, 96), 0.85),
+                    bar=(246, 242, 232), len=60, depth=14, back=(140, 98, 62), belly=(214, 204, 186),
+                    head=(130, 124, 120), hr=9, neck=(30, -6), bib=(34, 28, 24), crown=(150, 92, 52),
+                    beak=(7, 4.6, (62, 50, 42), "cone"), eye=(20, 16, 12), tail=(26, 11, (100, 72, 46), "fan")),
+    "stork": dict(span=112, bones=(0.22, 0.32, 0.46), chord=0.28, primary=0.3, tip="slots", slots=5,
+                  open=(-12, 10, -4), beat=(30, -24), lag=0.1, freq=2.0, down=0.55, fold=0.12, glide=(6, 10, 0.04),
+                  top=((246, 246, 244), (26, 24, 24), (20, 18, 18), 0.0), under=((240, 240, 238), (40, 38, 38),
+                                                                             (30, 28, 28), 0.0),
+                  split=0.45, len=72, depth=12, back=(244, 244, 242), belly=(250, 250, 248), head=(250, 250, 248),
+                  hr=6.5, neck=(62, -2), neck_color=(246, 246, 244), beak=(30, 4.0, (214, 50, 36), "spear"),
+                  eye=(30, 24, 20), tail=(18, 11, (246, 246, 244), "fan"), legs=(52, (214, 70, 50))),
+    "pelican": dict(span=120, bones=(0.22, 0.32, 0.46), chord=0.27, primary=0.3, tip="slots", slots=4,
+                    open=(-12, 10, -6), beat=(26, -24), lag=0.1, freq=1.6, down=0.55, fold=0.12, glide=(2, 2, 0.05),
+                    top=((236, 234, 228), (40, 38, 36), (30, 28, 26), 0.0), under=((232, 230, 224), (56, 52, 50),
+                                                                               (40, 38, 36), 0.0),
+                    split=0.5, len=84, depth=17, back=(232, 230, 224), belly=(240, 238, 232), head=(244, 242, 236),
+                    hr=8, neck=(28, -12), neck_color=(236, 234, 228), beak=(40, 5.0, (236, 180, 90), "pouch"),
+                    eye=(40, 30, 24), tail=(16, 12, (220, 218, 212), "fan")),
+    "vulture": dict(span=122, bones=(0.22, 0.32, 0.46), chord=0.32, primary=0.34, tip="slots", slots=7,
+                    open=(-10, 8, -2), beat=(24, -20), lag=0.1, freq=1.4, down=0.55, fold=0.1, glide=(14, 20, 0.0),
+                    top=((96, 74, 52), (52, 40, 30), (36, 28, 22), 0.8), under=((70, 56, 44), (44, 36, 30),
+                                                                            (30, 26, 22), 0.8),
+                    len=80, depth=16, back=(84, 64, 44), belly=(110, 88, 64), head=(206, 150, 130), hr=6.5,
+                    neck=(30, -2), ruff=(236, 228, 214), beak=(9, 5, (210, 196, 170), "hook"), eye=(60, 40, 30),
+                    tail=(20, 14, (60, 46, 34), "fan")),
+    "macaw": dict(span=82, bones=(0.2, 0.3, 0.5), chord=0.24, primary=0.26, tip="point", open=(-12, 14, -14),
+                  beat=(46, -40), lag=0.07, freq=5.0, down=0.5, fold=0.3, glide=(4, -6, 0.15),
+                  top=((226, 40, 34), (34, 84, 200), (26, 60, 170), 0.6), under=((220, 60, 40), (196, 140, 40),
+                                                                             (150, 100, 30), 0.7),
+                  bar=(250, 210, 40), len=62, depth=13, back=(222, 34, 30), belly=(214, 30, 28), head=(226, 40, 34),
+                  hr=9, neck=(30, -6), face=(246, 240, 236), beak=(11, 8, (236, 226, 210), "parrot"),
+                  eye=(240, 220, 120), tail=(70, 8, (214, 36, 30), "long")),
+    "pigeon": dict(span=70, bones=(0.2, 0.3, 0.5), chord=0.24, primary=0.25, tip="point", open=(-12, 14, -12),
+                   beat=(62, -46), lag=0.06, freq=6.0, down=0.5, fold=0.4, glide=(20, 10, 0.1),
+                   top=((150, 158, 170), (120, 128, 142), (52, 54, 62), 0.75), under=((206, 210, 216),
+                                                                                 (176, 180, 188), (120, 122, 130), 0.8),
+                   bar=(60, 62, 70), len=62, depth=14, back=(140, 148, 160), belly=(168, 174, 186), head=(120, 128, 142),
+                   hr=7.5, neck=(30, -6), sheen=(110, 160, 120), beak=(6, 2.8, (60, 56, 56), "cone"),
+                   eye=(230, 120, 40), tail=(24, 12, (100, 106, 118), "fan")),
+    "owl": dict(span=88, bones=(0.22, 0.3, 0.48), chord=0.3, primary=0.28, tip="round", open=(-12, 12, -6),
+                beat=(40, -36), lag=0.08, freq=2.6, down=0.5, fold=0.3, glide=(4, 0, 0.1),
+                top=((214, 170, 104), (196, 150, 90), (150, 112, 70), 0.85), under=((246, 240, 228),
+                                                                              (236, 228, 214), (200, 186, 160), 0.85),
+                bar=(150, 140, 130), len=58, depth=17, back=(206, 162, 98), belly=(248, 242, 232), head=(206, 162, 98),
+                hr=12, neck=(24, -6), disc=(250, 246, 240), beak=(4, 3, (220, 200, 170), "hook"), eye=(16, 12, 10),
+                tail=(14, 12, (196, 154, 94), "fan")),
+}
+BIRD_KINDS = tuple(BIRDS)
+
+
+def wing_pose(sp: dict, phase: float, glide: float) -> tuple[float, float, float, float]:
+    """(độ nâng cánh tay, độ nâng bàn cánh, độ gập 0..1, thân nhấp nhô) ở pha `phase` 0..1 của nhịp vỗ."""
+    top, bottom = sp["beat"]
+    down = sp["down"]
+
+    def lift(t):
+        t %= 1.0
+        if t < down:
+            return lerp(top, bottom, 0.5 - 0.5 * math.cos(math.pi * t / down))
+        return lerp(bottom, top, 0.5 - 0.5 * math.cos(math.pi * (t - down) / (1 - down)))
+
+    arm = lift(phase)
+    hand = lift(phase - sp["lag"])
+    hand += 0.3 * (hand - (top + bottom) / 2)
+    u = phase % 1.0
+    flex = sp["fold"] * math.sin(math.pi * (u - down) / (1 - down)) if u >= down else 0.0
+    bob = -math.cos(TAU * (u - down)) * (1 - glide)
+    ga, gh, gf = sp["glide"]
+    return lerp(arm, ga, glide), lerp(hand, gh, glide), lerp(flex, gf, glide), bob
+
+
+def wing_plan(sp: dict, flex: float) -> dict:
+    """Hình cánh nhìn từ trên (x tiến, r ra ngoài) theo độ gập: xương, mép trước, mép sau, lông bay."""
+    span = sp["span"]
+    angles = [lerp(a, b, flex) for a, b in zip(sp["open"], BIRD_FOLD)]
+    lengths = [span * k for k in sp["bones"]]
+    dirs = [(math.sin(math.radians(a)), math.cos(math.radians(a))) for a in angles]
+    shoulder = (0.0, 0.0)
+    elbow = (dirs[0][0] * lengths[0], dirs[0][1] * lengths[0])
+    wrist = (elbow[0] + dirs[1][0] * lengths[1], elbow[1] + dirs[1][1] * lengths[1])
+    tip = (wrist[0] + dirs[2][0] * lengths[2], wrist[1] + dirs[2][1] * lengths[2])
+    chord, primary = span * sp["chord"], span * sp["primary"]
+    back1 = (-dirs[1][1], dirs[1][0])  # vuông góc cẳng cánh, chĩa ra sau
+    back2 = (-dirs[2][1], dirs[2][0])
+    trail = []
+    kind, n = sp["tip"], 9
+    for k in range(1, n):
+        s = k / n
+        base = along(wrist, tip, s)
+        if kind == "round":
+            length = primary * (1 - s ** 2.2) ** 0.5
+        else:
+            length = primary * (1 - s) ** 0.85
+        d = (back2[0] * (1 - s) + dirs[2][0] * s * 0.9, back2[1] * (1 - s) + dirs[2][1] * s * 0.9)
+        norm = math.hypot(*d) or 1.0
+        if kind == "slots" and s > 0.45:  # lông cánh sơ cấp tách thành ngón (đại bàng, cò, kền kền)
+            length *= 1.35 if k % 2 else 0.55
+        trail.append((base[0] + d[0] / norm * length, base[1] + d[1] / norm * length))
+    lead = (wrist[0] + 1.6, wrist[1])
+    return dict(shoulder=shoulder, elbow=elbow, wrist=wrist, tip=tip, lead=lead, root_lead=(3.0, 0.0),
+                root_trail=(-chord * 1.05, 0.0), elbow_trail=(elbow[0] + back1[0] * chord, elbow[1] + back1[1] * chord),
+                wrist_trail=(wrist[0] + back1[0] * chord * 0.92, wrist[1] + back1[1] * chord * 0.92),
+                trail=trail[::-1])
+
+
+def draw_wing(c: Canvas, sp: dict, plan: dict, arm: float, hand: float, side: int, view: float, root) -> None:
+    """Chiếu một cánh (side = 1 cánh gần, -1 cánh xa) xuống mặt phẳng hình; tô mặt trên hay mặt dưới tuỳ góc."""
+    e = math.radians(view)
+    ce, se = math.cos(e), math.sin(e)
+    a1, a2 = math.radians(arm), math.radians(hand)
     rx, ry = root
-    wrist = (rx - span * 0.08, ry - span * 0.42 * f)
-    tip = (wrist[0] - span * 0.58 * sp["sweep"], wrist[1] - span * 0.58 * f2)
-    trail = (wrist[0] - chord * 0.9, wrist[1] + chord * 0.12)
-    mid = (lerp(tip[0], trail[0], 0.55) - chord * 0.15, lerp(tip[1], trail[1], 0.55))
-    pts = [(rx + 3, ry), wrist, tip, mid, trail, (rx - chord * 1.05, ry + 2)]
-    base = shade(sp["wing"], -0.25) if far else mix(sp["wing"], shade(sp["wing"], 0.25), clamp(-f))
-    c.fill(blob(pts), Linear(rx, ry, tip[0], tip[1], ((0, base), (sp["tip_at"], base), (1, sp["tip"]))))
-    if sp.get("fingers"):
-        angle = math.atan2(tip[1] - wrist[1], tip[0] - wrist[0])
-        for i in range(5):
-            a = angle - 0.45 + i * 0.2
-            sx, sy = lerp(tip[0], mid[0], i * 0.12), lerp(tip[1], mid[1], i * 0.12)
-            c.stroke(poly([(sx, sy), (sx + math.cos(a) * span * 0.14, sy + math.sin(a) * span * 0.14)], False),
-                     shade(sp["tip"], -0.2) if far else sp["tip"], 3.2)
+    wr = plan["wrist"][1]
+    width = 4.0
 
+    def project(p, outer):
+        x, r = p
+        if outer:
+            y = wr * math.sin(a1) + (r - wr) * math.sin(a2)
+            z = width + wr * math.cos(a1) + (r - wr) * math.cos(a2)
+        else:
+            y, z = r * math.sin(a1), width + r * math.cos(a1)
+        z *= side
+        return (rx + x + 0.34 * z, ry - (y * ce - z * se))  # chim bay chếch về phía người xem chừng 20°
 
-def draw_flyer(c: Canvas, sp: dict, phase: float, glide: float) -> None:
-    """Chim bay nhìn ngang, mỏ ở phải. `glide` 0..1: chuyển dần sang tư thế liệng cánh dang."""
-    f, f2 = lerp(math.cos(phase), -0.3, glide), lerp(math.cos(phase - 0.75), -0.22, glide)
-    draw_wing(c, sp, (10, -6), lerp(math.cos(phase) * 0.85, 0.55, glide),
-              lerp(math.cos(phase - 0.75) * 0.85, 0.42, glide), far=True)
-    tail_color = sp.get("tail_color", sp["body"])
-    if sp["tail"] == "fork":
-        c.fill(blob([(-36, -3), (-82, -5), (-58, 0), (-84, 6), (-36, 3)]), shade(tail_color, -0.1))
+    arm_pts = [project(plan[k], False) for k in ("root_lead", "lead", "wrist_trail", "elbow_trail", "root_trail")]
+    hand_pts = [project(plan["lead"], False), project(plan["tip"], True)] + \
+               [project(p, True) for p in plan["trail"]] + [project(plan["wrist_trail"], False)]
+    top_arm, top_hand = math.sin(e - side * a1) > 0, math.sin(e - side * a2) > 0
+    dim = 0.0 if side > 0 else -0.22
+
+    def colors(top):
+        coverts, flight, tip, at = sp["top"] if top else sp["under"]
+        k = dim - (0.0 if top else 0.12)
+        return shade(coverts, k), shade(flight, k), shade(tip, k), at
+
+    coverts, flight, tip, at = colors(top_arm)
+    lead, trail = along(arm_pts[0], arm_pts[1], 0.5), along(arm_pts[4], arm_pts[2], 0.5)
+    split = sp.get("split", 0.5)
+    c.fill(blob(arm_pts, tension=0.6), Linear(*lead, *trail, ((0, coverts), (split - 0.04, coverts), (split + 0.06, flight),
+                                                               (1, flight))))
+    if sp.get("bar") and top_arm:
+        c.stroke(blob([along(arm_pts[1], arm_pts[2], split), along(arm_pts[0], arm_pts[4], split)], closed=False),
+                 fade(sp["bar"], 200), 1.8)
+    coverts, flight, tip, at = colors(top_hand)
+    shape = blob(hand_pts, tension=0.5)
+    wrist, end = hand_pts[0], hand_pts[1]
+    if sp.get("split") is not None:  # cò, bồ nông: lông bay đen cả bàn cánh, phủ lông trắng phía trước
+        c.fill(shape, flight)
+        c.fill(blob([hand_pts[0], along(hand_pts[0], hand_pts[1], 0.35), along(hand_pts[-1], hand_pts[3], 0.3),
+                     hand_pts[-1]], tension=0.5), coverts)
     else:
-        c.fill(blob([(-36, -4), (-62, -8), (-66, 0), (-62, 7), (-36, 4)]), shade(tail_color, -0.05))
-    body = blob([(50, 0), (40, -7), (18, -10), (-12, -9), (-38, -4), (-42, 0), (-34, 5), (-8, 10), (20, 10), (40, 6)])
-    c.fill(body, Linear(0, -10, 0, 10, ((0, sp["body"]), (0.55, mix(sp["body"], sp["belly"], 0.5)), (1, sp["belly"]))))
+        c.fill(shape, Linear(*wrist, *end, ((0, flight), (at, flight), (min(1.0, at + 0.08), tip), (1, tip))))
+        c.fill(blob([hand_pts[0], along(hand_pts[0], hand_pts[1], 0.3), along(hand_pts[-1], hand_pts[3], 0.35),
+                     hand_pts[-1]], tension=0.5), fade(coverts, 230))
+    lines = fade(shade(flight, -0.35 if top_hand else 0.2), 110)
+    for p in hand_pts[3:-1:2]:
+        c.stroke(poly([along(wrist, end, 0.35), p], False), lines, 0.6)
+    if sp.get("mirror") and top_hand:  # mòng biển: đốm trắng gần chót cánh
+        c.oval(*along(end, hand_pts[3], 0.35), 1.6, 1.2, (250, 250, 250, 220))
+    if sp.get("edge") and side > 0:
+        c.stroke(blob(arm_pts[2:5] + [hand_pts[-2]], closed=False), fade(sp["edge"], 120), 1.0)
+
+
+def bird_body(c: Canvas, sp: dict, glide: float, phase: float) -> None:
+    """Thân, đuôi, cổ, đầu, mỏ; gốc toạ độ ở vai."""
+    length, depth = sp["len"], sp["depth"]
+    back, belly = sp["back"], sp["belly"]
+    tail_len, spread, tail_color, tail = sp["tail"]
+    tx = -length * 0.5
+    fan = spread * (0.7 + 0.5 * glide)
+    if tail == "fork":
+        c.fill(blob([(tx + 4, -2), (tx - tail_len, -fan * 0.4 - 2), (tx - tail_len * 0.45, 0),
+                     (tx - tail_len * 0.95, fan * 0.4 + 2), (tx + 4, 3)], tension=0.4), tail_color)
+    elif tail == "long":
+        c.fill(blob([(tx + 4, -3), (tx - tail_len, -1), (tx - tail_len - 4, 1), (tx - tail_len, 3), (tx + 4, 4)],
+                    tension=0.6), Linear(tx, 0, tx - tail_len, 0, ((0, tail_color), (0.6, tail_color), (1, (40, 80, 200)))))
+    else:  # đuôi quạt: nhìn chếch từ trên thấy xoè, liệng thì xoè rộng hơn
+        c.fill(blob([(tx + 6, -4), (tx - tail_len * 0.7, -fan * 0.5), (tx - tail_len, -fan * 0.3),
+                     (tx - tail_len * 1.06, 0), (tx - tail_len, fan * 0.3), (tx - tail_len * 0.7, fan * 0.5),
+                     (tx + 6, 4)]), Linear(tx, 0, tx - tail_len, 0, ((0, shade(tail_color, -0.08)), (1, tail_color))))
+        for k in (-0.3, 0.0, 0.3):
+            c.stroke(poly([(tx, k * 2), (tx - tail_len * 0.95, k * fan)], False), fade(shade(tail_color, -0.3), 80), 0.5)
+    if sp.get("legs"):  # cò: chân dài duỗi về sau
+        reach, color = sp["legs"]
+        hip = (-length * 0.3, depth * 0.5)
+        for dy, tone in ((-1.2, -0.25), (1.2, 0.0)):
+            end = (hip[0] - reach, hip[1] + 2 + dy)
+            c.stroke(poly([hip, end], False), shade(color, tone), 2.2)
+            c.stroke(poly([end, (end[0] - 5, end[1] + 1.5)], False), shade(color, tone), 1.4)
+    body = blob([(length * 0.44, -depth * 0.1), (length * 0.32, -depth * 0.78), (length * 0.05, -depth),
+                 (-length * 0.3, -depth * 0.78), (-length * 0.52, -depth * 0.28), (-length * 0.55, depth * 0.1),
+                 (-length * 0.3, depth * 0.66), (0, depth * 0.98), (length * 0.3, depth * 0.82)])
+    c.fill(body, Linear(0, -depth, 0, depth, ((0, back), (0.5, mix(back, belly, 0.55)), (1, belly))))
+    c.save()
+    c.clip(body)
+    c.fill(body, Linear(0, -depth, 0, depth, ((0, (255, 255, 255, 40)), (0.35, (255, 255, 255, 0)), (0.75, (0, 0, 0, 0)),
+                                              (1, (0, 0, 0, 50)))))
     if sp.get("throat"):
-        c.oval(40, 3, 9, 5, sp["throat"])
-    if sp.get("neck"):
-        c.fill(ribbon([(36, -2), (56, -5), (76, -8)], [12, 7, 6]), (26, 24, 22))
-        c.oval(83, -8, 9, 5.5, (24, 22, 20))
-        c.oval(82, -5.5, 4.5, 2.6, (238, 236, 230))
-        c.fill(poly([(90, -10), (100, -7.5), (90, -5)]), sp["beak"])
-        eye(c, 85, -10, 1.3)
-    else:
-        if sp.get("head"):
-            c.fill(blob([(52, 0), (44, -8), (30, -9), (24, 0), (32, 7), (46, 6)]), sp["head"])
-        c.fill(poly([(48, -3), (62, 0.5), (48, 3.5)]), sp["beak"])
-        eye(c, 40, -3, 2.0)
-    draw_wing(c, sp, (8, -3), f, f2, far=False)
+        c.oval(length * 0.4, depth * 0.3, 8, 6, sp["throat"])
+    if sp.get("bib"):
+        c.oval(length * 0.42, depth * 0.25, 6, 7, sp["bib"])
+    c.restore()
+    nx, ny = sp["neck"]
+    hx, hy = length * 0.36 + nx * 0.4, ny
+    if nx > 40:  # cổ dài vươn thẳng (ngỗng, cò)
+        neck_color = sp.get("neck_color", back)
+        c.fill(ribbon([(length * 0.3, -depth * 0.1), (length * 0.36 + nx * 0.25, ny * 0.4), (hx - 3, hy)],
+                      [depth * 1.1, depth * 0.45, sp["hr"] * 1.0]), neck_color)
+    elif sp.get("beak")[3] == "pouch":  # bồ nông: cổ gập chữ S, đầu tựa về sau
+        c.fill(ribbon([(length * 0.34, -depth * 0.4), (length * 0.42, -depth * 0.9), (hx, hy)],
+                      [depth * 0.9, depth * 0.6, sp["hr"] * 1.2]), sp.get("neck_color", back))
+    r = sp["hr"]
+    if sp.get("ruff"):
+        c.oval(hx - r * 0.9, hy + r * 0.3, r * 1.1, r * 0.9, sp["ruff"])
+    head = ellipse(hx, hy, r * 1.08, r * 0.92)
+    c.fill(head, Linear(hx, hy - r, hx, hy + r, ((0, shade(sp["head"], 0.08)), (1, shade(sp["head"], -0.08)))))
+    if sp.get("disc"):  # cú: đĩa mặt hình tim
+        c.fill(blob([(hx + r * 0.2, hy - r * 0.7), (hx + r * 0.95, hy - r * 0.4), (hx + r * 1.0, hy + r * 0.5),
+                     (hx + r * 0.4, hy + r * 0.9), (hx - r * 0.1, hy + r * 0.3)]), sp["disc"])
+    if sp.get("cheek"):
+        c.fill(blob([(hx - r * 0.5, hy - r * 0.1), (hx + r * 0.3, hy + r * 0.1), (hx + r * 0.1, hy + r * 0.7),
+                     (hx - r * 0.7, hy + r * 0.6)]), sp["cheek"])
+    if sp.get("face"):
+        c.oval(hx + r * 0.35, hy, r * 0.6, r * 0.55, sp["face"])
+    if sp.get("crown"):
+        c.fill(blob([(hx - r * 0.9, hy - r * 0.3), (hx, hy - r * 0.95), (hx + r * 0.7, hy - r * 0.6), (hx, hy - r * 0.4)]),
+               sp["crown"])
+    if sp.get("sheen"):
+        c.oval(hx - r * 1.2, hy + r * 0.9, r * 0.9, r * 0.8, fade(sp["sheen"], 150))
+    bl, bd, beak_color, kind = sp["beak"]
+    bx, by = hx + r * 0.9, hy + r * 0.05
+    if kind == "hook":
+        shape = blob([(bx - 1, by - bd * 0.5), (bx + bl * 0.6, by - bd * 0.45), (bx + bl, by + bd * 0.1),
+                      (bx + bl * 0.85, by + bd * 0.75), (bx + bl * 0.55, by + bd * 0.3), (bx - 1, by + bd * 0.5)], tension=0.7)
+    elif kind == "pouch":
+        shape = blob([(bx - 2, by - bd * 0.5), (bx + bl, by - bd * 0.2), (bx + bl, by + bd * 0.2),
+                      (bx + bl * 0.55, by + bd * 1.6), (bx + bl * 0.1, by + bd * 1.4), (bx - 2, by + bd * 0.6)], tension=0.7)
+    elif kind == "parrot":
+        shape = blob([(bx - 1, by - bd * 0.55), (bx + bl * 0.6, by - bd * 0.6), (bx + bl, by + bd * 0.2),
+                      (bx + bl * 0.7, by + bd * 0.75), (bx + bl * 0.45, by + bd * 0.2), (bx, by + bd * 0.55)], tension=0.7)
+    else:  # mỏ thẳng: mòng biển, cò, chim sẻ
+        shape = poly([(bx - 1, by - bd * 0.5), (bx + bl, by + bd * 0.05), (bx - 1, by + bd * 0.5)])
+    c.fill(shape, Linear(bx, by - bd, bx, by + bd, ((0, shade(beak_color, 0.15)), (1, shade(beak_color, -0.1)))))
+    if kind == "gull":
+        c.oval(bx + bl * 0.72, by + bd * 0.25, 1.1, 0.9, (220, 40, 30))
+    eye(c, hx + r * 0.45, hy - r * 0.22, max(1.3, r * 0.2), sp["eye"])
 
 
-def flyer_bounds(sp: dict) -> tuple:
-    reach = sp["span"] * 1.08 + sp["chord"] * 0.3 + 6
-    return (-90, -reach, 106 if sp.get("neck") else 66, reach)
+def draw_bird(c: Canvas, sp: dict, phase: float, glide: float, view: float = 28.0) -> None:
+    """Chim bay nhìn ngang, đầu bên phải, gốc ở vai. `glide` 0..1: chuyển dần sang tư thế liệng (sẻ: gập cánh)."""
+    arm, hand, flex, bob = wing_pose(sp, phase, glide)
+    plan = wing_plan(sp, flex)
+    c.save()
+    c.translate(0, bob * sp["span"] * 0.03)
+    root = (sp["len"] * 0.08, -sp["depth"] * 0.45)
+    draw_wing(c, sp, plan, arm, hand, -1, view, root)
+    bird_body(c, sp, glide, phase)
+    draw_wing(c, sp, plan, arm, hand, 1, view, root)
+    c.restore()
+
+
+def bird_bounds(sp: dict) -> tuple:
+    reach = sp["span"] * 1.06 + 8
+    front = sp["len"] * 0.36 + sp["neck"][0] * 0.4 + sp["hr"] + sp["beak"][0] + 4
+    back = sp["len"] * 0.55 + sp["tail"][0] + sp.get("legs", (0,))[0] + 10
+    return (-max(back, reach * 0.45), -reach, max(front, reach * 0.4), reach)
 
 
 class Flyer(Mover):
-    def __init__(self, scene: Scene, kind: str, z: float, size: float, y: float, speed: float, soar: float = 0.3):
+    def __init__(self, scene: Scene, kind: str, z: float, size: float, y: float, speed: float, soar: float = 0.3,
+                 view: float | None = None):
         super().__init__(scene, z, size, speed, y, turn=0.008)
         self.sp, self.soar = BIRDS[kind], soar
-        self.phase, self.glide, self.gliding, self.angle = self.rng.uniform(0, TAU), 0.0, False, 0.0
+        self.view = scene.view if view is None else view
+        self.phase, self.glide, self.gliding, self.angle = self.rng.random(), 0.0, False, 0.0
 
     def update(self, dt, scene):
         if self.rng.random() < dt * (0.25 if self.gliding else 0.25 * self.soar):
             self.gliding = not self.gliding
         self.glide += clamp((1.0 if self.gliding else 0.0) - self.glide, -dt * 1.5, dt * 1.5)
         self.advance(dt, scene, self.speed * (1 - 0.15 * self.glide))
-        self.phase += dt * self.sp["flap"] * TAU / 2 * (1 - 0.9 * self.glide)
+        self.phase = (self.phase + dt * self.sp["freq"] * (1 - self.glide)) % 1.0
         amp = 6 + 4 * self.glide
-        vy = amp * 0.4 * math.cos(self.t * 0.4 + self.seed) - 3 * math.sin(self.phase) * (1 - self.glide)
-        self.y = self.y0 + amp * math.sin(self.t * 0.4 + self.seed) + 1.2 * math.cos(self.phase) * (1 - self.glide)
+        if self.sp["glide"][2] >= 1:  # bay nhấp nhô: gập cánh thì rơi, vỗ thì vọt lên
+            self.y0 += (14 * self.glide - 9 * (1 - self.glide)) * dt
+            self.y0 = clamp(self.y0, 12, 70)
+        vy = amp * 0.4 * math.cos(self.t * 0.4 + self.seed)
+        self.y = self.y0 + amp * math.sin(self.t * 0.4 + self.seed)
         self.angle = pitch(vy, self.speed, self.face, 12)
 
     def draw(self, c):
-        q, g = quant(self.phase, 16), round(self.glide * 4) / 4
-        c.sprite(self, (q, g), lambda k: draw_flyer(k, self.sp, q * TAU / 16, g), flyer_bounds(self.sp),
+        q, g = quant(self.phase, 16, 1.0), round(self.glide * 4) / 4
+        c.sprite(self, (q, g), lambda k: draw_bird(k, self.sp, q / 16, g, self.view), bird_bounds(self.sp),
                  self.x, self.y, self.size, self.face, self.angle)
 
 
@@ -632,20 +1190,20 @@ class Flock(Mover):
 
     def __init__(self, scene: Scene, kind: str, z: float, count: int, size: float, y: float, speed: float):
         super().__init__(scene, z, size, speed, y, turn=0.0)
-        self.sp = BIRDS[kind]
-        self.members = [(-abs(i) * 18 - (i > 0) * 0, i * 7, self.rng.uniform(0, 1.2)) for i in range(-(count // 2), count - count // 2)]
+        self.sp, self.view = BIRDS[kind], scene.view
+        self.members = [(-abs(i) * 18, i * 7, self.rng.uniform(0, 0.4)) for i in range(-(count // 2), count - count // 2)]
         self.margin, self.phase = 160 + self.size, 0.0
 
     def update(self, dt, scene):
         self.advance(dt, scene)
-        self.phase += dt * self.sp["flap"] * TAU / 2
+        self.phase = (self.phase + dt * self.sp["freq"]) % 1.0
         self.y = self.y0 + 3 * math.sin(self.t * 0.3 + self.seed)
 
     def draw(self, c):
         for ox, oy, lag in self.members:
-            q = quant(self.phase - lag, 16)
-            c.sprite(self, q, lambda k, q=q: draw_flyer(k, self.sp, q * TAU / 16, 0.0), flyer_bounds(self.sp),
-                     self.x + ox * self.face, self.y + oy + math.sin(self.t + lag), self.size, self.face)
+            q = quant(self.phase - lag, 16, 1.0)
+            c.sprite(self, q, lambda k, q=q: draw_bird(k, self.sp, q / 16, 0.0, self.view), bird_bounds(self.sp),
+                     self.x + ox * self.face, self.y + oy + math.sin(self.t + lag * 10), self.size, self.face)
 
 
 class Butterfly(Creature):
@@ -694,151 +1252,916 @@ class Butterfly(Creature):
         c.fill(ribbon([(28, -2), (10, 0), (-24, 2)], [9, 10, 5]), (40, 30, 20))
 
 
-# ---------------------------------------------------------------- thú bốn chân
+# ---------------------------------------------------------------- thú bốn chân: khung xương và dáng đi
 
-QUADS = {
-    "deer": dict(leg=68, th=18, stride=36, lift=18, upper=0.5, w1=12, w2=5.5, back=(132, 82, 44), side=(176, 118, 68),
-                 belly=(238, 222, 198), neck=56, neck_w=(22, 13), head=30, ear=14, tail="deer", hoof=(30, 24, 20)),
-    "horse": dict(leg=60, th=25, stride=54, lift=24, upper=0.5, w1=15, w2=7, back=(92, 44, 20), side=(150, 78, 38),
-                  belly=(170, 98, 56), neck=56, neck_w=(34, 18), head=42, ear=9, tail="horse", mane=(30, 20, 14),
-                  hoof=(30, 26, 24), blaze=True),
-    "fox": dict(leg=36, th=15, stride=30, lift=14, upper=0.48, w1=9, w2=4.5, back=(186, 74, 18), side=(226, 116, 42),
-                belly=(246, 238, 226), neck=20, neck_w=(22, 16), head=28, ear=12, tail="fox", hoof=(28, 22, 20),
-                socks=(40, 28, 22)),
+def rot(v, degrees: float) -> tuple[float, float]:
+    """Xoay vectơ theo chiều kim đồng hồ trên màn hình (trục y hướng xuống)."""
+    a = math.radians(degrees)
+    ca, sa = math.cos(a), math.sin(a)
+    return (v[0] * ca - v[1] * sa, v[0] * sa + v[1] * ca)
+
+
+def along(p, q, k: float) -> tuple[float, float]:
+    return (lerp(p[0], q[0], k), lerp(p[1], q[1], k))
+
+
+def spline(keys, s: float) -> tuple:
+    """Nội suy Catmull-Rom qua các mốc ((s, (giá trị, ...)), ...) với s tăng dần; ngoài khoảng giữ mốc biên."""
+    if s <= keys[0][0]:
+        return keys[0][1]
+    for i in range(len(keys) - 1):
+        (s1, v1), (s2, v2) = keys[i], keys[i + 1]
+        if s <= s2:
+            v0 = keys[i - 1][1] if i else v1
+            v3 = keys[i + 2][1] if i + 2 < len(keys) else v2
+            t = (s - s1) / (s2 - s1)
+            return tuple(b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)))
+                         for a, b, c, d in zip(v0, v1, v2, v3))
+    return keys[-1][1]
+
+
+def chain(root, angles, lengths) -> list[tuple[float, float]]:
+    """Các điểm của một chuỗi đốt (đuôi, vòi): góc 0 = chĩa thẳng ra sau, 90 = thõng xuống."""
+    pts = [root]
+    for angle, length in zip(angles, lengths):
+        a = math.radians(angle)
+        x, y = pts[-1]
+        pts.append((x - math.cos(a) * length, y + math.sin(a) * length))
+    return pts
+
+
+# Dáng đi theo chuỗi ảnh chụp liên tiếp (Muybridge) và số đo sinh cơ học: `duty` = phần chu kỳ mỗi chân chạm
+# đất; `feet` = lúc đặt chân (sau-xa, sau-gần, trước-xa, trước-gần); `reach` = quãng bàn chân lùi khi chạm đất
+# (theo chiều cao chân); `rise` = (biên độ nhấp nhô, số lần mỗi bước, lúc thấp nhất); `pitch` = (độ chúi, lúc
+# ngóc đầu cao nhất); `nod` = (độ gật cổ, số lần, lúc cao nhất); `flex` = (độ cong lưng, lúc gập nhất);
+# `head` = đầu vươn ra trước khi chạy nhanh; `speed` 0..1 cho bờm, đuôi bay; `steps` = số tư thế lưu đệm.
+GAITS = {
+    "stand": dict(duty=1.0, feet=(0, 0, 0, 0), reach=0.0, swing="walk", rise=(0, 1, 0), pitch=(0, 0),
+                  nod=(0, 1, 0), neck=0, head=0, speed=0.0, steps=1),
+    "walk": dict(duty=0.62, feet=(0.5, 0.0, 0.75, 0.25), reach=0.8, swing="walk", rise=(0.8, 2, 0.1),
+                 pitch=(0.8, 0.0), nod=(4, 2, 0.12), neck=0, head=0, speed=0.2, steps=24),
+    "pace": dict(duty=0.64, feet=(0.5, 0.0, 0.62, 0.12), reach=0.75, swing="walk", rise=(0.8, 2, 0.1),
+                 pitch=(0.6, 0.0), nod=(6, 2, 0.2), neck=0, head=0, speed=0.2, steps=24),
+    "trot": dict(duty=0.42, feet=(0.5, 0.0, 0.0, 0.5), reach=0.85, swing="trot", rise=(2.0, 2, 0.21),
+                 pitch=(0.6, 0.25), nod=(1.5, 2, 0.3), neck=-4, head=-4, speed=0.45, steps=20),
+    "canter": dict(duty=0.4, feet=(0.0, 0.27, 0.3, 0.56), reach=0.95, swing="canter", rise=(2.8, 1, 0.42),
+                   pitch=(4.0, 0.12), nod=(7, 1, 0.05), neck=-10, head=-8, speed=0.7, steps=20),
+    "gallop": dict(duty=0.27, feet=(0.0, 0.1, 0.32, 0.42), reach=1.1, swing="gallop", rise=(3.2, 1, 0.35),
+                   pitch=(5.0, 0.12), nod=(8, 1, 0.05), neck=-18, head=-14, speed=1.0, steps=20),
+    "rotary": dict(duty=0.22, feet=(0.08, 0.0, 0.42, 0.5), reach=1.25, swing="gallop", rise=(3.0, 2, 0.2),
+                   pitch=(3.0, 0.12), nod=(3, 2, 0.1), neck=-10, head=-6, speed=1.0, steps=20, flex=(18, 0.86)),
+    "bound": dict(duty=0.24, feet=(0.0, 0.03, 0.42, 0.47), reach=1.0, swing="gallop", rise=(7, 1, 0.3),
+                  pitch=(8, 0.1), nod=(6, 1, 0.0), neck=-8, head=-6, speed=0.9, steps=16, flex=(8, 0.86)),
+    "pronk": dict(duty=0.3, feet=(0.0, 0.0, 0.02, 0.02), reach=0.5, swing="pronk", rise=(12, 1, 0.15),
+                  pitch=(3, 0.6), nod=(4, 1, 0.6), neck=0, head=0, speed=0.6, steps=16),
 }
-GAITS = {"walk": (0.65, (0.0, 0.5, 0.75, 0.25)), "trot": (0.5, (0.0, 0.5, 0.5, 0.0)),
-         "gallop": (0.38, (0.55, 0.65, 0.0, 0.1))}  # (thời gian chạm đất, pha chân trước-xa, trước-gần, sau-xa, sau-gần)
+
+# Quỹ đạo bàn chân lúc vung: (s, (x theo quãng bước, độ cao theo chiều cao chân, góc đoạn cuối chân)).
+# Phi nước đại: chân trước gập gối sát bụng rồi duỗi vươn xa; chân sau đạp duỗi ra sau rồi thu vào dưới bụng.
+SWING = {
+    "walk": {"fore": ((0, (-0.5, 0, 8)), (0.18, (-0.56, 0.07, -45)), (0.5, (-0.12, 0.2, -85)),
+                      (0.8, (0.42, 0.11, -5)), (1, (0.5, 0, 28))),
+             "hind": ((0, (-0.5, 0, 8)), (0.25, (-0.46, 0.1, -40)), (0.55, (0.02, 0.15, -35)),
+                      (0.85, (0.44, 0.05, 12)), (1, (0.5, 0, 28)))},
+    "trot": {"fore": ((0, (-0.5, 0, 8)), (0.2, (-0.6, 0.16, -75)), (0.5, (-0.08, 0.36, -115)),
+                      (0.78, (0.5, 0.2, -15)), (1, (0.5, 0, 28))),
+             "hind": ((0, (-0.5, 0, 8)), (0.2, (-0.56, 0.14, -55)), (0.5, (0.0, 0.3, -75)),
+                      (0.8, (0.48, 0.12, 5)), (1, (0.5, 0, 28)))},
+    "canter": {"fore": ((0, (-0.5, 0, 8)), (0.15, (-0.62, 0.17, -75)), (0.42, (-0.25, 0.45, -125)),
+                        (0.68, (0.35, 0.33, -30)), (0.86, (0.6, 0.1, 15)), (1, (0.5, 0, 28))),
+               "hind": ((0, (-0.5, 0, 8)), (0.15, (-0.6, 0.14, -50)), (0.45, (-0.1, 0.34, -85)),
+                        (0.72, (0.45, 0.24, -15)), (0.88, (0.6, 0.08, 15)), (1, (0.5, 0, 28)))},
+    "gallop": {"fore": ((0, (-0.5, 0, 8)), (0.15, (-0.66, 0.2, -80)), (0.42, (-0.32, 0.55, -135)),
+                        (0.66, (0.3, 0.42, -40)), (0.85, (0.66, 0.14, 15)), (1, (0.5, 0, 28))),
+               "hind": ((0, (-0.5, 0, 8)), (0.15, (-0.66, 0.16, -50)), (0.45, (-0.15, 0.42, -95)),
+                        (0.72, (0.5, 0.3, -20)), (0.88, (0.66, 0.1, 15)), (1, (0.5, 0, 28)))},
+    "pronk": {"fore": ((0, (-0.5, 0, 8)), (0.3, (-0.3, 0.2, -10)), (0.5, (0, 0.26, -20)), (0.7, (0.3, 0.2, -10)),
+                       (1, (0.5, 0, 28))),
+              "hind": ((0, (-0.5, 0, 8)), (0.3, (-0.3, 0.2, -10)), (0.5, (0, 0.26, -20)), (0.7, (0.3, 0.2, -10)),
+                       (1, (0.5, 0, 28)))},
+}
+
+# Góc đoạn cuối chân (cổ chân guốc, bàn chân) khi chạm đất: lúc đặt, giữa (chịu lực), sắp nhấc, nhấc; và độ gập
+# khi vung (so với guốc). Độ: 0 = thẳng đứng, dương = mũi chân ở trước.
+FEET = {"hoof": (28, 46, 30, 8, 1.0), "paw": (64, 76, 58, 18, 0.9), "sole": (82, 88, 72, 22, 0.7),
+        "pad": (4, 8, 4, -6, 0.25)}
 
 
-def leg_foot(phase: float, duty: float, stride: float, lift: float) -> tuple[float, float]:
-    """Vị trí bàn chân so với hông theo pha bước: chạm đất lùi dần, nhấc lên vung về trước."""
-    u = phase % 1.0
-    if u < duty:
-        return stride / 2 - stride * u / duty, 0.0
-    s = (u - duty) / (1 - duty)
-    return -stride / 2 + stride * smooth(s), -lift * math.sin(math.pi * s)
+def beast_pose(sp: dict, gait: str, phase: float, graze: float = 0.0) -> dict:
+    """Tư thế ở pha `phase` (0..1) của dáng đi: bàn chân so với hông, nhấp nhô, chúi người, gật cổ, cong lưng."""
+    g, height = GAITS[gait], sp["height"]
+    reach = g["reach"] * height * sp.get("stride", 1.0)
+    feet = []
+    for i, start in enumerate(g["feet"]):
+        end = "fore" if i > 1 else "hind"
+        land, mid, pre, lift, bend = FEET[sp[end]["foot"]]
+        u = (phase - start) % 1.0
+        if u < g["duty"]:
+            s = u / g["duty"] if reach else 0.45
+            phi = spline(((0, (land,)), (0.45, (mid,)), (0.85, (pre,)), (1, (lift,))), s)[0]
+            feet.append((reach * (0.5 - s), 0.0, phi))
+        else:
+            s = (u - g["duty"]) / (1 - g["duty"])
+            x, y, phi = spline(SWING[g["swing"]][end], s)
+            feet.append((x * reach, y * height * sp.get("lift", 1.0),
+                         phi * bend + lerp(lift - 8 * bend, land - 28 * bend, s)))
+    rise, k, low = g["rise"]
+    tilt, top = g["pitch"]
+    nod, nk, up = g["nod"]
+    flex, fold = g.get("flex", (0.0, 0.0))
+    return dict(feet=feet, rise=rise * height / 50 * math.cos(TAU * k * (phase - low)),
+                pitch=tilt * math.cos(TAU * (phase - top)), nod=nod * math.cos(TAU * nk * (phase - up)),
+                flex=flex * sp.get("spine", 0.0) * math.cos(TAU * (phase - fold)), head=g["head"], neck=g["neck"],
+                speed=g["speed"], phase=phase, graze=graze)
 
 
-def draw_quad(c: Canvas, sp: dict, gait: str, phase: float, neck_angle: float, coat: tuple | None = None,
-              antlers: bool = False) -> None:
-    """Thú bốn chân nhìn ngang, đầu bên phải, mặt đất ở y = 0."""
-    back, side, belly = coat or (sp["back"], sp["side"], sp["belly"])
-    th, leg = sp["th"], sp["leg"]
-    duty, offsets = GAITS[gait]
-    bob = (3.5 if gait == "gallop" else 1.6) * math.sin(phase * TAU * 2)
-    cy = -leg - th * 0.45 + bob
-    a, b = leg * sp["upper"] * 1.05, leg * (1 - sp["upper"]) * 1.05
+def mix_pose(a: dict, b: dict, k: float) -> dict:
+    """Pha trộn hai tư thế (đổi dáng đi mượt)."""
+    out = {key: lerp(a[key], b[key], k) for key in ("rise", "pitch", "nod", "flex", "head", "neck", "speed", "graze")}
+    out["feet"] = [tuple(lerp(p, q, k) for p, q in zip(fa, fb)) for fa, fb in zip(a["feet"], b["feet"])]
+    out["phase"] = b["phase"]
+    return out
 
-    def draw_leg(hip_x, ph, front, far):
-        hip = (hip_x, cy + th * 0.3)
-        fx, fy = leg_foot(phase + ph, duty, sp["stride"] * (1.25 if gait == "gallop" else 1.0), sp["lift"])
-        joint, foot = ik(hip, (hip_x + fx, fy), a, b, forward=front)
-        color = shade(side, -0.32) if far else side
-        lower = sp.get("socks", shade(color, -0.12))
-        if far:
-            lower = shade(lower, -0.25)
-        c.stroke(poly([hip, joint], False), color, sp["w1"])
-        c.stroke(poly([joint, foot], False), lower, sp["w2"])
-        c.oval(foot[0] + 1.5, foot[1] - 1.5, sp["w2"] * 0.75, sp["w2"] * 0.55, sp["hoof"])
 
-    draw_leg(30, offsets[0], True, True)
-    draw_leg(-34, offsets[2], False, True)
-    sway = math.sin(phase * TAU)
-    if sp["tail"] == "fox":
-        c.fill(ribbon([(-50, cy - 6), (-68, cy + 2 + 3 * sway), (-86, cy + 10 + 5 * sway), (-100, cy + 12 + 7 * sway)],
-                      [8, 18, 16, 6]), Linear(0, cy - 6, 0, cy + 20, ((0, back), (0.7, side), (1, side))))
-        c.oval(-98, cy + 12 + 7 * sway, 6, 4.5, (250, 248, 240))
-    elif sp["tail"] == "horse":
-        for i in range(5):
-            pts = [(-52, cy - 8), (-62 - i, cy + 10 + 4 * sway), (-64 - 2 * i + 4 * sway, cy + 36 + i * 3),
-                   (-60 - 3 * i + 7 * sway, cy + 58 + i * 2)]
-            c.stroke(blob(pts, closed=False), shade(sp["mane"], 0.08 * i), 5 - i * 0.6)
-    torso = blob([(50, cy - 0.3 * th), (36, cy - 0.95 * th), (2, cy - 0.85 * th), (-30, cy - 0.98 * th),
-                  (-48, cy - 0.72 * th), (-56, cy), (-47, cy + 0.78 * th), (-24, cy + 0.92 * th), (10, cy + th),
-                  (36, cy + 0.88 * th), (50, cy + 0.42 * th)])
-    c.fill(torso, Linear(0, cy - th, 0, cy + th, ((0, back), (0.5, side), (1, belly))))
+def beast_leg(sp: dict, i: int, foot: tuple, tf) -> tuple:
+    """Giải xương một chân: khớp trên (khuỷu, khớp gối sau) theo thân, gối/khoeo theo IK, cổ chân, mũi chân."""
+    end, far = ("fore" if i > 1 else "hind"), i % 2 == 0
+    leg, (dx, dy, phi) = sp[end], foot
+    jx, jy = leg["joint"]
+    px, py = leg["pivot"]
+    ox, oy = rot((px - jx, py - jy), -leg["rock"] * dx / sp["height"])  # xương cánh tay/đùi xoay theo bước
+    pivot = tf((jx + ox, jy + oy))
+    a = math.radians(phi)
+    ux, uy = math.sin(a), math.cos(a)
+    toe = (px + leg["foot_x"] + dx + (2.5 if end == "fore" else -2.5) * far, -dy)
+    knee, fet = ik(pivot, (toe[0] - leg["p"] * ux, toe[1] - leg["p"] * uy), leg["a"], leg["b"], leg["bend"] > 0)
+    return end, far, pivot, knee, fet, (fet[0] + leg["p"] * ux, fet[1] + leg["p"] * uy), phi
+
+
+def draw_leg(c: Canvas, sp: dict, col: dict, end: str, far: bool, pivot, knee, fet, toe, phi) -> None:
+    leg = sp[end]
+    w0, w1, w2, w3, w4 = leg["w"]
+    up = (pivot[0] - knee[0], pivot[1] - knee[1])
+    n = math.hypot(*up) or 1.0
+    top = (pivot[0] + up[0] / n * w0 * 0.6, pivot[1] + up[1] / n * w0 * 0.6)
+    kind = leg["foot"]
+    last = along(fet, toe, 0.5) if kind == "hoof" else fet if kind == "pad" else toe
+    shape = ribbon([top, pivot, along(pivot, knee, 0.4), knee, along(knee, fet, 0.5), fet, last],
+                   [w0 * 0.7, w0, lerp(w0, w1, 0.6), w1, w2, w3, w4])
+    upper, lower, hoof = col["side"], col.get("legs", col["side"]), col.get("hoof", (40, 34, 30))
+    if far:
+        upper, lower, hoof = shade(upper, -0.3), shade(lower, -0.3), shade(hoof, -0.3)
+    c.fill(shape, Linear(pivot[0], pivot[1], fet[0], fet[1], ((0, upper), (0.5, mix(upper, lower, 0.65)), (1, lower))))
+    if not far:  # mép trước bắt sáng: chân tròn trịa
+        c.fill(ribbon([(x + w * 0.2, y) for (x, y), w in zip((pivot, knee, fet), (w0, w1, w3))], [w0 * 0.3, w1 * 0.3, w3 * 0.25]),
+               (255, 255, 255, 34))
+    if sp.get("pattern") == "zebra":
+        c.save()
+        c.clip(shape)
+        for p, q, count in ((pivot, knee, 4), (knee, fet, 4)):
+            nx, ny = -(q[1] - p[1]), q[0] - p[0]
+            d = math.hypot(nx, ny) or 1.0
+            nx, ny = nx / d * 9, ny / d * 9
+            for j in range(count):
+                m = along(p, q, (j + 0.5) / count)
+                c.stroke(poly([(m[0] - nx, m[1] - ny + 1), (m[0] + nx, m[1] + ny - 1)], False), shade(lower, -0.75), 2.0)
+        c.restore()
+    if kind == "hoof":
+        a, s = math.radians(phi), math.radians(phi - 118)
+        h = leg["hoof"]
+        front = (toe[0] - math.sin(a) * h, toe[1] - math.cos(a) * h)
+        heel = (toe[0] + math.sin(s) * h * 1.05, toe[1] + math.cos(s) * h * 1.05)
+        back = (heel[0] - math.sin(a) * h * 0.5, heel[1] - math.cos(a) * h * 0.5)
+        c.fill(poly([front, toe, heel, back]), Linear(front[0], front[1], toe[0], toe[1],
+                                                       ((0, shade(hoof, 0.18)), (1, hoof))))
+    elif kind == "pad":
+        nx, ny = -(toe[1] - fet[1]), toe[0] - fet[0]
+        d = math.hypot(nx, ny) or 1.0
+        nx, ny = nx / d * w4 / 2, ny / d * w4 / 2
+        c.fill(poly([(fet[0] - nx, fet[1] - ny), (fet[0] + nx, fet[1] + ny), (toe[0] + nx, toe[1] + ny),
+                     (toe[0] - nx, toe[1] - ny)]), lower)
+        for k in (-0.28, 0.05, 0.36):
+            c.oval(toe[0] + w4 * k, toe[1] - 1.4, 1.7, 1.2, shade(lower, 0.4))
+    else:  # bàn chân đệm thịt: móng sẫm ở mũi
+        c.oval(toe[0] + w4 * 0.15, toe[1] - w4 * 0.3, w4 * 0.3, w4 * 0.22, fade(shade(lower, -0.4), 200))
+
+
+def draw_tail(c: Canvas, sp: dict, col: dict, tf, pose: dict) -> None:
+    kind, root = sp["tail"], tf(sp["tail_root"])
+    v, sway = pose["speed"], math.sin(TAU * pose["phase"])
+    hair = col.get("mane", shade(col["back"], -0.3))
+    if kind == "horse":  # đuôi ngựa: cuống ngắn rồi túm lông dài, phi nhanh thì bay ngang
+        pts = chain(root, [lerp(55, 22, v)] * 2 + [lerp(84, 28 + 9 * k, v) + sway * (2 + 3 * k) for k in range(4)],
+                    [5, 5, 10, 11, 11, 10])
+        c.fill(ribbon(pts, [6, 7, 9, 10.5, 10, 8, 3.5]), Linear(root[0], root[1], pts[-1][0], pts[-1][1],
+                                                           ((0, hair), (1, shade(hair, 0.18)))))
+        for off in (-1.6, 1.4):
+            c.stroke(blob([(x + off * (i > 1), y) for i, (x, y) in enumerate(pts[1:])], closed=False),
+                     fade(shade(hair, 0.35), 120), 0.7)
+    elif kind in ("zebra", "giraffe", "elephant", "lion"):  # đuôi mảnh, chùm lông ở chót
+        n, droop = {"zebra": (4, 80), "giraffe": (4, 84), "elephant": (3, 86), "lion": (6, 40)}[kind]
+        if kind == "lion":  # thõng xuống rồi cong vểnh ở chót
+            angles = [lerp(r, f, v) + sway * (2 + 2 * k) for k, (r, f) in enumerate(zip((35, 60, 80, 88, 70, 45),
+                                                                                         (15, 20, 25, 25, 15, 0)))]
+        else:
+            angles = [lerp(droop, droop - 40, v) + sway * (3 + 2 * k) for k in range(n)]
+        pts = chain(root, angles, [9] * n)
+        c.fill(ribbon(pts, [4.2] + [3.2 - 0.25 * k for k in range(n)]), Linear(root[0], root[1], pts[-1][0], pts[-1][1],
+                                                                         ((0, col["side"]), (1, col["back"]))))
+        tip = pts[-1]
+        tuft = chain(tip, [angles[-1] + 6, angles[-1] + 12], [5, 5])
+        c.fill(ribbon(tuft, [3, 6, 2.5]), hair)
+    elif kind in ("fox", "wolf", "cheetah"):  # đuôi dài: cáo, sói xù lông; báo có vòng và chót trắng
+        n = 5 if kind != "cheetah" else 6
+        rest = {"fox": 32, "wolf": 62, "cheetah": 58}[kind]
+        run = [(20 - 8 * k) if kind == "cheetah" else (10 + 4 * k) for k in range(n)]  # báo: đuôi làm bánh lái
+        angles = [lerp(rest + 7 * k, run[k], v) + sway * (2 + 2 * k) for k in range(n)]
+        pts = chain(root, angles, [11 if kind != "cheetah" else 10] * n)
+        widths = {"fox": [6, 12, 16, 16, 13, 6], "wolf": [6, 11, 13, 12, 9, 4], "cheetah": [5, 4.5, 4, 3.8, 3.6, 3.6, 3]}
+        shape = ribbon(pts, widths[kind])
+        c.fill(shape, Linear(0, root[1] - 8, 0, root[1] + 26, ((0, col["back"]), (1, col["side"]))))
+        if kind == "cheetah":
+            c.save()
+            c.clip(shape)
+            for k in range(3, n):
+                p, q = pts[k], pts[k + 1]
+                c.stroke(ellipse(*along(p, q, 0.5), 2.6, 2.6), (30, 22, 16), 1.6)
+            c.restore()
+        c.oval(*pts[-1], 5 if kind == "fox" else 3, 3.6 if kind == "fox" else 2.6,
+               (250, 248, 240) if kind != "wolf" else (40, 36, 34))
+    elif kind in ("deer", "boar", "sheep"):  # đuôi ngắn: hươu dựng cờ trắng khi chạy
+        up = {"deer": (70, -30), "boar": (85, -70), "sheep": (80, 70)}[kind]
+        pts = chain(root, [lerp(*up, v) + sway * 4] * 2, [5, 5] if kind != "boar" else [7, 7])
+        c.fill(ribbon(pts, [5, 6, 3] if kind != "boar" else [2.6, 2, 1.6]), col["back"])
+        if kind == "deer":
+            c.fill(ribbon(pts, [3, 4, 1.6]), (248, 244, 236))
+    else:  # gấu: đuôi cụt
+        c.oval(root[0] - 2, root[1] + 2, 4, 3.4, col["back"])
+
+
+def body_marks(kind: str) -> list:
+    """Hoa văn bộ lông theo toạ độ thân lúc đứng yên: sọc ngựa vằn, mảng hươu cao cổ, đốm báo (cố định theo loài)."""
+    rng = random.Random(kind)
+    marks = []
+    if kind == "zebra":
+        for i in range(10):  # thân: sọc dọc hơi nghiêng, to dần xuống bụng, lượn nhẹ
+            x = 40 - i * 6.6 + rng.uniform(-0.8, 0.8)
+            w = rng.uniform(2.6, 3.6)
+            marks.append(([(x + 4, -98), (x + 2.2, -84), (x - 0.5, -70), (x - 1.5, -58), (x + 0.5, -46)],
+                          [w * 0.5, w * 0.8, w, w * 0.9, w * 0.4]))
+        for r in range(12, 50, 6):  # mông: sọc cong quanh khớp gối sau
+            marks.append(([(-28 + r * math.cos(math.radians(a)), -48 + r * math.sin(math.radians(a)))
+                           for a in (-95, -130, -160, -188)], [2.0, 3.0, 3.0, 1.8]))
+    elif kind == "giraffe":
+        for gx in range(-52, 50, 11):
+            for gy in range(-124, -66, 10):
+                cx, cy = gx + rng.uniform(-2, 2) + (gy // 10 % 2) * 5, gy + rng.uniform(-2, 2)
+                r = rng.uniform(3.6, 4.6)
+                marks.append([(cx + r * math.cos(a) * rng.uniform(0.8, 1.15), cy + r * math.sin(a) * rng.uniform(0.8, 1.1))
+                              for a in [k * TAU / 6 + 0.3 for k in range(6)]])
+    elif kind == "cheetah":
+        marks = [(rng.uniform(-50, 46), rng.uniform(-62, -32), rng.uniform(1.1, 1.7)) for _ in range(90)]
+    return marks
+
+
+MARKS: dict[str, list] = {}
+
+
+def paint_coat(c: Canvas, sp: dict, col: dict, tf, top: float, bottom: float) -> None:
+    """Trong vùng thân (đã cắt): khối cơ bắt sáng, hoa văn, tối dần xuống bụng."""
+    for x, y, rx, ry in sp.get("muscles", ()):
+        px, py = tf((x, y))
+        c.oval(px, py, rx, ry, Radial(px, py - ry * 0.3, rx, ry, ((0, (255, 255, 255, 44)), (1, (255, 255, 255, 0)))))
+    pattern = sp.get("pattern")
+    dark = col.get("marks", (24, 20, 18))
+    if pattern in ("zebra", "giraffe", "cheetah"):
+        marks = MARKS.setdefault(sp["kind"], body_marks(pattern))
+        if pattern == "zebra":
+            for pts, widths in marks:
+                c.fill(ribbon([tf(p) for p in pts], widths), dark)
+        elif pattern == "giraffe":
+            c.fill(sum((blob([tf(p) for p in pts]) for pts in marks), ()), dark)
+        else:
+            c.fill(ellipses([(*tf((x, y)), r, r * 0.85) for x, y, r in marks]), dark)
+    elif pattern == "rump":  # hươu: mảng mông sáng
+        x, y = tf(sp["tail_root"])
+        c.oval(x + 3, y + 8, 7, 11, fade(col.get("rump", (240, 230, 210)), 230))
+    elif pattern == "band":  # linh dương: sọc sẫm dọc sườn
+        c.fill(ribbon([tf(p) for p in ((34, -42), (0, -40), (-34, -43))], [3.4, 4.2, 3.4]), dark)
+    elif pattern == "saddle":  # sói: lưng sẫm
+        x, y = tf((-4, -56))
+        c.oval(x, y, 34, 9, Radial(x, y, 34, 9, ((0, fade(dark, 150)), (1, fade(dark, 0)))))
+    elif pattern == "pinto":
+        light = col.get("patch", (246, 244, 240))
+        c.fill(blob([tf(p) for p in ((-6, -94), (14, -80), (8, -58), (-18, -52), (-30, -70), (-22, -90))]), light)
+        c.fill(blob([tf(p) for p in ((30, -64), (40, -56), (32, -48), (22, -52))]), light)
+    elif pattern == "wool":
+        for i in range(36):
+            x, y = tf((-48 + (i * 37) % 92, -66 + (i * 13) % 34))
+            c.stroke(blob([(x - 2.4, y + 0.6), (x, y - 1.6), (x + 2.4, y + 0.6)], closed=False),
+                     fade(shade(col["side"], -0.25 if i % 2 else 0.4), 150), 1.0)
+    elif pattern == "wrinkles":
+        for i in range(10):
+            x, y = tf((-40 + i * 9, -48 + (i % 3) * 3))
+            c.stroke(blob([(x - 3, y), (x, y - 2), (x + 3, y)], closed=False), fade(shade(col["side"], -0.4), 90), 0.8)
+    c.fill(rect(-160, top - 2, 320, bottom - top + 4),
+           Linear(0, top, 0, bottom, ((0, (255, 255, 255, 34)), (0.22, (255, 255, 255, 0)), (0.7, (0, 0, 0, 0)),
+                                      (1, (0, 0, 0, 66)))))
+
+
+def draw_mane(c: Canvas, sp: dict, col: dict, at, crest, pose: dict) -> None:
+    kind = sp.get("mane")
+    hair = col.get("mane", shade(col["back"], -0.4))
+    v = pose["speed"]
+    if kind == "horse":  # bờm rủ một bên cổ, mép dưới lượn sóng; phi nhanh thì bay lên
+        ts = (1.0, 0.86, 0.72, 0.58, 0.44, 0.3, 0.16, 0.02)
+        wave = TAU * pose["phase"]
+        outer = [at(t, crest(t) - 1.0 - 2.6 * v) for t in ts]
+        inner = [at(t - 0.03 * v, crest(t) + 5.5 - 2.5 * v + 1.4 * math.sin(t * 21 + wave)) for t in reversed(ts)]
+        c.fill(blob(outer + inner), Linear(*outer[3], *inner[4], ((0, shade(hair, 0.12)), (1, hair))))
+        for k in (1.2, 3.2):
+            c.stroke(blob([at(t, crest(t) + k - 2 * v) for t in ts[1:-1]], closed=False), fade(shade(hair, 0.35), 90), 0.6)
+    elif kind == "zebra":  # bờm dựng như bàn chải, sọc đen trắng
+        up = [at(t, crest(t) - 2.4) for t in (1.0, 0.8, 0.6, 0.4, 0.2, 0.02)]
+        c.fill(ribbon(up, [4.5, 5.5, 5.5, 5.5, 5, 4]), col["side"])
+        for t in (0.95, 0.82, 0.69, 0.56, 0.43, 0.3, 0.17, 0.05):
+            c.stroke(poly([at(t, crest(t) + 1), at(t, crest(t) - 5)], False), hair, 1.8)
+    elif kind == "brush":  # hươu cao cổ, lợn rừng: bờm ngắn
+        c.fill(ribbon([at(t, crest(t) - 1) for t in (1.0, 0.7, 0.4, 0.1)], [2.4, 3, 3, 2.4]), hair)
+
+
+def neck_and_head(c: Canvas, sp: dict, col: dict, tf, pose: dict) -> None:
+    nk, hd = sp["neck"], sp["head"]
+    top, bot = tf(nk["top"]), tf(nk["bot"])
+    root = along(top, bot, nk.get("mid", 0.45))
+    graze = smooth(pose["graze"])
+    angle = lerp(nk["angle"] + pose["nod"] + pose["neck"], nk["graze"], graze) + pose["pitch"]
+    a = math.radians(angle)
+    ex, ey = math.cos(a), -math.sin(a)
+    nx, ny = -ey, ex
+    length, (wm, wp), arch = nk["length"], nk["w"], nk.get("arch", 0.0)
+    base = math.dist(top, bot)
+
+    def at(t, off):
+        return (root[0] + ex * length * t + nx * off, root[1] + ey * length * t + ny * off)
+
+    def crest(t):
+        width = lerp(base, wm, t / 0.5) if t < 0.5 else lerp(wm, wp, (t - 0.5) / 0.5)
+        return -width / 2 - arch * math.sin(math.pi * min(t, 1.0))
+
+    shape = blob([bot, at(0.5, wm / 2 + nk.get("sag", 0.0)), at(0.94, wp / 2), at(1.04, 0), at(0.94, -wp / 2),
+                  at(0.5, -wm / 2 - arch), top, at(-0.2, 0)])
+    hi, lo = at(0.5, -wm / 2 - arch), at(0.5, wm / 2)
+    c.fill(shape, Linear(hi[0], hi[1], lo[0], lo[1], ((0, col["back"]), (0.5, col["side"]),
+                                                      (1, mix(col["side"], col["belly"], 0.55)))))
+    pattern = sp.get("pattern")
+    if pattern in ("zebra", "giraffe", "cheetah"):
+        c.save()
+        c.clip(shape)
+        dark = col.get("marks", (24, 20, 18))
+        if pattern == "zebra":
+            for k in range(7):
+                t = 0.08 + k * 0.14
+                c.fill(ribbon([at(t + 0.04, crest(t) - 2), at(t, 0), at(t - 0.03, -crest(t) + 2)], [2.6, 3.2, 2.2]), dark)
+        elif pattern == "giraffe":
+            c.fill(sum((blob([at(t + dt, off + do) for dt, do in ((0, -3.2), (0.05, -1), (0.04, 2.6), (-0.01, 3.2),
+                                                                  (-0.05, 1), (-0.04, -2.4))])
+                        for t in (0.08, 0.2, 0.32, 0.44, 0.56, 0.68, 0.8) for off in (-3.6, 3.6)), ()), dark)
+        else:
+            c.fill(ellipses([(*at(0.1 + 0.11 * k, (k % 3 - 1) * 4.5), 1.3, 1.1) for k in range(8)]), dark)
+        c.restore()
+    draw_mane(c, sp, col, at, crest, pose)
+    poll = at(1.0, -wp * 0.12)
+    tilt = hd["rest"] + pose["head"] + pose["nod"] * 0.3 - pose["pitch"]
     c.save()
-    c.clip(torso)
-    c.fill(torso, Linear(0, cy - th, 0, cy + th, ((0, (255, 255, 255, 46)), (0.35, (255, 255, 255, 0)),
-                                                   (0.7, (0, 0, 0, 0)), (1, (0, 0, 0, 70)))))
-    c.oval(-38, cy, 16, th * 0.9, Radial(-38, cy - 2, 16, th * 0.9, ((0, (255, 255, 255, 34)), (1, (255, 255, 255, 0)))))
-    if sp["tail"] == "deer":
-        c.oval(-54, cy - 2, 7, 10, (246, 240, 230))
+    c.translate(*poll)
+    c.rotate(lerp(tilt, hd.get("graze", 95), graze))
+    c.scale(hd["scale"], hd["scale"])
+    HEADS[hd["kind"]](c, col, pose)
     c.restore()
-    if sp["tail"] == "deer":
-        c.fill(blob([(-52, cy - 10), (-62, cy - 14 + 2 * sway), (-60, cy - 4), (-53, cy - 2)]), (246, 240, 230))
-    draw_leg(26, offsets[1], True, False)
-    draw_leg(-38, offsets[3], False, False)
-    # cổ và đầu
-    rad = math.radians(neck_angle)
-    base = (38, cy - th * 0.35)
-    end = (base[0] + math.cos(rad) * sp["neck"], base[1] - math.sin(rad) * sp["neck"])
-    midp = (lerp(base[0], end[0], 0.5) + 4, lerp(base[1], end[1], 0.5))
-    neck = ribbon([base, midp, end], [sp["neck_w"][0], lerp(*sp["neck_w"], 0.5), sp["neck_w"][1]])
-    c.fill(neck, Linear(base[0], base[1], end[0] + 10, end[1], ((0, side), (1, back))))
-    if sp.get("mane"):
-        c.fill(ribbon([(base[0] - 6, base[1] - 10), (midp[0] - 7, midp[1] - 6), (end[0] - 4, end[1] - 6)], [8, 9, 5]),
-               sp["mane"])
-    head_angle = neck_angle * 0.35 - 38
+
+
+def draw_beast(c: Canvas, sp: dict, pose: dict, coat: dict | None = None) -> None:
+    """Thú bốn chân nhìn ngang, đầu bên phải, mặt đất ở y = 0; xương chân giải theo dáng đi của `pose`."""
+    col = dict(sp["colors"], **(coat or {}))
+    cx, cy = sp["center"]
+    rise, tilt, flex, half = pose["rise"], pose["pitch"], pose["flex"], sp["half"]
+
+    def tf(p):
+        dx, dy = p[0] - cx, p[1] - cy
+        x, y = rot((dx, dy), -tilt + flex * clamp(dx / half, -1, 1) * 0.5)
+        return (cx + x, cy + y + rise)
+
+    legs = [beast_leg(sp, i, foot, tf) for i, foot in enumerate(pose["feet"])]
+    draw_tail(c, sp, col, tf, pose)
+    for leg in (legs[0], legs[2], legs[1], legs[3]):  # chân xa sẫm hơn; đầu chân khuất sau thân
+        draw_leg(c, sp, col, *leg)
+    body = [tf(p) for p in sp["body"]]
+    outline = blob(body)
+    if sp.get("pattern") == "wool":  # lông cừu: viền gợn từng búi
+        outline += ellipses([(*along(p, q, 0.5), 5.5, 4.8) for p, q in zip(body, body[1:] + body[:1])][:11])
+    top, bottom = min(p[1] for p in body), max(p[1] for p in body)
+    c.fill(outline, Linear(0, top, 0, bottom, ((0, col["back"]), (0.45, col["side"]), (1, col["belly"]))))
     c.save()
-    c.translate(*end)
-    c.rotate(-head_angle)
-    hl, hh = sp["head"], sp["neck_w"][1] * 0.6
-    head = blob([(-4, -hh), (hl * 0.45, -hh * 0.95), (hl * 0.85, -hh * 0.5), (hl, hh * 0.1), (hl * 0.9, hh * 0.65),
-                 (hl * 0.45, hh * 0.75), (-4, hh)])
-    c.fill(head, Linear(0, -hh, 0, hh, ((0, back), (0.6, side), (1, belly))))
-    if sp.get("blaze"):
-        c.fill(blob([(hl * 0.2, -hh * 0.95), (hl * 0.75, -hh * 0.55), (hl * 0.92, -hh * 0.1), (hl * 0.7, -hh * 0.35)]),
-               (242, 236, 226))
-    if sp["tail"] == "fox":
-        c.fill(blob([(hl * 0.35, hh * 0.2), (hl * 0.95, hh * 0.15), (hl * 0.6, hh * 0.75), (hl * 0.2, hh * 0.8)]),
-               (248, 244, 236))
-    c.oval(hl * 0.98, hh * 0.05, 2.6, 2.2, (20, 16, 14))
-    eye(c, hl * 0.42, -hh * 0.35, 2.3)
-    ear = sp["ear"]
-    flick = 4 * math.sin(phase * TAU * 0.5)
-    c.fill(blob([(hl * 0.05, -hh * 0.7), (-ear * 0.35, -hh - ear + flick * 0.2), (-ear * 0.05, -hh * 0.75)]),
-           shade(back, -0.1))
-    if antlers:
-        for s in (-1, 1):
-            x0 = hl * 0.12 + s * 2
-            pts = [(x0, -hh * 0.8), (x0 - 6 + s * 2, -hh - 16), (x0 - 2 + s * 3, -hh - 32), (x0 + 6 + s * 2, -hh - 42)]
-            c.stroke(blob(pts, closed=False), (120, 98, 70) if s < 0 else (150, 124, 90), 3.0)
-            for t in (0.35, 0.65):
-                px_, py_ = lerp(pts[1][0], pts[2][0], t), lerp(pts[1][1], pts[2][1], t)
-                c.stroke(poly([(px_, py_), (px_ + 10, py_ - 9)], False), (150, 124, 90), 2.4)
+    c.clip(outline)
+    paint_coat(c, sp, col, tf, top, bottom)
     c.restore()
+    neck_and_head(c, sp, col, tf, pose)
 
 
-class Quad(Mover):
-    """Thú bốn chân: đi, chạy; hươu dừng lại gặm cỏ rồi ngẩng lên."""
+# Đầu từng loài, vẽ trong hệ toạ độ của đầu: gốc ở gáy, trục x dọc sống mũi tới mõm, trục y về phía hàm.
 
-    def __init__(self, scene: Scene, kind: str, z: float, size: float, ground: float, speed: float, gait: str,
-                 grazer: bool = False, coat: tuple | None = None, antlers: bool = False):
-        super().__init__(scene, z, size, speed, ground, turn=0.01)
-        self.sp, self.gait, self.grazer, self.coat, self.antlers = QUADS[kind], gait, grazer, coat, antlers
-        self.phase, self.moving, self.timer, self.neck = self.rng.uniform(0, 1), True, self.rng.uniform(4, 12), 0.0
-        self.neck_up = {"deer": 62, "horse": 48, "fox": 18}[kind]
-        self.neck = self.neck_up
-        self.go = 1.0
+def head_horse(c: Canvas, col: dict, pose: dict) -> None:
+    coat, ear = col["side"], shade(col["back"], -0.1)
+    c.fill(blob([(1.5, -1.5), (0.4, -9), (-2.8, -14.5), (-2.6, -7.5), (-1.5, -1)]), shade(ear, -0.3))
+    head = blob([(0, -2), (8, -3.6), (17, -3), (26, -1.2), (32, 1), (35, 4), (35.5, 7), (34, 9.5), (30.5, 10.5),
+                 (27, 9.8), (20, 11.4), (12, 15.4), (5, 16.4), (0.5, 13.6), (-2.2, 7), (-2, 1)])
+    c.fill(head, Linear(10, -4, 12, 16, ((0, col["back"]), (0.45, coat), (1, mix(coat, col["belly"], 0.5)))))
+    c.save()
+    c.clip(head)
+    c.oval(6, 9.5, 9, 7, Radial(6, 8, 9, 7, ((0, (255, 255, 255, 44)), (1, (255, 255, 255, 0)))))
+    muzzle = col.get("muzzle", shade(coat, -0.45))
+    c.oval(33, 6.5, 8, 7, Radial(34, 6.5, 8, 7, ((0, fade(muzzle, 230)), (1, fade(muzzle, 0)))))
+    if col.get("blaze"):
+        c.fill(blob([(9, -3.6), (20, -2.8), (30, -0.2), (34.5, 3.6), (31.5, 3.2), (24, 0.2), (14, -1.4)]), col["blaze"])
+    if col.get("stripes"):  # ngựa vằn: sọc mảnh ngang mặt, mõm đen
+        for k in range(8):
+            x = 3 + k * 3.4
+            c.stroke(blob([(x + 1.5, -5), (x, 4), (x - 1.2 - k * 0.3, 18)], closed=False), col["marks"], 1.3)
+        c.oval(33, 6, 6, 6, col["marks"])
+    c.restore()
+    c.stroke(blob([(11, 5.6), (16, 6.4), (21, 6.6)], closed=False), fade(shade(coat, -0.5), 90), 0.9)
+    c.oval(32.6, 4.2, 1.7, 1.0, (24, 18, 16))
+    c.stroke(poly([(35.2, 8), (29.5, 8.6)], False), (30, 22, 20, 160), 0.7)
+    eye(c, 10, 2.6, 1.9, (40, 26, 18))
+    c.stroke(blob([(7.6, 1.4), (10, 0.2), (12.4, 1.5)], closed=False), fade(shade(coat, -0.5), 150), 0.6)
+    c.fill(blob([(2.4, -1.6), (1.4, -9.5), (-1.8, -15.5), (-1.6, -8), (-0.6, -1)]), ear)
+    c.fill(blob([(-0.5, -2.6), (3.5, -3.6), (8, -1.6), (5.4, -0.6), (2, -0.8)]), col.get("mane", shade(col["back"], -0.4)))
+
+
+def head_deer(c: Canvas, col: dict, pose: dict) -> None:
+    coat = col["side"]
+    c.fill(blob([(1, -1.5), (-3, -6.5), (-8.5, -10.5), (-6, -4.5), (-0.5, 0)]), shade(coat, -0.3))
+    if col.get("antlers"):
+        antlers(c, 3.0, (110, 88, 62))
+    elif col.get("horns"):
+        horns(c, 2.6, (40, 32, 26))
+    head = blob([(0, -2), (6, -3.4), (12, -2.6), (18, -0.8), (21.6, 1.2), (22.2, 3.4), (20.6, 5), (17, 5.4),
+                 (12, 6.6), (6, 8.6), (1, 8.2), (-1.6, 4), (-1, 0)])
+    c.fill(head, Linear(8, -3, 8, 8, ((0, col["back"]), (0.5, coat), (1, mix(coat, col["belly"], 0.6)))))
+    if col.get("face"):  # linh dương: vệt mặt sẫm, viền mắt trắng
+        c.stroke(blob([(9, 1.2), (14, 2.6), (20, 3.2)], closed=False), col["face"], 1.4)
+    c.oval(19.6, 4.6, 2.6, 1.3, (238, 232, 222))
+    c.oval(8.6, 1.0, 2.6, 2.3, fade((240, 232, 220), 200))
+    c.fill(blob([(20.4, 0.6), (22.4, 1.6), (22.4, 3.6), (20.6, 3.2)]), (24, 20, 18))
+    eye(c, 8.6, 1.0, 1.8)
+    c.stroke(poly([(10.4, 1.8), (13, 3)], False), (40, 30, 24, 160), 0.7)
+    c.fill(blob([(1.6, -1.6), (-2, -7), (-8, -12), (-6.5, -5), (-0.6, -0.2)]), coat)
+    c.fill(blob([(0.6, -1.8), (-2.4, -6.2), (-6.8, -10.2), (-5.2, -5)]), fade((238, 214, 196), 170))
+    if col.get("antlers"):
+        antlers(c, 0.0, (150, 124, 90))
+    elif col.get("horns"):
+        horns(c, 0.0, (62, 50, 40))
+
+
+def antlers(c: Canvas, dx: float, color: tuple) -> None:
+    """Gạc hươu đực: cành chính cong ra sau rồi vươn trước, các nhánh chĩa về trước."""
+    beam = [(2 + dx, -3), (-1 + dx, -12), (-2.5 + dx, -22), (0 + dx, -31), (5 + dx, -37)]
+    c.fill(ribbon(beam, [2.8, 2.6, 2.2, 1.8, 1.0]), color)
+    for (x, y), (ex, ey) in (((0.5, -7), (8, -10)), ((-1.4, -15), (6.5, -19)), ((-2.2, -24), (4.5, -29.5)),
+                             ((1.5, -33), (2.5, -40))):
+        c.fill(ribbon([(x + dx, y), (lerp(x, ex, 0.6) + dx, lerp(y, ey, 0.4)), (ex + dx, ey)], [1.8, 1.4, 0.6]), color)
+
+
+def horns(c: Canvas, dx: float, color: tuple) -> None:
+    """Sừng linh dương: hình đàn lia có ngấn."""
+    pts = [(2.5 + dx, -3), (-0.5 + dx, -10), (-1.5 + dx, -17), (0.5 + dx, -23)]
+    c.fill(ribbon(pts, [2.4, 2.0, 1.6, 0.6]), color)
+    for k in range(4):
+        x, y = along(pts[0], pts[2], 0.15 + k * 0.22)
+        c.stroke(poly([(x - 1.2, y), (x + 1.2, y + 0.4)], False), shade(color, 0.3), 0.5)
+
+
+def head_canine(c: Canvas, col: dict, pose: dict) -> None:
+    coat, ear = col["side"], col.get("ear", col["back"])
+    c.fill(blob([(3, -4), (1.4, -13.5), (-3.6, -4)]), shade(ear, -0.3))
+    head = blob([(0, -3), (6, -5.2), (11, -4.6), (14.5, -2.6), (20, -1.4), (24.2, -0.4), (25, 1.2), (23.6, 2.6),
+                 (17, 3.6), (13, 5.6), (6, 8.6), (0, 8.2), (-2.2, 3)])
+    c.fill(head, Linear(8, -5, 8, 8, ((0, col["back"]), (0.55, coat), (1, coat))))
+    c.save()
+    c.clip(head)
+    c.fill(blob([(13, 2.2), (24, 2), (23, 3.4), (16, 4.6), (10, 7.4), (3, 9), (2, 5), (8, 3)]), col.get("cheek", col["belly"]))
+    c.restore()
+    c.oval(24.3, 0.8, 1.5, 1.3, (20, 16, 14))
+    c.stroke(blob([(24, 2.8), (20, 3.4), (16.5, 3.4)], closed=False), (30, 22, 20, 150), 0.6)
+    c.fill(blob([(11.4, -1.6), (13.2, -2.7), (15.2, -1.8), (13.2, -0.9)]), col.get("iris", (196, 140, 40)))
+    c.oval(13.3, -1.8, 0.6, 0.6, (10, 8, 8))
+    c.fill(blob([(3.6, -4.2), (2.4, -14.5), (-0.8, -11), (-2.6, -4)]), ear)
+    c.fill(blob([(2.4, -5), (1.8, -12), (-0.6, -9.4), (-1.2, -5)]), fade((240, 226, 214), 150))
+
+
+def head_bear(c: Canvas, col: dict, pose: dict) -> None:
+    coat = col["side"]
+    c.oval(5, -8.5, 3.4, 3.4, shade(coat, -0.3))
+    head = blob([(0, -6), (8, -8.2), (15, -6.4), (20, -3), (27, -1.8), (30, 0.8), (29.6, 3.4), (24, 5), (17, 7.6),
+                 (8, 11), (0, 9), (-3, 2)])
+    c.fill(head, Linear(10, -8, 10, 10, ((0, col["back"]), (0.6, coat), (1, shade(coat, -0.1)))))
+    c.save()
+    c.clip(head)
+    c.oval(25, 2.4, 7, 4.6, Radial(25, 2.4, 7, 4.6, ((0, col.get("muzzle", shade(coat, 0.3))), (1, fade(coat, 0)))))
+    c.restore()
+    c.oval(29.2, 1.2, 2.0, 1.6, (18, 14, 12))
+    eye(c, 16, -2.6, 1.2)
+    c.oval(2, -8, 3.6, 3.6, col["back"])
+    c.oval(2.2, -7.6, 1.8, 1.8, shade(col["back"], -0.4))
+
+
+def head_boar(c: Canvas, col: dict, pose: dict) -> None:
+    coat = col["side"]
+    head = blob([(0, -6), (10, -6.4), (20, -3.8), (30, -1), (34, 0), (34.6, 3.6), (30, 4.6), (22, 7.6), (12, 11),
+                 (3, 11), (-2.4, 4)])
+    c.fill(head, Linear(10, -6, 10, 11, ((0, col["back"]), (0.6, coat), (1, shade(coat, -0.15)))))
+    c.oval(34.2, 1.8, 1.4, 2.5, (96, 66, 60))
+    c.fill(ribbon([(27, 4.6), (29.6, 2.6), (30.6, 0.0)], [1.8, 1.3, 0.4]), (238, 230, 210))
+    eye(c, 17, -2.6, 1.1)
+    c.fill(blob([(3, -6), (0.4, -13.5), (-4, -5)]), shade(coat, -0.2))
+    for k in range(6):
+        c.stroke(poly([(k * 2.4 - 2, -6.4 + k * 0.3), (k * 2.4 - 3.4, -9.2 + k * 0.4)], False), col["back"], 0.8)
+
+
+def head_elephant(c: Canvas, col: dict, pose: dict) -> None:
+    skin, sway = col["side"], math.sin(TAU * pose["phase"])
+    trunk = [(30, 4), (34, 16), (35 + 2 * sway, 28), (34 + 4 * sway, 40), (36 + 6 * sway, 50), (40 + 7 * sway, 54)]
+    c.fill(ribbon(trunk, [13, 11, 9, 7, 5.5, 4.5]), Linear(28, 0, 44, 0, ((0, shade(skin, -0.1)), (1, skin))))
+    for k in range(1, 5):
+        x, y = along(trunk[k], trunk[k + 1], 0.5)
+        c.stroke(poly([(x - 3, y), (x + 3, y + 0.6)], False), fade(shade(skin, -0.45), 110), 0.7)
+    head = blob([(-4, -10), (6, -18), (18, -19), (27, -14), (32, -4), (33, 6), (28, 13), (18, 16), (8, 15), (-2, 10),
+                 (-6, 0)])
+    c.fill(head, Linear(10, -19, 10, 16, ((0, col["back"]), (0.5, skin), (1, shade(skin, -0.12)))))
+    if col.get("tusks", True):
+        c.fill(ribbon([(24, 12), (31, 19), (38, 22), (42, 21)], [4.2, 3.6, 2.6, 1]), (240, 232, 210))
+    eye(c, 17, -3, 1.4)
+    c.stroke(blob([(14, -6), (17, -7), (20, -5.6)], closed=False), fade(shade(skin, -0.45), 140), 0.6)
+    ear = blob([(6, -14), (-4, -20), (-16, -16), (-24, -2), (-22, 14), (-14, 26), (-4, 28), (2, 18), (6, 6)])
+    c.fill(ear, Radial(-6, 4, 26, 28, ((0, shade(skin, 0.06)), (0.8, skin), (1, shade(skin, -0.25)))))
+    c.stroke(blob([(2, 14), (-8, 20), (-16, 16)], closed=False), fade(shade(skin, -0.4), 100), 0.8)
+
+
+def head_giraffe(c: Canvas, col: dict, pose: dict) -> None:
+    coat = col.get("head", col["side"])
+    for dx, tone in ((2.4, -0.3), (0.0, 0.0)):
+        c.fill(ribbon([(3 + dx, -3), (2 + dx, -9.5)], [2.6, 2.0]), shade(col["back"], tone))
+        c.oval(2 + dx, -9.8, 1.6, 1.4, shade((40, 30, 24), tone))
+    head = blob([(0, -3), (8, -4.2), (16, -3), (23, -1.2), (26, 1.4), (25.6, 4), (22, 5.2), (14, 6.2), (6, 7.2),
+                 (0, 6.2), (-2.2, 2)])
+    c.fill(head, Linear(8, -4, 8, 7, ((0, shade(coat, -0.15)), (0.6, coat), (1, mix(coat, col["belly"], 0.5)))))
+    c.oval(24.6, 1.6, 1.0, 0.7, (40, 30, 26))
+    eye(c, 10, -0.6, 2.0)
+    c.fill(blob([(1, -1), (-6, -4.4), (-9, -2.6), (-4, 0.6)]), shade(coat, -0.1))
+
+
+def head_cat(c: Canvas, col: dict, pose: dict) -> None:
+    coat = col["side"]
+    c.oval(4.6, -6.4, 2.8, 3.2, shade(col["back"], -0.3))
+    head = blob([(0, -6), (7, -7.6), (13, -6.2), (17, -3.4), (21, -1.6), (22.6, 1.4), (21.6, 4), (18, 5.2), (14, 8),
+                 (6, 9.6), (0, 8), (-3, 2)])
+    c.fill(head, Linear(8, -7, 8, 9, ((0, col["back"]), (0.55, coat), (1, coat))))
+    c.save()
+    c.clip(head)
+    c.fill(blob([(14, 2.6), (22, 2.4), (21, 4.4), (16, 6), (10, 8.4), (8, 5)]), col.get("cheek", col["belly"]))
+    c.restore()
+    c.fill(blob([(20.4, 0.2), (22.6, 0.6), (21.8, 2.2)]), (120, 80, 70))
+    c.fill(blob([(12.8, -2.2), (14.4, -3.4), (16.4, -2.6), (14.6, -1.6)]), (210, 160, 60))
+    c.oval(14.6, -2.5, 0.5, 0.7, (10, 8, 8))
+    if col.get("tear"):  # báo săn: vệt nước mắt đen
+        c.stroke(blob([(13.8, -1.4), (15.6, 1.8), (18.4, 4.6)], closed=False), (24, 18, 14), 1.0)
+    c.oval(2, -6.2, 3, 3.4, col["back"])
+    c.oval(2.2, -5.8, 1.5, 1.7, shade(col["back"], -0.5))
+
+
+def head_sheep(c: Canvas, col: dict, pose: dict) -> None:
+    face = col.get("face", (40, 36, 34))
+    c.fill(blob([(2, 0), (-4, 1.6), (-7.4, 4.2), (-3, 4.2), (1, 2.6)]), shade(face, -0.2))
+    head = blob([(0, -3), (6, -4), (12, -3), (17, -1), (20, 1.5), (19.6, 4), (16, 5.6), (10, 6.6), (4, 7), (0, 5),
+                 (-1.6, 1)])
+    c.fill(head, Linear(8, -4, 8, 7, ((0, shade(face, 0.15)), (1, face))))
+    eye(c, 9, -0.6, 1.2, (60, 50, 30))
+    c.oval(19, 1.6, 0.8, 0.6, (14, 12, 12))
+    c.fill(ellipses([(-1, -2.4, 4.4, 4), (3, -4, 3.6, 2.6)]), col["side"])
+    c.fill(blob([(3, 1), (-3, 3), (-6.6, 6), (-2, 5.4), (2, 3)]), face)
+
+
+HEADS = {"horse": head_horse, "deer": head_deer, "canine": head_canine, "bear": head_bear, "boar": head_boar,
+         "elephant": head_elephant, "giraffe": head_giraffe, "cat": head_cat, "sheep": head_sheep}
+
+
+def leg(joint, pivot, a, b, p, bend, foot, foot_x, rock, w, hoof=0.0) -> dict:
+    return dict(joint=joint, pivot=pivot, a=a, b=b, p=p, bend=bend, foot=foot, foot_x=foot_x, rock=rock, w=w, hoof=hoof)
+
+
+def scaled(sp: dict, kind: str, sx: float, sy: float, **changes) -> dict:
+    """Loài mới từ dáng một loài sẵn có, co giãn theo chiều dài/chiều cao rồi đổi vài thuộc tính."""
+    def pt(p):
+        return (p[0] * sx, p[1] * sy)
+
+    def limb(lg):
+        return dict(lg, joint=pt(lg["joint"]), pivot=pt(lg["pivot"]), a=lg["a"] * sy, b=lg["b"] * sy, p=lg["p"] * sy,
+                    foot_x=lg["foot_x"] * sx, w=tuple(v * sx for v in lg["w"]), hoof=lg["hoof"] * sy)
+
+    out = dict(sp, kind=kind, height=sp["height"] * sy, center=pt(sp["center"]), half=sp["half"] * sx,
+               body=[pt(p) for p in sp["body"]], muscles=[(*pt((x, y)), rx * sx, ry * sy) for x, y, rx, ry in sp["muscles"]],
+               fore=limb(sp["fore"]), hind=limb(sp["hind"]), tail_root=pt(sp["tail_root"]),
+               neck=dict(sp["neck"], top=pt(sp["neck"]["top"]), bot=pt(sp["neck"]["bot"]),
+                         length=sp["neck"]["length"] * sy, w=tuple(v * sx for v in sp["neck"]["w"])),
+               head=dict(sp["head"], scale=sp["head"]["scale"] * sy),
+               bounds=(sp["bounds"][0] * sx, sp["bounds"][1] * sy, sp["bounds"][2] * sx, sp["bounds"][3]))
+    for key, value in changes.items():
+        out[key] = dict(out[key], **value) if isinstance(value, dict) and isinstance(out.get(key), dict) else value
+    return out
+
+
+# Thân dài khoảng 100 (vai tới mông), mặt đất y = 0. `height` = chiều cao khuỷu chân trước, làm thước đo bước;
+# `speeds` = tốc độ từng dáng (thân/giây); `plan` = (dáng, trọng số, giây ít nhất, giây nhiều nhất) để chọn việc.
+HORSE = dict(
+    kind="horse", height=52, center=(0, -72), half=50, stride=1.0, spine=0.0,
+    body=[(46, -62), (45, -75), (36, -90), (27, -97), (15, -93), (2, -90), (-14, -91), (-27, -94), (-37, -96),
+          (-47, -93), (-53, -86), (-56, -75), (-55, -64), (-50, -54), (-40, -50), (-26, -53), (-14, -54), (0, -51),
+          (16, -49), (28, -50), (39, -54)],
+    muscles=[(31, -74, 17, 16), (-37, -79, 19, 17)],
+    fore=leg((38, -68), (25, -52), 27, 19.5, 9, 1, "hoof", 1, 26, (15, 7.2, 5.2, 6.4, 5.8), 6.5),
+    hind=leg((-38, -78), (-36, -57), 32, 21, 9, -1, "hoof", -4, 30, (17, 7.6, 5.6, 6.4, 5.8), 6.5),
+    neck=dict(top=(21, -96), bot=(47, -62), mid=0.42, length=54, angle=44, graze=-56, w=(28, 15.5), arch=5.0),
+    head=dict(kind="horse", scale=1.12, rest=60, graze=96),
+    tail="horse", tail_root=(-49, -91), mane="horse",
+    colors=dict(back=(104, 52, 24), side=(146, 76, 36), belly=(172, 104, 62), legs=(42, 30, 26), hoof=(46, 40, 36),
+                mane=(30, 22, 18), muzzle=(58, 42, 34)),
+    bounds=(-112, -186, 124, 8),
+    speeds=dict(stand=0.0, walk=0.65, trot=1.45, canter=2.4, gallop=4.2),
+    plan=(("graze", 3, 6, 14), ("stand", 1, 3, 6), ("walk", 3, 6, 14), ("trot", 2, 4, 9), ("canter", 2, 4, 8),
+          ("gallop", 2, 3, 6)),
+)
+
+DEER = dict(
+    kind="deer", height=42, center=(0, -55), half=46, stride=1.05, spine=0.3, lift=1.15,
+    body=[(40, -48), (40, -58), (31, -68), (22, -71), (10, -67), (-8, -66), (-26, -69), (-38, -67), (-45, -61),
+          (-46, -51), (-41, -43), (-28, -43), (-12, -43), (8, -41), (22, -41), (33, -44)],
+    muscles=[(26, -56, 12, 11), (-30, -58, 14, 12)],
+    fore=leg((32, -52), (24, -42), 22, 17.5, 5.5, 1, "hoof", 1, 26, (10, 4.6, 3.2, 4.0, 3.6), 4.2),
+    hind=leg((-30, -60), (-31, -45), 25, 19, 5.5, -1, "hoof", -3, 30, (12, 5.0, 3.4, 4.0, 3.6), 4.2),
+    neck=dict(top=(20, -70), bot=(39, -51), mid=0.42, length=36, angle=58, graze=-52, w=(14, 9), arch=1.5),
+    head=dict(kind="deer", scale=1.0, rest=62, graze=100),
+    tail="deer", tail_root=(-44, -64), pattern="rump",
+    colors=dict(back=(124, 80, 44), side=(162, 108, 62), belly=(228, 210, 182), legs=(150, 108, 70), hoof=(34, 28, 24),
+                rump=(236, 222, 196)),
+    bounds=(-70, -150, 84, 8),
+    speeds=dict(stand=0.0, walk=0.6, trot=1.5, bound=3.6),
+    plan=(("graze", 4, 6, 14), ("stand", 2, 2, 5), ("walk", 3, 5, 12), ("trot", 1, 3, 6), ("bound", 1, 2, 4)),
+)
+
+FOX = dict(
+    kind="fox", height=31, center=(0, -42), half=46, stride=1.1, spine=0.5,
+    body=[(38, -36), (41, -45), (32, -54), (22, -56), (6, -53), (-12, -52), (-30, -55), (-42, -52), (-49, -44),
+          (-47, -34), (-38, -29), (-24, -30), (-8, -28), (12, -27), (28, -30)],
+    muscles=[(26, -44, 10, 9), (-34, -44, 12, 10)],
+    fore=leg((30, -42), (25, -30), 15, 11, 7, 1, "paw", 2, 24, (9, 4.6, 3.4, 3.8, 3.6)),
+    hind=leg((-34, -45), (-35, -32), 17, 13, 8, -1, "paw", -2, 28, (11, 4.8, 3.6, 3.8, 3.6)),
+    neck=dict(top=(24, -55), bot=(39, -38), mid=0.42, length=18, angle=30, graze=-40, w=(19, 15), arch=1.0),
+    head=dict(kind="canine", scale=1.0, rest=14, graze=70),
+    tail="fox", tail_root=(-46, -50),
+    colors=dict(back=(176, 70, 22), side=(214, 104, 38), belly=(246, 236, 222), legs=(46, 32, 26), cheek=(250, 244, 236),
+                ear=(60, 34, 24)),
+    bounds=(-122, -86, 76, 8),
+    speeds=dict(stand=0.0, walk=0.7, trot=1.8, rotary=4.5),
+    plan=(("stand", 1, 2, 5), ("walk", 2, 4, 9), ("trot", 4, 5, 12), ("rotary", 1, 2, 4)),
+)
+
+ELEPHANT = dict(
+    kind="elephant", height=46, center=(0, -66), half=48, stride=0.9,
+    body=[(44, -50), (46, -70), (34, -90), (14, -95), (-8, -91), (-28, -87), (-42, -81), (-50, -67), (-48, -50),
+          (-38, -44), (-20, -42), (0, -40), (20, -42), (36, -44)],
+    muscles=[(28, -74, 18, 18), (-34, -70, 18, 18)],
+    fore=leg((30, -60), (26, -46), 24, 17, 4, 1, "pad", 0, 18, (22, 17, 15, 16, 18)),
+    hind=leg((-34, -64), (-34, -46), 24, 18, 4, 1, "pad", 0, 18, (24, 17, 15, 16, 18)),
+    neck=dict(top=(32, -91), bot=(46, -58), mid=0.4, length=12, angle=10, graze=-20, w=(36, 34), arch=0.0),
+    head=dict(kind="elephant", scale=1.0, rest=12, graze=40),
+    tail="elephant", tail_root=(-49, -74), pattern="wrinkles",
+    colors=dict(back=(118, 112, 108), side=(142, 134, 126), belly=(116, 108, 102), legs=(132, 124, 116)),
+    bounds=(-78, -120, 112, 8),
+    speeds=dict(stand=0.0, walk=0.45),
+    plan=(("stand", 2, 4, 10), ("graze", 1, 4, 8), ("walk", 4, 8, 18)),
+)
+
+GIRAFFE = dict(
+    kind="giraffe", height=72, center=(0, -96), half=46, stride=1.0,
+    body=[(40, -76), (44, -92), (34, -112), (22, -121), (2, -112), (-18, -104), (-36, -100), (-46, -94), (-48, -84),
+          (-42, -75), (-26, -73), (0, -71), (22, -72), (34, -74)],
+    muscles=[(26, -96, 16, 16), (-34, -90, 14, 14)],
+    fore=leg((30, -88), (24, -72), 38, 31, 5.5, 1, "hoof", 1, 22, (11, 5.2, 4.2, 5.0, 4.6), 5.0),
+    hind=leg((-34, -92), (-34, -75), 41, 31, 5.5, -1, "hoof", -3, 24, (12, 5.4, 4.2, 5.0, 4.6), 5.0),
+    neck=dict(top=(24, -120), bot=(44, -86), mid=0.45, length=88, angle=64, graze=8, w=(14, 9.5), arch=1.0),
+    head=dict(kind="giraffe", scale=1.0, rest=40, graze=60),
+    tail="giraffe", tail_root=(-46, -96), mane="brush", pattern="giraffe",
+    colors=dict(back=(226, 196, 150), side=(238, 220, 186), belly=(244, 232, 210), legs=(232, 214, 182),
+                hoof=(60, 48, 40), marks=(150, 80, 34), mane=(120, 70, 36), head=(214, 170, 110)),
+    bounds=(-74, -244, 96, 8),
+    speeds=dict(stand=0.0, pace=0.55, gallop=2.6),
+    plan=(("stand", 2, 3, 8), ("pace", 4, 8, 18), ("gallop", 1, 3, 5)),
+)
+
+LION = dict(
+    kind="lion", height=30, center=(0, -40), half=46, stride=1.0, spine=0.6,
+    body=[(40, -32), (44, -43), (34, -54), (20, -52), (2, -50), (-18, -51), (-35, -54), (-47, -48), (-50, -38),
+          (-42, -28), (-28, -27), (-6, -24), (16, -26), (30, -28)],
+    muscles=[(28, -44, 12, 10), (-36, -42, 12, 11)],
+    fore=leg((30, -40), (26, -28), 15, 9, 7, 1, "paw", 2, 22, (11, 5.2, 4.4, 5.0, 5.2)),
+    hind=leg((-36, -42), (-36, -30), 17, 13, 8, -1, "paw", -2, 26, (12, 5.4, 4.4, 5.0, 5.2)),
+    neck=dict(top=(28, -52), bot=(42, -34), mid=0.42, length=16, angle=14, graze=-30, w=(22, 17), arch=1.0),
+    head=dict(kind="cat", scale=1.05, rest=24, graze=70),
+    tail="lion", tail_root=(-47, -48),
+    colors=dict(back=(182, 134, 76), side=(206, 162, 102), belly=(236, 218, 186), legs=(204, 160, 102),
+                mane=(70, 46, 26), cheek=(244, 234, 214)),
+    bounds=(-100, -80, 80, 8),
+    speeds=dict(stand=0.0, walk=0.7, trot=1.6),
+    plan=(("stand", 2, 3, 8), ("walk", 4, 6, 14), ("trot", 1, 3, 6)),
+)
+
+SHEEP = dict(
+    kind="sheep", height=30, center=(0, -50), half=44, stride=0.9,
+    body=[(36, -40), (42, -52), (36, -64), (24, -70), (8, -68), (-8, -70), (-24, -68), (-38, -66), (-46, -56),
+          (-44, -42), (-34, -34), (-18, -32), (0, -31), (18, -32), (30, -34)],
+    muscles=[(20, -58, 16, 10), (-28, -58, 16, 10)],
+    fore=leg((28, -42), (24, -34), 17, 13, 4, 1, "hoof", 1, 22, (6, 3.2, 2.6, 3.0, 2.8), 3.4),
+    hind=leg((-30, -44), (-31, -36), 19, 14, 4, -1, "hoof", -2, 24, (7, 3.4, 2.6, 3.0, 2.8), 3.4),
+    neck=dict(top=(26, -66), bot=(40, -46), mid=0.42, length=16, angle=40, graze=-60, w=(18, 12), arch=1.5),
+    head=dict(kind="sheep", scale=1.0, rest=50, graze=95),
+    tail="sheep", tail_root=(-44, -60), pattern="wool",
+    colors=dict(back=(226, 220, 204), side=(238, 232, 218), belly=(214, 206, 190), legs=(46, 42, 40), hoof=(30, 28, 26),
+                face=(44, 40, 38)),
+    bounds=(-60, -104, 74, 8),
+    speeds=dict(stand=0.0, walk=0.5, trot=1.3),
+    plan=(("graze", 6, 6, 16), ("stand", 1, 2, 5), ("walk", 3, 3, 8), ("trot", 1, 2, 4)),
+)
+
+HORSE_COATS = (
+    None,  # hồng mã: thân nâu đỏ, bờm đuôi và cẳng đen
+    dict(back=(30, 24, 22), side=(48, 38, 34), belly=(62, 50, 44), legs=(26, 22, 20), mane=(18, 16, 14),
+         muzzle=(40, 32, 28)),  # ngựa ô
+    dict(back=(196, 192, 186), side=(226, 222, 216), belly=(240, 238, 234), legs=(150, 146, 142), mane=(236, 234, 228),
+         hoof=(70, 66, 62), muzzle=(110, 104, 100)),  # ngựa bạch
+    dict(back=(150, 78, 30), side=(192, 108, 48), belly=(214, 140, 80), legs=(176, 100, 46), mane=(236, 210, 150),
+         blaze=(246, 242, 234)),  # ngựa hồng, bờm vàng, sọc trắng trán
+)
+
+BEASTS = {
+    "horse": HORSE,
+    "zebra": scaled(HORSE, "zebra", 0.94, 0.9, tail="zebra", mane="zebra", pattern="zebra",
+                    colors=dict(back=(240, 238, 232), side=(246, 244, 238), belly=(250, 248, 244), legs=(240, 238, 232),
+                                hoof=(40, 36, 34), mane=(26, 24, 22), marks=(26, 24, 24), muzzle=(40, 36, 34),
+                                stripes=True),
+                    speeds=dict(stand=0.0, walk=0.7, trot=1.5, gallop=4.0),
+                    plan=(("graze", 4, 6, 14), ("stand", 1, 2, 5), ("walk", 3, 6, 12), ("trot", 1, 3, 6),
+                          ("gallop", 1, 3, 5))),
+    "deer": DEER,
+    "gazelle": scaled(DEER, "gazelle", 0.86, 0.86, pattern="band",
+                      colors=dict(back=(176, 120, 66), side=(198, 142, 82), belly=(248, 244, 236), legs=(206, 160, 104),
+                                  hoof=(34, 28, 24), marks=(40, 28, 20), horns=True, face=(60, 40, 28)),
+                      speeds=dict(stand=0.0, walk=0.7, trot=1.6, bound=4.5, pronk=1.6),
+                      plan=(("graze", 4, 5, 12), ("stand", 1, 2, 4), ("walk", 2, 4, 9), ("pronk", 1, 2, 4),
+                            ("bound", 1, 2, 5))),
+    "fox": FOX,
+    "wolf": scaled(FOX, "wolf", 1.12, 1.3, tail="wolf", pattern="saddle", stride=1.0,
+                   head=dict(kind="canine", scale=1.45, rest=16, graze=70),
+                   colors=dict(back=(96, 92, 86), side=(150, 142, 128), belly=(222, 214, 198), legs=(196, 186, 168),
+                               cheek=(232, 226, 214), ear=(110, 100, 90), marks=(40, 38, 36), iris=(220, 170, 60)),
+                   speeds=dict(stand=0.0, walk=0.8, trot=1.9, rotary=4.0),
+                   plan=(("stand", 1, 2, 5), ("walk", 2, 4, 9), ("trot", 4, 5, 12), ("rotary", 1, 2, 4))),
+    "boar": dict(
+        kind="boar", height=26, center=(0, -42), half=46, stride=0.85,
+        body=[(40, -30), (44, -45), (36, -58), (20, -62), (0, -58), (-22, -54), (-38, -52), (-48, -44), (-48, -32),
+              (-40, -26), (-24, -25), (0, -23), (22, -24), (34, -26)],
+        muscles=[(28, -46, 14, 12), (-34, -42, 12, 11)],
+        fore=leg((30, -36), (25, -25), 12, 10, 5, 1, "hoof", 1, 24, (11, 5.0, 3.8, 4.4, 4.0), 4.0),
+        hind=leg((-34, -40), (-34, -28), 14, 11, 5, -1, "hoof", -2, 26, (12, 5.2, 3.8, 4.4, 4.0), 4.0),
+        neck=dict(top=(30, -59), bot=(44, -32), mid=0.4, length=10, angle=-4, graze=-28, w=(28, 24), arch=0.0),
+        head=dict(kind="boar", scale=1.0, rest=26, graze=55),
+        tail="boar", tail_root=(-47, -46), mane="brush",
+        colors=dict(back=(58, 48, 40), side=(90, 74, 60), belly=(106, 90, 74), legs=(52, 44, 38), hoof=(28, 24, 22),
+                    mane=(30, 26, 22)),
+        bounds=(-64, -84, 96, 8),
+        speeds=dict(stand=0.0, walk=0.6, trot=1.6),
+        plan=(("graze", 3, 4, 10), ("walk", 3, 4, 10), ("trot", 2, 3, 6))),
+    "bear": dict(
+        kind="bear", height=30, center=(0, -50), half=48, stride=0.9, spine=0.2,
+        body=[(42, -34), (46, -50), (36, -68), (24, -74), (8, -68), (-12, -66), (-32, -68), (-46, -60), (-50, -46),
+              (-44, -32), (-28, -28), (0, -26), (22, -28), (36, -30)],
+        muscles=[(26, -58, 18, 16), (-32, -52, 16, 15)],
+        fore=leg((30, -42), (26, -30), 15, 11, 9, 1, "paw", 3, 20, (18, 10, 8.4, 8.4, 7)),
+        hind=leg((-34, -46), (-34, -32), 15, 11, 13, -1, "sole", 0, 22, (19, 10, 8.4, 8.4, 7)),
+        neck=dict(top=(32, -68), bot=(46, -42), mid=0.42, length=16, angle=4, graze=-36, w=(32, 26), arch=2.0),
+        head=dict(kind="bear", scale=1.0, rest=28, graze=70),
+        tail="bear", tail_root=(-48, -56),
+        colors=dict(back=(84, 56, 34), side=(118, 82, 50), belly=(98, 68, 42), legs=(70, 48, 30), muzzle=(150, 116, 80)),
+        bounds=(-62, -98, 96, 8),
+        speeds=dict(stand=0.0, walk=0.55, trot=1.3),
+        plan=(("stand", 1, 3, 7), ("graze", 2, 4, 9), ("walk", 4, 6, 14), ("trot", 1, 2, 5))),
+    "elephant": ELEPHANT,
+    "giraffe": GIRAFFE,
+    "lion": LION,
+    "cheetah": scaled(LION, "cheetah", 1.0, 1.18, pattern="cheetah", tail="cheetah", spine=1.0, stride=1.15,
+                      body=[(40, -38), (44, -50), (34, -62), (18, -60), (0, -58), (-20, -59), (-34, -62), (-46, -56),
+                            (-48, -46), (-40, -38), (-26, -38), (-8, -40), (14, -33), (30, -35)],
+                      colors=dict(back=(206, 160, 86), side=(224, 182, 110), belly=(244, 232, 206), legs=(222, 182, 112),
+                                  marks=(34, 26, 20), cheek=(246, 238, 220), tear=True),
+                      speeds=dict(stand=0.0, walk=0.8, trot=1.7, rotary=7.0),
+                      plan=(("stand", 2, 3, 8), ("walk", 4, 5, 12), ("rotary", 1, 2, 4))),
+    "sheep": SHEEP,
+}
+
+
+LOOKS: dict = {}  # (loài, bộ lông) -> vật đại diện: các con giống hệt nhau dùng chung ảnh đệm tư thế
+
+
+def look(kind: str, coat: dict | None) -> object:
+    """Vật đại diện cho một kiểu ngoại hình; cùng loài, cùng bộ lông thì cùng một vật."""
+    return LOOKS.setdefault((kind, tuple(sorted(coat.items())) if coat else ()), object())
+
+
+class Beast(Mover):
+    """Thú bốn chân: gặm cỏ, đứng nhìn, đi, chạy. Dáng đi chọn theo tốc độ lúc đó (tăng tốc thì đi → kiệu →
+    phi), đổi dáng bằng pha trộn hai tư thế; pha bước tỉ lệ với quãng đi nên móng không trượt trên đất.
+
+    Độ xa `z` làm tròn tới 0,1 để các con cùng loài, cùng bộ lông, cùng tầng xa (cùng cỡ, cùng màu sương) dùng
+    chung ảnh đệm: cả đàn ngựa vằn không tốn bộ nhớ gấp bảy lần."""
+
+    def __init__(self, scene: Scene, kind: str, z: float, size: float, ground: float, coat: dict | None = None,
+                 plan: tuple | None = None):
+        super().__init__(scene, round(z, 1), size, 0.0, ground, turn=0.006)
+        self.sp, self.coat, self.plan = BEASTS[kind], coat, plan or BEASTS[kind]["plan"]
+        self.look = look(kind, coat)
+        self.gait, self.prev, self.blend = "stand", "stand", 1.0
+        self.phase, self.graze, self.v, self.task, self.timer = self.rng.random(), 0.0, 0.0, "stand", 0.0
+        self.choose()
+        self.v = self.want()
+
+    def choose(self) -> None:
+        pick = self.rng.uniform(0, sum(item[1] for item in self.plan))
+        for task, weight, lo, hi in self.plan:
+            pick -= weight
+            if pick <= 0:
+                break
+        self.task, self.timer = task, self.rng.uniform(lo, hi)
+
+    def want(self) -> float:
+        return self.sp["speeds"]["stand" if self.task in ("stand", "graze") else self.task] * self.size
+
+    def travel(self, gait: str) -> float:
+        """Quãng đi được trong một chu kỳ bước (đơn vị cảnh)."""
+        g = GAITS["walk" if gait == "stand" else gait]
+        return g["reach"] * self.sp["height"] * self.sp.get("stride", 1.0) / g["duty"] * self.size / 100
 
     def update(self, dt, scene):
         self.timer -= dt
-        if self.grazer and self.timer <= 0:
-            self.moving = not self.moving
-            self.timer = self.rng.uniform(8, 18) if self.moving else self.rng.uniform(5, 10)
-        self.go += clamp((1.0 if self.moving else 0.0) - self.go, -dt * 1.2, dt * 1.2)
-        self.advance(dt, scene, self.speed * self.go)
-        stride = self.sp["stride"] * (1.25 if self.gait == "gallop" else 1.0) * self.size / 100
-        self.phase += dt * self.speed * self.go / max(stride * 2.0, 1e-3)
-        target = self.neck_up if self.moving or (self.t % 9) > 6.5 else -48
-        self.neck += clamp(target - self.neck, -dt * 60, dt * 60)
+        if self.timer <= 0:
+            self.choose()
+        self.v += clamp(self.want() - self.v, -dt * self.size * 1.6, dt * self.size * 1.6)
+        speeds = self.sp["speeds"]
+        gait = min(speeds, key=lambda g: abs(speeds[g] * self.size - self.v))
+        if gait != self.gait:
+            self.prev, self.gait, self.blend = self.gait, gait, 0.0
+        self.blend = min(1.0, self.blend + dt / 0.5)
+        if self.blend >= 1.0:
+            self.prev = self.gait
+        self.advance(dt, scene, self.v)
+        travel = lerp(self.travel(self.prev), self.travel(self.gait), self.blend)
+        self.phase = (self.phase + dt * self.v / travel) % 1.0
+        self.graze += clamp((1.0 if self.task == "graze" else 0.0) - self.graze, -dt * 0.8, dt * 0.8)
+
+    def frame(self) -> tuple:
+        """(dáng, bậc pha, dáng trước, tỉ lệ trộn, độ cúi gặm cỏ) đã làm tròn: khoá ảnh đệm của khung hình này.
+        Lúc đổi dáng chỉ có một tư thế trung gian (nửa nọ nửa kia) để số ảnh đệm không phình."""
+        gait, prev = self.gait, self.prev
+        if prev == gait or self.blend > 0.75:
+            prev, blend = gait, 1.0
+        elif self.blend < 0.25:
+            gait, blend = prev, 1.0
+        else:
+            blend = 0.5
+        steps = GAITS[gait]["steps"]
+        return gait, quant(self.phase, steps, 1.0), prev, blend, round(self.graze * 3) / 3
 
     def draw(self, c):
-        shadow(c, self.x, self.y, self.size * 0.55)
-        q, neck = quant(self.phase, 20, 1.0), round(self.neck / 10) * 10
-        c.sprite(self, (q, neck), lambda k: draw_quad(k, self.sp, self.gait, q / 20, neck, self.coat, self.antlers),
-                 (-112, -190, 128, 8), self.x, self.y, self.size, self.face)
+        gait, q, prev, blend, graze = key = self.frame()
+        steps = GAITS[gait]["steps"]
+        c.sprite(self.look, key, lambda k: self.paint(k, gait, prev, q / steps, blend, graze),
+                 self.sp["bounds"], self.x, self.y, self.size, self.face)
+
+    def paint(self, c: Canvas, gait: str, prev: str, phase: float, blend: float, graze: float) -> None:
+        shadow(c, 0, 0, 50)  # bóng đổ nằm sẵn trong ảnh đệm: khỏi tô dải màu toả tròn mỗi khung hình
+        pose = beast_pose(self.sp, gait, phase, graze)
+        if blend < 1:
+            pose = mix_pose(beast_pose(self.sp, prev, phase, graze), pose, blend)
+        draw_beast(c, self.sp, pose, self.coat)
 
 
 def draw_rabbit(c: Canvas, crouch: float, stretch: float, ear: float, colors: tuple, ears: float = 1.0) -> None:
@@ -1056,6 +2379,7 @@ class Scene:
     name = ""
     haze = (200, 210, 220)
     fog = 0.5
+    view = 28.0  # góc nhìn chim bay: dương = nhìn từ trên xuống, âm = ngước lên trời
 
     def __init__(self, width: float, seed: int):
         self.w, self.seed, self.t = width, seed, 0.0
@@ -1130,6 +2454,11 @@ class Ocean(Scene):
         self.creatures.append(Fish(self, "emperor", rng.uniform(0.1, 0.3), rng.uniform(30, 36), rng.uniform(40, 60), 16))
         self.creatures.append(School(self, 0.6, 18 + 4 * n, 13, rng.uniform(25, 45), 26))
         self.creatures.append(Turtle(self, 0.25, 60, 9, rng.uniform(30, 50)))
+        self.creatures.append(Swimmer(self, "dolphin", rng.uniform(0.3, 0.45), 58, rng.uniform(30, 44), 34, 2 + n))
+        self.creatures.append(Swimmer(self, "shark", rng.uniform(0.6, 0.8), 64, rng.uniform(38, 56), 15))
+        self.creatures.append(Swimmer(self, "manta", rng.uniform(0.4, 0.6), 52, rng.uniform(26, 44), 11))
+        for kelp in rng.sample(self.kelp, min(len(self.kelp), n)):
+            self.creatures.append(Seahorse(self, 0.15, 30, kelp[0] + rng.uniform(-8, 8), rng.uniform(70, 80)))
         for _ in range(n):
             self.creatures.append(Jelly(self, rng.uniform(0.5, 0.9), 34))
 
@@ -1256,6 +2585,7 @@ class Shore(Scene):
         self.creatures.append(Wader(self, "gull", z, 42, lerp(96, 82, z), 12))
         for _ in range(n + 1):
             self.creatures.append(Flyer(self, "gull", rng.uniform(0.1, 0.8), 34, rng.uniform(14, 34), 40, soar=0.7))
+        self.creatures.append(Flyer(self, "pelican", rng.uniform(0.2, 0.5), 46, rng.uniform(16, 30), 28, soar=2.5))
 
     def backdrop(self, c):
         rng, w = random.Random(self.seed + 1), self.w
@@ -1325,13 +2655,11 @@ class Forest(Scene):
         self.leaves = [[rng.uniform(0, w), rng.uniform(-10, 100), rng.uniform(0, TAU), rng.choice(((200, 140, 40), (170, 90, 30), (130, 150, 50)))]
                        for _ in range(int(w / 150))]
         self.shafts = [(rng.uniform(0, w), rng.uniform(12, 30), rng.uniform(0, TAU)) for _ in range(int(w / 220) + 1)]
-        coats = (None, ((120, 74, 40), (164, 110, 62), (232, 214, 190)))
         for i in range(n):
             z = rng.uniform(0.05, 0.5)
-            self.creatures.append(Quad(self, "deer", z, 42, lerp(97, 84, z), 14, "walk", grazer=True,
-                                       coat=coats[i % 2], antlers=i == 0))
+            self.creatures.append(Beast(self, "deer", z, 42, lerp(97, 84, z), coat={"antlers": True} if i == 0 else None))
         z = rng.uniform(0, 0.5)
-        self.creatures.append(Quad(self, "fox", z, 30, lerp(97, 84, z), 26, "trot"))
+        self.creatures.append(Beast(self, "fox", z, 30, lerp(97, 84, z)))
         for _ in range(n + 1):
             z = rng.uniform(0, 0.6)
             self.creatures.append(Hopper(self, z, 18, lerp(97, 83, z), 22, ((150, 120, 92), (230, 220, 206), (40, 30, 30))))
@@ -1340,6 +2668,10 @@ class Forest(Scene):
         for _ in range(n + 1):
             self.creatures.append(Butterfly(self, rng.uniform(0, 0.5), 11, 40, 80))
         self.creatures.append(Flyer(self, "sparrow", 0.3, 16, rng.uniform(20, 40), 50, soar=0.2))
+        for kind, size, near, far in (("wolf", 34, 0.3, 0.6), ("boar", 38, 0.1, 0.5), ("bear", 46, 0.35, 0.6)):
+            z = rng.uniform(near, far)
+            self.creatures.append(Beast(self, kind, z, size, lerp(97, 84, z)))
+        self.creatures.append(Flyer(self, "owl", rng.uniform(0.2, 0.5), 24, rng.uniform(22, 40), 30, soar=1.5))
 
     def backdrop(self, c):
         rng, w = random.Random(self.seed + 1), self.w
@@ -1418,6 +2750,7 @@ class Sky(Scene):
     name = "sky"
     haze = (190, 214, 238)
     fog = 0.65
+    view = -30.0
 
     def build(self):
         rng, n = self.rng, self.count
@@ -1429,6 +2762,9 @@ class Sky(Scene):
             self.creatures.append(Flyer(self, "gull", rng.uniform(0.2, 0.6), 28, rng.uniform(20, 70), 46, soar=0.8))
             self.creatures.append(Flyer(self, "swallow", rng.uniform(0, 0.4), 20, rng.uniform(20, 70), 95, soar=0.3))
         self.creatures.append(Flock(self, "goose", 0.75, 7, 22, rng.uniform(18, 35), 50))
+        for kind, size, speed, soar in (("stork", 40, 30, 2.5), ("vulture", 44, 24, 5.0), ("pigeon", 22, 60, 0.4),
+                                        ("macaw", 30, 55, 0.6)):
+            self.creatures.append(Flyer(self, kind, rng.uniform(0.1, 0.7), size, rng.uniform(20, 70), speed, soar=soar))
 
     def backdrop(self, c):
         rng, w = random.Random(self.seed + 1), self.w
@@ -1464,18 +2800,20 @@ class Meadow(Scene):
         self.clouds = [Cloud(self, rng, rng.uniform(8, 24), rng.uniform(5, 9), rng.uniform(1, 2), 230) for _ in range(n + 2)]
         self.grass = [(rng.uniform(0, w), rng.uniform(94, 103), rng.uniform(5, 11), rng.uniform(0, TAU),
                        rng.choice(((86, 140, 50), (110, 160, 60), (70, 120, 40)))) for _ in range(int(w / 6))]
-        coats = (((92, 44, 20), (150, 78, 38), (170, 98, 56)), ((40, 30, 26), (66, 50, 42), (92, 72, 60)),
-                 ((206, 202, 196), (232, 228, 222), (246, 244, 240)))
         for i in range(n + 1):
             z = rng.uniform(0.05, 0.55)
-            self.creatures.append(Quad(self, "horse", z, 46, lerp(97, 82, z), rng.choice((70, 80)), "gallop",
-                                       coat=coats[i % 3]))
+            self.creatures.append(Beast(self, "horse", z, 46, lerp(97, 82, z), coat=HORSE_COATS[i % len(HORSE_COATS)]))
         for _ in range(n):
             z = rng.uniform(0, 0.6)
             self.creatures.append(Hopper(self, z, 17, lerp(97, 82, z), 22, ((176, 150, 120), (240, 232, 220), (40, 30, 30))))
         for _ in range(n + 2):
             self.creatures.append(Butterfly(self, rng.uniform(0, 0.5), 11, 50, 88))
         self.creatures.append(Flock(self, "sparrow", 0.6, 5, 14, rng.uniform(15, 30), 60))
+        for _ in range(n + 2):
+            z = rng.uniform(0.2, 0.65)
+            self.creatures.append(Beast(self, "sheep", z, 30, lerp(97, 82, z)))
+        self.creatures.append(Flyer(self, "stork", rng.uniform(0.3, 0.6), 40, rng.uniform(16, 32), 30, soar=2.0))
+        self.creatures.append(Flyer(self, "swallow", rng.uniform(0, 0.4), 18, rng.uniform(20, 50), 90, soar=0.3))
 
     def backdrop(self, c):
         rng, w = random.Random(self.seed + 1), self.w
@@ -1523,7 +2861,96 @@ class Meadow(Scene):
         c.fill(shape, Linear(0, 90, 0, 102, ((0, (160, 196, 80)), (1, (80, 130, 44)))))
 
 
-SCENE_TYPES = {cls.name: cls for cls in (Ocean, Shore, Forest, Sky, Meadow)}
+class Savanna(Scene):
+    """Thảo nguyên châu Phi lúc chiều: cỏ vàng, cây keo tán dù, núi tuyết xa; voi, hươu cao cổ, ngựa vằn, linh dương,
+    sư tử, báo săn; kền kền lượn vòng trên cao."""
+
+    name = "savanna"
+    haze = (238, 214, 172)
+    fog = 0.5
+
+    def build(self):
+        rng, n, w = self.rng, self.count, self.w
+        self.clouds = [Cloud(self, rng, rng.uniform(8, 22), rng.uniform(4, 7), rng.uniform(1, 2), 200) for _ in range(n + 1)]
+        self.grass = [(rng.uniform(0, w), rng.uniform(93, 103), rng.uniform(6, 13), rng.uniform(0, TAU))
+                      for _ in range(int(w / 5))]
+        herd = (("zebra", n + 2, 40, 0.15, 0.6), ("gazelle", n + 2, 32, 0.05, 0.5), ("elephant", 1, 60, 0.5, 0.7),
+                ("giraffe", n, 36, 0.35, 0.7), ("lion", 1, 52, 0.1, 0.4), ("cheetah", 1, 46, 0.0, 0.3))
+        for kind, count, size, near, far in herd:
+            for _ in range(count):
+                z = rng.uniform(near, far)
+                self.creatures.append(Beast(self, kind, z, size, lerp(97, 83, z)))
+        z = rng.uniform(0.55, 0.7)  # voi con
+        self.creatures.append(Beast(self, "elephant", z, 36, lerp(97, 83, z)))
+        for _ in range(n + 1):
+            self.creatures.append(Flyer(self, "vulture", rng.uniform(0.4, 0.8), 30, rng.uniform(12, 30), 22, soar=5.0))
+
+    def backdrop(self, c):
+        rng, w = random.Random(self.seed + 1), self.w
+        c.fill(rect(-1, -1, w + 2, 102), Linear(0, 0, 0, 70, ((0, (96, 150, 200)), (0.55, (196, 196, 180)),
+                                                               (1, (248, 214, 158)))))
+        sx = rng.uniform(w * 0.2, w * 0.8)
+        c.oval(sx, 40, 120, 46, Radial(sx, 40, 120, 46, ((0, (255, 236, 190, 200)), (0.2, (255, 226, 170, 90)),
+                                                         (1, (255, 220, 160, 0)))))
+        c.oval(sx, 40, 7, 7, (255, 246, 214))
+        mx = rng.uniform(w * 0.1, w * 0.9)  # núi lửa đỉnh bằng phủ tuyết
+        mountain = [(mx - 260, 64), (mx - 120, 50), (mx - 50, 40), (mx - 20, 37.5), (mx + 30, 37), (mx + 70, 41),
+                    (mx + 150, 52), (mx + 300, 64)]
+        c.fill(area(mountain, 70), Linear(0, 36, 0, 66, ((0, (150, 150, 168)), (1, (186, 176, 170)))))
+        c.save()
+        c.clip(area(mountain, 70))
+        c.fill(blob([(mx - 70, 46), (mx - 40, 38), (mx + 40, 37), (mx + 84, 45), (mx + 50, 43), (mx + 20, 46),
+                     (mx - 10, 42), (mx - 40, 47)]), (246, 248, 252, 235))
+        c.restore()
+        for tone, base, amp, step in (((206, 178, 112), 66, 3, 90), ((196, 160, 92), 72, 3, 70)):
+            pts = [(x, base - amp * rng.random()) for x in range(-step, int(w) + 2 * step, step)]
+            c.fill(area(pts, 102), Linear(0, base - 4, 0, 100, ((0, tone), (1, shade(tone, -0.18)))))
+        for _ in range(int(w / 120) + 2):  # cây keo xa: tán dù dẹt, thân mảnh chẻ nhánh
+            self.acacia(c, rng.uniform(0, w), rng.uniform(66, 76), rng.uniform(0.35, 0.7), rng)
+        for _ in range(int(w / 260) + 1):  # gò mối
+            x, h = rng.uniform(0, w), rng.uniform(6, 11)
+            c.fill(blob([(x - 5, 84), (x - 2.5, 84 - h * 0.7), (x - 0.5, 84 - h), (x + 1.5, 84 - h * 0.8), (x + 5, 84)]),
+                   Linear(x - 4, 0, x + 4, 0, ((0, (170, 120, 76)), (1, (120, 82, 50)))))
+        c.fill(rect(-1, 78, w + 2, 24), Linear(0, 78, 0, 102, ((0, (214, 176, 100, 0)), (0.3, (206, 168, 92)),
+                                                               (1, (150, 116, 60)))))
+        for _ in range(int(w / 3)):
+            x, y = rng.uniform(0, w), rng.uniform(80, 101)
+            c.stroke(poly([(x, y), (x + rng.uniform(-1.5, 1.5), y - rng.uniform(2, 5))], False),
+                     rng.choice(((236, 206, 130), (176, 140, 74), (214, 186, 110))), 0.6)
+
+    def acacia(self, c, x, ground, k, rng):
+        trunk, top = (70, 52, 38), ground - 34 * k
+        c.fill(ribbon([(x, ground), (x + 1.5 * k, ground - 16 * k), (x - 6 * k, top + 3 * k)], [2.6 * k, 1.8 * k, 1.0 * k]),
+               trunk)
+        c.fill(ribbon([(x + 1.5 * k, ground - 16 * k), (x + 8 * k, top + 2 * k)], [1.6 * k, 0.9 * k]), trunk)
+        crown = [(x + lerp(-30, 30, i / 8) * k, top - (3 + 4 * math.sin(math.pi * i / 8)) * k * rng.uniform(0.8, 1.2))
+                 for i in range(9)]
+        crown += [(x + 26 * k, top + 2 * k), (x - 26 * k, top + 2 * k)]
+        c.fill(blob(crown, tension=0.8), Linear(0, top - 8 * k, 0, top + 3 * k, ((0, (98, 112, 58)), (1, (60, 70, 36)))))
+
+    def tick(self, dt):
+        for cloud in self.clouds:
+            cloud.update(dt, self)
+
+    def behind(self, c):
+        for cloud in self.clouds:
+            cloud.draw(c, lit=(255, 248, 236), dark=(226, 206, 186))
+
+    def front(self, c):
+        q = quant(self.t * 1.2, 32)
+        c.sprite(self, ("grass", q), lambda k: self.paint_grass(k, q * TAU / 32), (-2, 80, self.w + 2, 104), 0, 0)
+
+    def paint_grass(self, c, sway_phase):
+        for part, top, bottom in ((self.grass[::2], (236, 206, 128), (170, 130, 62)),
+                                  (self.grass[1::2], (214, 180, 100), (140, 104, 48))):
+            shape = ()
+            for x, y, h, ph in part:
+                sway = math.sin(sway_phase + ph + x * 0.01) * h * 0.22
+                shape += blob([(x - 0.7, y), (x + sway * 0.5, y - h * 0.6), (x + sway, y - h), (x + 0.7, y)])
+            c.fill(shape, Linear(0, 88, 0, 103, ((0, top), (1, bottom))))
+
+
+SCENE_TYPES = {cls.name: cls for cls in (Ocean, Shore, Forest, Sky, Meadow, Savanna)}
 
 
 def make_scene(name: str, width: float, seed: int) -> Scene:
@@ -1557,6 +2984,7 @@ def gdiplus():  # pragma: no cover - chỉ có trên Windows
         "GdipCreateImageAttributes": [P], "GdipSetImageAttributesColorMatrix": [P, I, I, P, P, I],
         "GdipDisposeImageAttributes": [P], "GdipSaveImageToFile": [P, W, P, P], "GdipAddPathBeziers": [P, P, I],
         "GdipDrawImageRect": [P, P, F, F, F, F], "GdipSetInterpolationMode": [P, I], "GdipSetCompositingMode": [P, I],
+        "GdipAddPathRectanglesI": [P, P, I],
     }
     for name, argtypes in signatures.items():
         getattr(gp, name).argtypes = argtypes
@@ -1589,11 +3017,12 @@ class Surface:  # pragma: no cover - chỉ có trên Windows
 
 
 class SpriteCache:  # pragma: no cover - chỉ có trên Windows
-    """Ảnh đệm của từng tư thế con vật (LRU). Xoá sạch khi đổi cảnh hay đổi cỡ để id cũ không bị dùng nhầm."""
+    """Ảnh đệm của từng tư thế con vật (LRU), giới hạn theo dung lượng điểm ảnh. Xoá sạch khi đổi cảnh hay đổi
+    cỡ để id cũ không bị dùng nhầm."""
 
-    def __init__(self, limit: int = 4000):
+    def __init__(self, budget: int = 48 << 20):
         from collections import OrderedDict
-        self.items, self.limit = OrderedDict(), limit
+        self.items, self.budget, self.bytes = OrderedDict(), budget, 0
 
     def get(self, key):
         image = self.items.get(key)
@@ -1603,13 +3032,17 @@ class SpriteCache:  # pragma: no cover - chỉ có trên Windows
 
     def put(self, key, image):
         self.items[key] = image
-        while len(self.items) > self.limit:
-            self.items.popitem(last=False)[1].close()
+        self.bytes += image.width * image.height * 4
+        while self.bytes > self.budget and len(self.items) > 1:
+            old = self.items.popitem(last=False)[1]
+            self.bytes -= old.width * old.height * 4
+            old.close()
 
     def clear(self):
         for image in self.items.values():
             image.close()
         self.items.clear()
+        self.bytes = 0
 
 
 class GdipCanvas(Canvas):  # pragma: no cover - chỉ có trên Windows
@@ -1760,14 +3193,15 @@ class GdipCanvas(Canvas):  # pragma: no cover - chỉ có trên Windows
         self.gp.GdipSetClipPath(self.g, path, 1)  # CombineModeIntersect
         self.gp.GdipDeletePath(path)
 
-    def punch(self, shape):
-        """Xoá về trong suốt (ghi đè cả alpha) phần nằm trong `shape`: rẻ hơn nhiều so với vẽ cả khung qua vùng cắt."""
-        path, brush = self.path(shape), self.brush((0, 0, 0, 0))
-        self.gp.GdipSetCompositingMode(self.g, 1)  # SourceCopy
-        self.gp.GdipFillPath(self.g, brush, path)
-        self.gp.GdipSetCompositingMode(self.g, 0)  # SourceOver
-        self.gp.GdipDeleteBrush(brush)
-        self.gp.GdipDeletePath(path)
+    def erase(self, path) -> None:
+        """Xoá về trong suốt (ghi đè cả alpha) phần nằm trong đường GDI+ `path` dựng sẵn, sắc theo biên điểm ảnh."""
+        gp, brush = self.gp, self.brush((0, 0, 0, 0))
+        gp.GdipSetCompositingMode(self.g, 1)  # SourceCopy
+        gp.GdipSetSmoothingMode(self.g, 3)  # None
+        gp.GdipFillPath(self.g, brush, path)
+        gp.GdipSetSmoothingMode(self.g, 4)
+        gp.GdipSetCompositingMode(self.g, 0)  # SourceOver
+        gp.GdipDeleteBrush(brush)
 
     def image(self, surface: Surface, x: int = 0, y: int = 0, opacity: float = 1.0):
         gp, ct = self.gp, self.ctypes
@@ -1790,6 +3224,38 @@ def rounded_rect(x: float, y: float, w: float, h: float, r: float) -> tuple:
             ("L", x + w, y + h - r), ("C", x + w, y + h - r + k, x + w - r + k, y + h, x + w - r, y + h),
             ("L", x + r, y + h), ("C", x + r - k, y + h, x, y + h - r + k, x, y + h - r),
             ("L", x, y + r), ("C", x, y + r - k, x + r - k, y, x + r, y), ("Z",))
+
+
+class Cutout:  # pragma: no cover - chỉ có trên Windows
+    """Một lớp dựng sẵn từ ảnh chụp taskbar: lỗ khoét đúng hình biểu tượng ứng dụng (một đường GDI+ gồm nhiều hình
+    chữ nhật) và ảnh vẽ đè (chữ, biểu tượng khay tô xanh; mép biểu tượng) đặt ở (`x`, `y`) điểm ảnh."""
+
+    def __init__(self, gp, rects: list, x: int, y: int, width: int, height: int, pixels: bytes):
+        import ctypes
+        self.gp, self.x, self.y, self.width, self.height = gp, x, y, width, height
+        self.path = self.image = self.buffer = None
+        if rects:
+            self.path = ctypes.c_void_p()
+            gp.GdipCreatePath(1, ctypes.byref(self.path))  # FillModeWinding
+            gp.GdipAddPathRectanglesI(self.path, (ctypes.c_int * (4 * len(rects)))(*(v for r in rects for v in r)), len(rects))
+        if width > 0 and height > 0 and any(pixels[3::4]):
+            self.buffer = (ctypes.c_ubyte * len(pixels)).from_buffer_copy(pixels)  # GDI+ đọc thẳng vùng nhớ này
+            self.image = ctypes.c_void_p()
+            gp.GdipCreateBitmapFromScan0(width, height, width * 4, 0x000E200B, self.buffer, ctypes.byref(self.image))
+
+    def apply(self, canvas) -> None:
+        """Gọi khi biến đổi của `canvas` là điểm ảnh."""
+        if self.path:
+            canvas.erase(self.path)
+        if self.image:
+            self.gp.GdipDrawImageRectI(canvas.g, self.image, self.x, self.y, self.width, self.height)
+
+    def close(self) -> None:
+        if self.path:
+            self.gp.GdipDeletePath(self.path)
+        if self.image:
+            self.gp.GdipDisposeImage(self.image)
+        self.path = self.image = self.buffer = None
 
 
 class Stage:  # pragma: no cover - chỉ có trên Windows
@@ -1837,26 +3303,26 @@ class Stage:  # pragma: no cover - chỉ có trên Windows
             self.layers[id(scene)] = layer
         return self.layers[id(scene)]
 
-    def paint_scene(self, target: Surface, scene: Scene, tiles: tuple, solid: tuple = ()) -> None:
+    def paint_scene(self, target: Surface, scene: Scene, middle: Cutout | None, top: Cutout | None) -> None:
         canvas, k = target.canvas, target.height / 100
         canvas.image(self.layer(scene))
         canvas.save()
         canvas.scale(k, k)
 
-        def between():  # khoét ô biểu tượng sau lớp xa, trước khi vẽ con vật gần
+        def between():  # biểu tượng ứng dụng nằm sau lớp xa, trước con vật gần
             canvas.save()
             canvas.scale(1 / k, 1 / k)
-            canvas.punch(tiles)
+            middle.apply(canvas)
             canvas.restore()
 
-        scene.draw(canvas, between if tiles else None)
+        scene.draw(canvas, between if middle else None)
         canvas.restore()
-        if solid:  # khay hệ thống, đồng hồ: không con nào được che
-            canvas.punch(solid)
+        if top:  # khay hệ thống, đồng hồ: không con nào được che
+            top.apply(canvas)
 
-    def frame(self, dt: float, border: tuple | None = None, holes=(), solid=()) -> None:
-        """Một khung hình. `holes` = [(x0, x1, y0, y1)] điểm ảnh: chỗ để trong suốt cho biểu tượng thật hiện qua;
-        con vật gần vẫn lướt qua trước chúng, trừ các ô cũng có trong `solid` (khay, đồng hồ)."""
+    def frame(self, dt: float, border: tuple | None = None, middle: Cutout | None = None, top: Cutout | None = None) -> None:
+        """Một khung hình. `middle` khoét biểu tượng ứng dụng (con vật gần vẫn lướt qua trước), `top` cho khay và
+        đồng hồ (luôn nằm trên mọi con vật)."""
         s, gp = self.surface, self.gp
         self.current.update(dt)
         gp.GdipGraphicsClear(s.gfx, 0)
@@ -1864,12 +3330,9 @@ class Stage:  # pragma: no cover - chỉ có trên Windows
             frame = rounded_rect(0.5, 0.5, s.width - 1, s.height - 1, self.radius)
         else:
             frame = rect(0, 0, s.width, s.height)
-        corner = s.height * 0.12
-        tiles = tuple(cmd for x0, x1, y0, y1 in holes for cmd in rounded_rect(x0, y0, x1 - x0, y1 - y0, corner))
-        clear = tuple(cmd for x0, x1, y0, y1 in solid for cmd in rounded_rect(x0, y0, x1 - x0, y1 - y0, corner))
         s.canvas.save()
         s.canvas.clip(frame)
-        self.paint_scene(s, self.current, tiles, clear)
+        self.paint_scene(s, self.current, middle, top)
         if self.previous:
             self.previous.update(dt)
             self.fade = min(1.0, self.fade + dt / FADE_SECONDS)
@@ -1881,14 +3344,12 @@ class Stage:  # pragma: no cover - chỉ có trên Windows
                     self.fader = Surface(gp, s.width, s.height)
                     self.wire(self.fader)
                 gp.GdipGraphicsClear(self.fader.gfx, 0)
-                self.paint_scene(self.fader, self.previous, tiles, clear)
+                self.paint_scene(self.fader, self.previous, middle, top)
                 s.canvas.image(self.fader, opacity=1 - smooth(self.fade))
         if self.radius:  # kính lõm nhẹ cho khung xem trước
             s.canvas.fill(frame, Linear(0, 0, 0, s.height, ((0, (0, 0, 0, 70)), (0.18, (0, 0, 0, 0)), (0.8, (0, 0, 0, 0)),
                                                              (1, (0, 0, 0, 40)))))
         s.canvas.restore()
-        for x0, x1, y0, y1 in holes:  # viền kính mảnh quanh mỗi ô biểu tượng
-            s.canvas.stroke(rounded_rect(x0 - 0.5, y0 - 0.5, x1 - x0 + 1, y1 - y0 + 1, corner), (255, 255, 255, 46), self.line)
         if border:
             s.canvas.stroke(frame, border, self.line)
 
@@ -1903,8 +3364,9 @@ class Stage:  # pragma: no cover - chỉ có trên Windows
 class Panel:  # pragma: no cover - cần Windows và GUI thật
     """Lớp phủ trong suốt, bấm xuyên qua, phủ kín taskbar, nằm ngay dưới cửa sổ widget.
 
-    Mỗi 2 giây chụp riêng cửa sổ taskbar (`PrintWindow`, không dính lớp phủ hay widget), tìm các cột có biểu tượng
-    và khoét chúng thành ô trong suốt: biểu tượng thật (kể cả hiệu ứng rê chuột, chấm đang chạy) hiện qua ô.
+    Mỗi 2 giây chụp riêng cửa sổ taskbar (`PrintWindow`, không dính lớp phủ hay widget), tìm các cụm biểu tượng
+    rồi tách từng cụm (`cut_cluster`): biểu tượng ứng dụng được khoét đúng hình để biểu tượng thật hiện qua, chữ và
+    biểu tượng trắng (khay, đồng hồ) được vẽ lại bằng màu xanh. Không có ô hay viền nào quanh biểu tượng.
     Không chụp được thì ẩn để không bao giờ che mất biểu tượng. Tạm ẩn khi có ứng dụng toàn màn hình.
     Hoạt ảnh chạy bằng `WM_TIMER` trên luồng giao diện của widget.
     """
@@ -1954,8 +3416,12 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
         self.scale, self.minutes, self.above = scale, config["natureMinutes"], above
         self.enabled, self.offset, self.shown, self.paused = True, 0, False, False
         self.rect = self.surface = self.stage = self.dc = self.dib = self.tiles = self.taskbar_color = None
-        self.holes: list[tuple[int, int, int, int]] = []
-        self.solid: list[tuple[int, int, int, int]] = []
+        self.ink, self.glow = INK, GLOW  # màu vẽ lại chữ trắng (widget cũng dùng cho nhãn của nó)
+        self.middle: Cutout | None = None
+        self.top: Cutout | None = None
+        self.layout = None
+        from collections import OrderedDict
+        self.cuts: OrderedDict = OrderedDict()  # ảnh của một cụm (bytes) -> kết quả cut_cluster, để khỏi tách lại
         self.scanned, self.checked, self.raised, self.last = -1e9, 0.0, 0.0, time.monotonic()
         wndproc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
         self.proc = wndproc(self.on_message)
@@ -1983,7 +3449,7 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
         return self.u.DefWindowProcW(hwnd, msg, wparam, lparam)
 
     def scan(self, bar: tuple):
-        """([(x0, x1)] cột có biểu tượng tính từ mép trái taskbar, màu nền taskbar RGB); None nếu không chụp được."""
+        """([(x0, x1)] cụm biểu tượng tính từ mép trái taskbar, màu nền RGB, ảnh BGRA); None nếu không chụp được."""
         ct, u, g = self.ct, self.u, self.g
         left, top, right, bottom = bar
         width, height = right - left, bottom - top
@@ -2005,7 +3471,46 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
             return None
         color = dominant(data, width, max(1, int(height * 0.06)), max(1, width // 160))
         rows = list(range(int(height * 0.22), int(height * 0.78), max(1, height // 24)))
-        return busy_runs(busy_columns(data, width, rows, color), self.px(9), self.px(5)), color
+        return busy_runs(busy_columns(data, width, rows, color), self.px(9), self.px(5)), color, data
+
+    def cut(self, data: bytes, width: int, height: int, split: int) -> None:
+        """Dựng lại hai lớp khoét từ ảnh chụp: `middle` cho biểu tượng ứng dụng, `top` cho cụm từ cột `split`
+        trở đi (khay, đồng hồ). Cụm nào không đổi điểm ảnh thì dùng lại kết quả tách cũ."""
+        y0, spread = max(1, round(height * 0.06)), max(1, round(height / 50))
+        parts = []
+        for x0, x1 in self.tiles:
+            key = (b"".join(data[(y * width + x0) * 4:(y * width + x1) * 4] for y in range(y0, height)), self.ink)
+            result = self.cuts.get(key)
+            if result is None:
+                result = cut_cluster(data, width, x0, x1, y0, height, self.taskbar_color, self.ink, spread=spread)
+                self.cuts[key] = result
+                while len(self.cuts) > 64:
+                    self.cuts.popitem(last=False)
+            else:
+                self.cuts.move_to_end(key)
+            parts.append((x0, x1, result))
+        layout = tuple((x0, id(result)) for x0, _, result in parts) + (split, height)
+        if layout == self.layout:
+            return
+        self.layout = layout
+        for layer in (self.middle, self.top):
+            if layer:
+                layer.close()
+        self.middle, self.top = (self.layer([p for p in parts if (p[0] >= split) == upper], y0, height)
+                                 for upper in (False, True))
+
+    def layer(self, parts: list, y0: int, height: int) -> Cutout | None:
+        if not parts:
+            return None
+        left, right, rows = parts[0][0], parts[-1][1], height - y0
+        span, rects = right - left, []
+        image = bytearray(span * rows * 4)
+        for x0, x1, (holes, pixels) in parts:
+            rects.extend((x0 + x, y0 + y, w, h) for x, y, w, h in holes)
+            size, at = (x1 - x0) * 4, (x0 - left) * 4
+            for y in range(rows):
+                image[y * span * 4 + at:y * span * 4 + at + size] = pixels[y * size:(y + 1) * size]
+        return Cutout(self.gp, rects, left, y0, span, rows, bytes(image))
 
     def place(self, bar: tuple, light: bool) -> None:
         """Gọi mỗi lần widget làm mới (khoảng 1 giây): phủ lại taskbar, đo lại biểu tượng mỗi 2 giây."""
@@ -2014,23 +3519,27 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
             return
         left, top, right, bottom = bar
         width, height = right - left, bottom - top
-        now = self.clock.monotonic()
-        if now - self.scanned > 2:
+        now, rect = self.clock.monotonic(), (left, top, width, height)
+        resized, found = self.rect is None or rect[2:] != self.rect[2:], None
+        if now - self.scanned > 2 or resized:
             self.scanned, found = now, self.scan(bar)
-            self.tiles, self.taskbar_color = found if found else (None, self.taskbar_color)
+            if found:
+                self.tiles, self.taskbar_color, _ = found
+                self.ink = ink_color(self.taskbar_color)
+            else:
+                self.tiles = None
         if self.tiles is None or width < 100 or height < 8:
             self.hide()  # không biết biểu tượng nằm đâu thì không phủ, tránh che mất taskbar
             return
-        rect = (left, top, width, height)
-        if self.rect is None or rect[2:] != self.rect[2:]:
+        if resized:
             self.resize(width, height)
         self.rect = rect
-        self.holes = [(x0, x1, round(height * 0.1), round(height * 0.9)) for x0, x1 in self.tiles]
-        tray = self.w.RECT()
-        if self.above and self.u.GetWindowRect(self.above, self.ct.byref(tray)):
-            self.solid = [hole for hole in self.holes if hole[0] + left >= tray.left - self.px(4)]
-        else:
-            self.solid = []
+        if found:
+            tray = self.w.RECT()
+            split = width
+            if self.above and self.u.GetWindowRect(self.above, self.ct.byref(tray)):
+                split = tray.left - left - self.px(4)
+            self.cut(found[2], width, height, split)
         if not self.shown and not self.paused:
             self.shown = True
             self.tick()
@@ -2059,6 +3568,10 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
         self.stage = Stage(self.gp, self.surface, 0.0, max(1.0, self.scale))
 
     def release(self) -> None:
+        for layer in (self.middle, self.top):
+            if layer:
+                layer.close()
+        self.middle = self.top = self.layout = None
         if self.stage:
             self.stage.close()
             self.surface.close()
@@ -2105,7 +3618,7 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
             self.raise_()
         cycle, index, _ = schedule(self.clock.time(), self.minutes, self.offset)
         self.stage.show(SCENES[index], cycle, animate=True)
-        self.stage.frame(dt, None, self.holes, self.solid)
+        self.stage.frame(dt, None, self.middle, self.top)
         ct = self.ct
         x, y, width, height = self.rect
         blend = (ct.c_ubyte * 4)(0, 0, 255, 1)  # AC_SRC_OVER, alpha từng điểm ảnh
