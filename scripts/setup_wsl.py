@@ -7,6 +7,7 @@ import ast
 from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -29,7 +30,6 @@ except ImportError:  # Give Windows Python users an actionable message.
 BUSY_STATES = {"queued", "running", "blocked"}
 SERVICE_NAME = "devqueue.service"
 SERVICE_MARKER = "# Managed by DevQueue"
-LAUNCHER_MARKER = "# DevQueue managed launcher v1"
 
 
 class SetupError(RuntimeError):
@@ -133,17 +133,20 @@ def unit_escape(value: str, executable: bool = False) -> str:
     return '"' + value + '"'
 
 
+def _installer():
+    """Load the checkout's install.py so the launcher text has a single definition."""
+    spec = importlib.util.spec_from_file_location("devqueue_install", Path(__file__).resolve().parents[1] / "install.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def expected_launcher(app_dir: Path) -> str:
-    return (
-        "#!/bin/sh\n" + LAUNCHER_MARKER + "\n"
-        f"DEVQUEUE_INSTALL_PATH={shlex.quote(str(app_dir))}\n"
-        'if [ -n "${PYTHONPATH:-}" ]; then\n'
-        '    export PYTHONPATH="$DEVQUEUE_INSTALL_PATH:$PYTHONPATH"\n'
-        "else\n"
-        '    export PYTHONPATH="$DEVQUEUE_INSTALL_PATH"\n'
-        "fi\n"
-        f'exec {shlex.quote(sys.executable)} -m devqueue "$@"\n'
-    )
+    return _installer().make_launcher(app_dir)
+
+
+def runtime_python(app_dir: Path) -> str:
+    return str(_installer().runtime_python(app_dir.parent))
 
 
 @contextmanager
@@ -292,7 +295,7 @@ class Deployment:
             return False
         expected_environment = "Environment=" + unit_escape("PYTHONPATH=" + str(self.app))
         expected_start = "ExecStart=" + " ".join(unit_escape(arg, True) for arg in [
-            sys.executable, "-m", "devqueue", "--state-dir", str(self.options.state_dir), "serve",
+            runtime_python(self.app), "-m", "devqueue", "--state-dir", str(self.options.state_dir), "serve",
         ])
         lines = unit_text.splitlines()
         return expected_environment in lines and expected_start in lines

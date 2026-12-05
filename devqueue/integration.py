@@ -191,11 +191,17 @@ def _rc_block(script: Path) -> str:
     )
 
 
+def _python_record(launcher: Path) -> Path:
+    """Where the installer records the launcher's interpreter (absent for hand-made layouts)."""
+    return launcher.parent.parent / "share" / "devqueue" / "python-path"
+
+
 def _shim(launcher: Path, state_dir: Path, tool: str, shim_dir: Path) -> str:
     argv = [str(launcher), "--state-dir", str(state_dir), "auto", "dispatch", "--tool", tool, "--"]
-    # If the launcher was removed, behave as the real tool instead of breaking it.
+    record = shlex.quote(str(_python_record(launcher)))
+    # If the launcher was removed or its interpreter is gone, behave as the real tool instead of breaking it.
     fallback = (
-        f"if [ ! -x {shlex.quote(str(launcher))} ]; then\n"
+        f"if [ ! -x {shlex.quote(str(launcher))} ] || {{ [ -f {record} ] && [ ! -x \"$(cat {record})\" ]; }}; then\n"
         f"    __d={shlex.quote(str(shim_dir))}; __p=; __o=$IFS; IFS=:\n"
         '    for __e in $PATH; do [ "$__e" = "$__d" ] || __p="${__p:+$__p:}$__e"; done\n'
         "    IFS=$__o; PATH=$__p; export PATH\n"
@@ -209,6 +215,7 @@ def _bash_script(launcher: Path, state_dir: Path, shims: Path, rc_file: Path, to
     command = shlex.join([str(launcher), "--state-dir", str(state_dir), "auto"])
     shim_q, bin_q = shlex.quote(str(shims)), shlex.quote(str(launcher.parent))
     launcher_q = shlex.quote(str(launcher))
+    record_q = shlex.quote(str(_python_record(launcher)))
     lines = [
         SCRIPT_MARKER.rstrip("\n"),
         '# Only an interactive Bash should alter its startup or command lookup.',
@@ -228,7 +235,7 @@ def _bash_script(launcher: Path, state_dir: Path, shims: Path, rc_file: Path, to
             f'if ! builtin declare -F -- {tool} >/dev/null 2>&1 && ! builtin alias -- {tool} >/dev/null 2>&1 && [[ $(builtin type -t -- {tool}) != builtin ]]; then',
             # The function keyword keeps an existing alias from expanding the
             # name while Bash parses the body, before the guard can skip it.
-            f'    function {tool} {{ if [[ -x {launcher_q} ]]; then command {command} dispatch --tool {shlex.quote(tool)} -- "$@"; else command {tool} "$@"; fi; }}',
+            f'    function {tool} {{ if [[ -x {launcher_q} ]] && ! {{ [[ -f {record_q} ]] && [[ ! -x $(<{record_q}) ]]; }}; then command {command} dispatch --tool {shlex.quote(tool)} -- "$@"; else command {tool} "$@"; fi; }}',
             'fi',
         ])
     lines.extend([

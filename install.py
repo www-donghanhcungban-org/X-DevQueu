@@ -11,14 +11,29 @@ import os
 from pathlib import Path
 import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import uuid
+import venv
 
 
 APP_ID = "devqueue-wsl"
 MARKER_NAME = ".devqueue-install"
-LAUNCHER_MARKER = "# DevQueue managed launcher v1"
+LAUNCHER_MARKER = "# DevQueue managed launcher v2"
+LEGACY_LAUNCHER_MARKERS = ("# DevQueue managed launcher v1",)
+PYTHON_RECORD = "python-path"
+# `python -m devqueue` would put the current directory first on sys.path, so running devq inside a
+# source checkout imported the checkout instead of the installed app. Drop "" before importing.
+BOOTSTRAP = (
+    'import runpy, sys; sys.path[:] = [p for p in sys.path if p not in ("", ".")]; '
+    'runpy.run_module("devqueue", run_name="__main__", alter_sys=True)'
+)
+
+
+def runtime_python(app_parent: Path) -> Path:
+    """Interpreter of DevQueue's own venv, independent of any project virtualenv."""
+    return app_parent / "venv" / "bin" / "python3"
 
 
 def owned_app(path: Path) -> bool:
@@ -36,15 +51,16 @@ def owned_launcher(path: Path) -> bool:
         return False
     try:
         with path.open("r", encoding="utf-8") as stream:
-            return LAUNCHER_MARKER in stream.read(256).splitlines()
+            head = stream.read(256).splitlines()
+            return any(marker in head for marker in (LAUNCHER_MARKER, *LEGACY_LAUNCHER_MARKERS))
     except (OSError, UnicodeError):
         return False
 
 
-def make_launcher(app_dir: Path) -> str:
+def make_launcher(app_dir: Path, python: Path | None = None) -> str:
     # Quote installation paths as shell literals. Never interpolate them as code.
     quoted_app = shlex.quote(str(app_dir))
-    quoted_python = shlex.quote(sys.executable)
+    quoted_python = shlex.quote(str(python or runtime_python(app_dir.parent)))
     return (
         "#!/bin/sh\n"
         f"{LAUNCHER_MARKER}\n"
@@ -54,8 +70,48 @@ def make_launcher(app_dir: Path) -> str:
         "else\n"
         '    export PYTHONPATH="$DEVQUEUE_INSTALL_PATH"\n'
         "fi\n"
-        f'exec {quoted_python} -m devqueue "$@"\n'
+        f"exec {quoted_python} -c {shlex.quote(BOOTSTRAP)} \"$@\"\n"
     )
+
+
+def _interpreter_version(python: Path) -> str | None:
+    try:
+        result = subprocess.run(
+            [str(python), "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
+            capture_output=True, text=True, timeout=20, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def ensure_runtime(app_parent: Path) -> Path:
+    """Create (or repair) DevQueue's private venv from the real base interpreter.
+
+    A venv created from inside another venv is based on the base interpreter, so the project
+    virtualenv that happened to run the installer is never recorded. No pip, no packages.
+    """
+    venv_dir = app_parent / "venv"
+    python = runtime_python(app_parent)
+    wanted = "%d.%d" % sys.version_info[:2]
+    if _interpreter_version(python) == wanted:
+        return python
+    if venv_dir.is_symlink() or (venv_dir.exists() and not venv_dir.is_dir()):
+        raise RuntimeError(f"Refusing to replace an unexpected runtime path: {venv_dir}")
+    venv.EnvBuilder(system_site_packages=False, clear=venv_dir.exists(), symlinks=True,
+                    with_pip=False).create(venv_dir)
+    if _interpreter_version(python) != wanted:
+        raise RuntimeError(f"The private Python runtime is not usable: {python}")
+    return python
+
+
+def write_python_record(app_parent: Path, python: Path) -> None:
+    """Let shims notice a broken interpreter before they hand a command to devq."""
+    descriptor, name = tempfile.mkstemp(prefix=".python-path-", dir=app_parent)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+        stream.write(str(python) + "\n")
+    os.chmod(name, 0o644)
+    os.replace(name, app_parent / PYTHON_RECORD)
 
 
 def install(prefix: Path, source: Path) -> tuple[Path, Path]:
@@ -80,6 +136,7 @@ def install(prefix: Path, source: Path) -> tuple[Path, Path]:
         if (launcher.exists() or launcher.is_symlink()) and not owned_launcher(launcher):
             raise RuntimeError(f"Refusing to replace an unrelated executable: {launcher}")
 
+        python = ensure_runtime(app_parent)
         with tempfile.TemporaryDirectory(prefix=".install-stage-", dir=app_parent) as tmp:
             stage = Path(tmp) / "app"
             stage.mkdir()
@@ -104,7 +161,7 @@ def install(prefix: Path, source: Path) -> tuple[Path, Path]:
             launcher_tmp = Path(launcher_tmp_name)
             try:
                 with os.fdopen(launcher_fd, "w", encoding="utf-8") as stream:
-                    stream.write(make_launcher(app_dir))
+                    stream.write(make_launcher(app_dir, python))
                     stream.flush()
                     os.fsync(stream.fileno())
                 launcher_tmp.chmod(0o755)
@@ -127,6 +184,7 @@ def install(prefix: Path, source: Path) -> tuple[Path, Path]:
                     raise
                 if old_app_moved:
                     shutil.rmtree(backup)
+                write_python_record(app_parent, python)
             finally:
                 launcher_tmp.unlink(missing_ok=True)
     return app_dir, launcher

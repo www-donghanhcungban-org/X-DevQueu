@@ -56,7 +56,7 @@ class FakeCommands:
         self.unit.parent.mkdir(parents=True, exist_ok=True)
         environment = "Environment=" + setup.unit_escape("PYTHONPATH=" + str(self.app))
         start = "ExecStart=" + " ".join(setup.unit_escape(arg, True) for arg in [
-            sys.executable, "-m", "devqueue", "--state-dir", str(self.options.state_dir), "serve",
+            setup.runtime_python(self.app), "-m", "devqueue", "--state-dir", str(self.options.state_dir), "serve",
         ])
         self.unit.write_text(setup.SERVICE_MARKER + "\n[Service]\n" + environment + "\n" + start + "\n")
 
