@@ -146,10 +146,29 @@ class ConfigTests(unittest.TestCase):
             config = widget.load_config(path)
             self.assertEqual((config["size"], config["intervalSeconds"], config["offsetX"], config["distro"]),
                              (44, 1, 0, "Debian"))
+            path.write_text(json.dumps({"nature": False, "natureMinutes": 0, "natureFps": 500, "natureWidth": -3}))
+            config = widget.load_config(path)
+            self.assertEqual((config["nature"], config["natureMinutes"], config["natureFps"], config["natureWidth"]),
+                             (False, 1, 60, 0))
+            path.write_text(json.dumps({"nature": 1, "natureMinutes": 600, "natureFps": 1, "natureWidth": 300}))
+            config = widget.load_config(path)
+            self.assertEqual((config["nature"], config["natureMinutes"], config["natureFps"], config["natureWidth"]),
+                             (True, 120, 5, 300))
             path.write_text("[1]")
             self.assertEqual(widget.load_config(path), widget.DEFAULTS)
             path.write_text("{oops")
             self.assertEqual(widget.load_config(path), widget.DEFAULTS)
+
+
+class NatureLoaderTests(unittest.TestCase):
+    def test_loads_the_scene_module_next_to_the_widget(self):
+        module = widget.load_nature()
+        self.assertEqual(module.SCENES[0], "ocean")
+        self.assertTrue(hasattr(module, "Panel"))
+
+    def test_missing_scene_module_disables_the_scenes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertIsNone(widget.load_nature(Path(directory)))
 
 
 class FetchTests(unittest.TestCase):

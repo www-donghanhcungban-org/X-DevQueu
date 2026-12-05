@@ -11,7 +11,10 @@ CPU: % toàn máy Windows kèm xung nhịp (GHz). RAM: đã dùng/tổng RAM Win
 Ô 3 lấy từ WSL qua `wsl.exe -d <distro> -- bash -lc "devq ..."` mỗi `intervalSeconds` giây:
 RUN = việc đang chạy trong hàng đợi, WAIT = việc đang chờ, OUT = tiến trình chạy ngoài hàng đợi
 (`devq outside`). Cột 0 việc màu xám, `!` đỏ khi không đọc được WSL. Nền và viền theo taskbar.
-Chuột phải: Làm mới, Thoát. Cấu hình tuỳ chọn: `config.json` cạnh file widget (xem DEFAULTS).
+Bên trái widget, khoảng trống của taskbar là một khung cảnh thiên nhiên động (`widget_nature.py`): cá bơi,
+chim bay, thú chạy nhảy; đổi cảnh mỗi `natureMinutes` phút (dưới nước, bờ biển, rừng, bầu trời, đồng cỏ).
+Chuột phải: Làm mới, Đổi cảnh, Bật/tắt cảnh thiên nhiên, Thoát. Cấu hình tuỳ chọn: `config.json` cạnh file
+widget (xem DEFAULTS).
 """
 from __future__ import annotations
 
@@ -24,7 +27,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-DEFAULTS = {"distro": "Ubuntu", "command": "devq", "intervalSeconds": 1, "size": 32, "offsetX": 0, "offsetY": 0}
+DEFAULTS = {"distro": "Ubuntu", "command": "devq", "intervalSeconds": 1, "size": 32, "offsetX": 0, "offsetY": 0,
+            "nature": True, "natureMinutes": 5, "natureFps": 24, "natureWidth": 0}
 ACTIVE = {"running", "blocked"}
 GIB = 1024 ** 3
 
@@ -66,7 +70,26 @@ def load_config(path: Path | None) -> dict:
         config["command"] = DEFAULTS["command"]
     config["intervalSeconds"] = max(1, config["intervalSeconds"])
     config["size"] = min(max(24, config["size"]), 44)
+    config["natureMinutes"] = min(max(1, config["natureMinutes"]), 120)
+    config["natureFps"] = min(max(5, config["natureFps"]), 60)
+    config["natureWidth"] = max(0, config["natureWidth"])  # 0 = lấp hết khoảng trống của taskbar
     return config
+
+
+NATURE_FILE = "widget_nature.py"
+
+
+def load_nature(folder: Path | None = None):
+    """Nạp module cảnh thiên nhiên nằm cạnh file widget (cả bản trong gói lẫn bản đã cài); thiếu thì None."""
+    import importlib.util
+
+    path = (folder or Path(__file__).resolve().parent) / NATURE_FILE
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("devq_widget_nature", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def summarize(data: object) -> dict:
@@ -455,6 +478,7 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
         if tray and u.GetWindowRect(tray, ctypes.byref(t)) and r.left < t.left < r.right:
             right = t.left  # neo sát mép trái khay hệ thống
         state["bar_top"] = r.top
+        state["bar"] = (r.left, r.top, r.right, r.bottom)
         state["pos"] = (right - width - round(config["offsetX"] * scale),
                         r.top + (r.bottom - r.top - height) // 2 + round(config["offsetY"] * scale))
 
@@ -507,10 +531,16 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
             state["light"] = is_light(state["bg"])
         render()
         u.SetWindowPos(hwnd, w.HWND(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040)  # giữ trên cùng
+        if panel and "bar" in state:
+            panel.place(state["bar"], state["pos"][0], state["light"])
 
     def menu():
         pop = u.CreatePopupMenu()
         u.AppendMenuW(pop, 0, 1, "Làm mới")
+        if panel:
+            if panel.enabled:
+                u.AppendMenuW(pop, 0, 3, f"Đổi cảnh (đang: {panel.scene_title()})")
+            u.AppendMenuW(pop, 0, 4, "Tắt cảnh thiên nhiên" if panel.enabled else "Bật cảnh thiên nhiên")
         u.AppendMenuW(pop, 0, 2, "Thoát")
         point = w.POINT()
         u.GetCursorPos(ctypes.byref(point))
@@ -521,6 +551,11 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
             wake.set()
         elif choice == 2:
             u.DestroyWindow(hwnd)
+        elif choice == 3:
+            panel.next_scene()
+        elif choice == 4:
+            panel.toggle()
+            refresh()
 
     wndproc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
 
@@ -551,6 +586,13 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
     hwnd = u.CreateWindowExW(ex_style, "DevqWidget", "devq", 0x80000000, 0, 0, width, height, None, None, inst, None)
     if not hwnd:
         return 1
+    panel = None
+    if config["nature"]:
+        try:  # cảnh thiên nhiên là phần trang trí: lỗi ở đó không được làm hỏng ba ô số liệu
+            nature = load_nature()
+            panel = nature.Panel(config, scale) if nature else None
+        except Exception:
+            panel = None
     refresh()
     threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=outside_worker, daemon=True).start()
@@ -560,6 +602,8 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
         u.DispatchMessageW(ctypes.byref(msg))
     stop.set()
     wake.set()
+    if panel:
+        panel.close()
     gp.GdipDeleteGraphics(gfx)
     gp.GdipDisposeImage(bitmap)
     gp.GdiplusShutdown(token)
@@ -651,6 +695,9 @@ def install(dest: Path, registry, pythonw: str, source: Path | None = None, rese
     target = dest / INSTALLED_NAME
     if not target.exists() or not source.samefile(target):  # chạy từ chính bản đã cài thì không cần chép
         shutil.copyfile(source, target)
+    nature, nature_target = source.with_name(NATURE_FILE), dest / NATURE_FILE
+    if nature.is_file() and (not nature_target.exists() or not nature.samefile(nature_target)):
+        shutil.copyfile(nature, nature_target)  # cảnh thiên nhiên: widget nạp file này từ cùng thư mục
     config = dest / "config.json"
     if reset_config or not config.exists():
         config.write_text(json.dumps(DEFAULTS, indent=2) + "\n", encoding="utf-8")

@@ -65,6 +65,19 @@ class InstallTests(unittest.TestCase):
         widget.install(self.dest, self.registry, "P")
         self.assertEqual((self.dest / "taskbar_widget.py").read_text(encoding="utf-8"),
                          Path(widget.__file__).read_text(encoding="utf-8"))
+        self.assertEqual((self.dest / widget.NATURE_FILE).read_text(encoding="utf-8"),
+                         Path(widget.__file__).with_name(widget.NATURE_FILE).read_text(encoding="utf-8"))
+
+    def test_scene_module_is_copied_beside_the_widget_and_updated(self):
+        nature = self.source.with_name(widget.NATURE_FILE)
+        nature.write_text("scenes-v1", encoding="utf-8")
+        self.install()
+        self.assertEqual((self.dest / widget.NATURE_FILE).read_text(encoding="utf-8"), "scenes-v1")
+        nature.write_text("scenes-v2", encoding="utf-8")
+        self.install()
+        self.assertEqual((self.dest / widget.NATURE_FILE).read_text(encoding="utf-8"), "scenes-v2")
+        widget.install(self.dest, self.registry, "P", self.dest / "taskbar_widget.py")  # cài lại từ bản đã cài
+        self.assertEqual((self.dest / widget.NATURE_FILE).read_text(encoding="utf-8"), "scenes-v2")
 
     def test_status_reports_state(self):
         self.assertEqual(widget.status(self.dest, self.registry), {"files": False, "config": False, "autostart": None})

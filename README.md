@@ -244,6 +244,8 @@ devq widget status
 devq widget uninstall [--purge] # thoát widget, tắt tự khởi động; --purge xoá luôn thư mục cài
 ```
 
+Khoảng trống còn lại của taskbar bên trái widget là một **cảnh thiên nhiên động**: cá bơi, chim bay, thú chạy nhảy, tự đổi cảnh mỗi 5 phút (dưới nước, bờ biển, rừng, bầu trời, đồng cỏ). Chuột phải vào widget để đổi cảnh hoặc tắt; tắt hẳn bằng `"nature": false` trong `config.json`.
+
 Chạy lại `install` sau khi cập nhật devq để cập nhật widget; `config.json` đã chỉnh được giữ nguyên (trừ khi có `--reset-config`). Widget không đánh thức WSL khi WSL đang tắt. Chuột phải vào widget để làm mới hoặc thoát. Chi tiết và giới hạn: [docs/specs/taskbar-widget.md](docs/specs/taskbar-widget.md).
 
 Hủy tác vụ đang chạy sẽ dừng nhóm tiến trình của tác vụ đó. Chỉ khi việc dọn nhóm hoàn tất, bộ điều phối mới trả lượt và khôi phục ngân sách CPU của nhóm chung. Nếu không xác nhận được việc dọn nhóm, hàng đợi dừng cấp lượt mới và báo trạng thái cần xử lý.
