@@ -62,6 +62,13 @@ def parser() -> argparse.ArgumentParser:
     outside.add_argument("--seconds", type=float, default=2.0, help="Sampling window; default 2.")
     outside.add_argument("--threshold", type=float, default=30.0, help="Report groups above this CPU percent.")
     outside.add_argument("--json", action="store_true")
+    outside.add_argument("--watch", action="store_true",
+                         help="Keep running; log each burst of outside load with its starting script to outside.log.")
+    outside.add_argument("--interval", type=float, default=10.0, help="--watch sampling window in seconds.")
+    outside.add_argument("--summary", action="store_true", help="Summarize outside.log by starting script.")
+    outside.add_argument("--lines", type=int, default=15, help="--summary rows.")
+    sub.add_parser("watch-service-install", help="Install and start the always-on outside-load watcher (user systemd).")
+    sub.add_parser("watch-service-uninstall", help="Stop and remove only the outside-load watcher service.")
     from .auto_cli import add_parser
     add_parser(sub)
     return result
@@ -189,12 +196,13 @@ def _unit_escape(value: str, executable: bool = False) -> str:
     return '"' + value + '"'
 
 
-def _service(state: Path, install: bool) -> int:
+def _service(state: Path, install: bool, unit_name: str = "devqueue.service",
+             description: str = "DevQueue local development scheduler", command: tuple[str, ...] = ("serve",)) -> int:
     tool = shutil.which("systemctl")
     if not tool:
         raise RuntimeError("systemctl is unavailable. Enable systemd in Ubuntu WSL first.")
     root = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "systemd/user"
-    unit = root / "devqueue.service"
+    unit = root / unit_name
     marker = "# Managed by DevQueue"
     if unit.is_symlink() or (unit.exists() and not unit.read_text().startswith(marker)):
         raise RuntimeError(f"Refusing to replace an unrelated unit: {unit}")
@@ -203,12 +211,12 @@ def _service(state: Path, install: bool) -> int:
         source = Path(__file__).resolve().parent.parent
         text = "\n".join([
             marker,
-            "[Unit]", "Description=DevQueue local development scheduler",
+            "[Unit]", "Description=" + description,
             "[Service]", "Type=simple",
             "Environment=" + _unit_escape("PYTHONPATH=" + str(source)),
             "Environment=PYTHONUNBUFFERED=1",
             "ExecStart=" + " ".join(_unit_escape(x, True) for x in
-                [sys.executable, "-m", "devqueue", "--state-dir", str(state), "serve"]),
+                [sys.executable, "-m", "devqueue", "--state-dir", str(state), *command]),
             "Restart=on-failure", "RestartSec=2", "TimeoutStopSec=45", "UMask=0077",
             "[Install]", "WantedBy=default.target", "",
         ])
@@ -217,19 +225,24 @@ def _service(state: Path, install: bool) -> int:
         temporary.chmod(0o600)
         temporary.replace(unit)
         subprocess.run([tool, "--user", "daemon-reload"], check=True)
-        subprocess.run([tool, "--user", "enable", "--now", "devqueue.service"], check=True)
-        print("DevQueue user service installed. Check: devq status")
+        subprocess.run([tool, "--user", "enable", "--now", unit_name], check=True)
+        print("DevQueue user service installed. Check: devq status" if unit_name == "devqueue.service"
+              else f"{unit_name} installed.")
     else:
         from .integration import disable
         if not unit.exists():
-            disable()
-            print("No DevQueue user service is installed.")
+            if unit_name == "devqueue.service":
+                disable()
+            print("No DevQueue user service is installed." if unit_name == "devqueue.service"
+                  else f"{unit_name} is not installed.")
             return 0
-        subprocess.run([tool, "--user", "disable", "--now", "devqueue.service"], check=True)
+        subprocess.run([tool, "--user", "disable", "--now", unit_name], check=True)
         unit.unlink()
         subprocess.run([tool, "--user", "daemon-reload"], check=True)
-        disable()
-        print("DevQueue user service removed; saved job metadata/logs retained.")
+        if unit_name == "devqueue.service":
+            disable()
+        print("DevQueue user service removed; saved job metadata/logs retained." if unit_name == "devqueue.service"
+              else f"{unit_name} removed; saved logs retained.")
     return 0
 
 
@@ -242,6 +255,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.action == "outside":
             from . import outside
+            if args.summary:
+                print(outside.summarize(state, args.lines))
+                return 0
+            if args.watch:
+                outside.watch(state, args.interval, args.threshold)
+                return 0
             return outside.report(args.seconds, args.threshold, args.json)
         if args.action == "auto":
             from .auto_cli import handle
@@ -299,6 +318,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.action in ("service-install", "service-uninstall"):
             return _service(state, args.action == "service-install")
+        if args.action in ("watch-service-install", "watch-service-uninstall"):
+            return _service(state, args.action == "watch-service-install", "devqueue-watch.service",
+                            "DevQueue outside-load watcher", ("outside", "--watch"))
         if args.action == "dashboard":
             from .dashboard import serve_dashboard
             serve_dashboard(state, args.port)

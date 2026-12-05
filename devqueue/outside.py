@@ -3,8 +3,12 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
+import threading
 import time
-from typing import Any
+from typing import Any, Callable
+
+from . import diag
 
 HZ = os.sysconf("SC_CLK_TCK")
 OWNED = ("devqueue.slice", "devqueue-job-", "devqueue.service")
@@ -50,10 +54,15 @@ def sample(seconds: float = 2.0, threshold: float = 30.0) -> dict[str, Any]:
         if percent <= 0:
             continue
         group = groups.setdefault(name, {"name": name, "cpu_percent": 0.0, "processes": 0, "rss_bytes": 0,
-                                         "example": cmdline, "cgroup": cgroup.rsplit("/", 1)[-1] or "/"})
+                                         "example": cmdline, "cgroup": cgroup.rsplit("/", 1)[-1] or "/",
+                                         "top_pid": pid, "_top": -1.0})
+        if percent > group["_top"]:
+            group["_top"], group["top_pid"] = percent, pid
         group["cpu_percent"] += percent
         group["processes"] += 1
         group["rss_bytes"] += rss
+    for group in groups.values():
+        del group["_top"]
     noisy = sorted((g for g in groups.values() if g["cpu_percent"] >= threshold), key=lambda g: -g["cpu_percent"])
     return {"outside_cpu_percent": round(sum(g["cpu_percent"] for g in groups.values()), 1),
             "inside_cpu_percent": round(inside, 1), "threshold": threshold, "groups": noisy}
@@ -78,3 +87,97 @@ def report(seconds: float, threshold: float, as_json: bool) -> int:
         if not data["groups"]:
             print(f"  nothing above {threshold:.0f}% CPU")
     return 0 if not data["groups"] else 3
+
+
+LOG_NAME = "outside.log"
+WRAPPERS = {"xargs", "env", "timeout", "nohup", "setsid"}
+
+
+def _short(cmdline: str) -> str:
+    """First four words only: enough to recognise a script or `-m module`, never a long secret-bearing tail."""
+    return " ".join(cmdline.split()[:4])[:120]
+
+
+def origin(pid: int, depth: int = 8) -> list[str]:
+    """The process and its ancestors (nearest first, stops before init), so the starting script can be named."""
+    chain: list[str] = []
+    for _ in range(depth):
+        try:
+            with open(f"/proc/{pid}/stat") as stream:
+                parent = int(stream.read().rsplit(")", 1)[1].split()[1])
+            with open(f"/proc/{pid}/cmdline") as stream:
+                chain.append(_short(stream.read().replace("\0", " ")))
+        except (OSError, ValueError, IndexError):
+            break
+        if parent <= 1:
+            break
+        pid = parent
+    return chain
+
+
+def _is_wrapper(item: str) -> bool:
+    words = item.split()
+    if not words:
+        return True
+    program = os.path.basename(words[0])
+    if program in {"bash", "sh", "zsh", "dash"}:  # `bash script.sh` runs a script; `bash -c ...` only wraps
+        return not any(not word.startswith("-") for word in words[1:]) or any(w.startswith("-") and not w.startswith("--") and "c" in w for w in words[1:3])
+    return program in WRAPPERS
+
+
+def _root_cause(chain: list[str]) -> str:
+    """The outermost ancestor that is not just a shell/wrapper: usually the gate script, hook or agent that fanned out."""
+    for item in reversed(chain):
+        if not _is_wrapper(item):
+            return item
+    return chain[-1] if chain else "?"
+
+
+def watch(state_dir: Path, interval: float = 10.0, threshold: float = 150.0,
+          stop: threading.Event | None = None, sampler: Callable[..., dict[str, Any]] = sample) -> None:
+    """Record every distinct burst of outside-the-queue load in <state-dir>/outside.log until stopped."""
+    stop = stop or threading.Event()
+    active: set[tuple[str, str]] = set()
+    while not stop.is_set():
+        data = sampler(interval, threshold)
+        seen = set()
+        for group in data["groups"]:
+            chain = origin(group["top_pid"])
+            key = (group["name"], _root_cause(chain))
+            seen.add(key)
+            if key in active:
+                continue
+            active.add(key)
+            try:
+                cwd = os.readlink(f"/proc/{group['top_pid']}/cwd")
+            except OSError:
+                cwd = "?"
+            diag.record(state_dir, "outside_load", log_name=LOG_NAME, program=group["name"],
+                        cpu_percent=round(group["cpu_percent"]), processes=group["processes"],
+                        rss_mib=round(group["rss_bytes"] / 2**20), cgroup=group["cgroup"],
+                        example=_short(group["example"]), root=key[1], chain=" < ".join(chain), cwd=cwd)
+        active &= seen  # a burst that ended may be logged again when it recurs
+
+
+def summarize(state_dir: Path, limit: int = 15) -> str:
+    """Group logged bursts by (program, root cause) so the biggest leaks are handled first."""
+    table: dict[tuple[str, str], dict[str, Any]] = {}
+    for line in diag.tail(state_dir, 100000, LOG_NAME):
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if entry.get("event") != "outside_load":
+            continue
+        row = table.setdefault((entry.get("program", "?"), entry.get("root", "?")),
+                               {"count": 0, "peak": 0, "last": "", "cwd": ""})
+        row["count"] += 1
+        row["peak"] = max(row["peak"], int(entry.get("cpu_percent", 0)))
+        row["last"], row["cwd"] = entry.get("time", ""), entry.get("cwd", "")
+    if not table:
+        return "No outside-the-queue bursts recorded yet."
+    rows = sorted(table.items(), key=lambda item: (-item[1]["count"], -item[1]["peak"]))[:max(1, limit)]
+    lines = [f"{'bursts':>6}  {'peak%':>6}  program  <-  started by  (last seen, cwd)"]
+    for (program, root), row in rows:
+        lines.append(f"{row['count']:>6}  {row['peak']:>6}  {program}  <-  {root}  ({row['last']}, {row['cwd']})")
+    return "\n".join(lines)
