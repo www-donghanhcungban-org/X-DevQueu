@@ -64,7 +64,17 @@ def _command(arguments: list[str]) -> list[str]:
 def _print_status(data: dict) -> None:
     policy, memory = data["policy"], data["memory"]
     print(f"DevQueue {data['version']} | {policy['backend']}")
-    print(f"CPU: heavy {policy['heavy_cpu_percent']}% | common {policy['common_cpu_percent']}%")
+    if policy.get("enforcement"):
+        actual = policy.get("actual_cpu_percent", {})
+        def percent(name: str) -> str:
+            value = actual.get(name)
+            return f"{value:g}%" if isinstance(value, (int, float)) else "unknown"
+        print(f"CPU limits (kernel): heavy {percent('heavy')} | common {percent('common')}")
+        if not policy.get("quota_verified", False):
+            print("CPU limits are unverified or differ from the current policy; check the queue error below.")
+    else:
+        print(f"CPU policy (test only, not enforced): heavy {policy['heavy_cpu_percent']}% | "
+              f"common {policy['common_cpu_percent']}%")
     print(
         f"RAM: available {human_bytes(memory['available'])} | "
         f"heavy budget {human_bytes(memory['heavy_cap'])} | "

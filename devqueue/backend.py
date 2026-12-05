@@ -698,7 +698,8 @@ class SystemdBackend:
             return {}
 
     def status(self) -> dict[str, Any]:
-        actual: dict[str, float | None] = {}
+        expected = {"heavy": 70, "common": 30 if self._active else 100}
+        actual: dict[str, float | None] = {"heavy": None, "common": None}
         if self._ready:
             for name, unit in (("heavy", HEAVY_SLICE), ("common", COMMON_SLICE)):
                 try:
@@ -707,9 +708,21 @@ class SystemdBackend:
                     actual[name] = round(int(fields[0]) / int(fields[1]) / self.cpu_capacity * 100, 3)
                 except (BackendError, AttributeError, IndexError, ValueError, ZeroDivisionError):
                     actual[name] = None
+        # Before the first job the unused heavy slice may have cpu.max=max.
+        # Idle-mode verification concerns common100; active mode requires both
+        # measured caps. Expected mode alone is never evidence of enforcement.
+        verified_groups = ["heavy", "common"] if self._active else ["common"]
+        verified = self._ready and all(
+            actual[name] is not None and math.isclose(
+                actual[name], expected[name], rel_tol=0.01, abs_tol=0.01
+            )
+            for name in verified_groups
+        )
         return {"backend": self.name, "enforcement": True, "cpu_capacity": self.cpu_capacity,
-                "heavy_cpu_percent": 70, "common_cpu_percent": 30 if self._active else 100,
-                "actual_cpu_percent": actual, "active": self._active,
+                "heavy_cpu_percent": expected["heavy"], "common_cpu_percent": expected["common"],
+                "expected_cpu_percent": expected, "actual_cpu_percent": actual,
+                "quota_verified": verified, "quota_verified_groups": verified_groups,
+                "active": self._active,
                 "slices": {"heavy": HEAVY_SLICE, "common": COMMON_SLICE},
                 "scope": "managed sessions only; Linux CPU capacity available to this user",
                 "warnings": list(self.warnings)}
@@ -838,5 +851,8 @@ class PlainBackend:
     def status(self) -> dict[str, Any]:
         return {"backend": self.name, "enforcement": False, "cpu_capacity": self.cpu_capacity,
                 "heavy_cpu_percent": None, "common_cpu_percent": None,
+                "expected_cpu_percent": {"heavy": None, "common": None},
+                "actual_cpu_percent": {"heavy": None, "common": None},
+                "quota_verified": False, "quota_verified_groups": [],
                 "active": self._active, "scope": "test harness; no CPU or memory enforcement",
                 "warnings": ["plain-test verifies queue behavior only. Use systemd for the 70/30 CPU policy."]}

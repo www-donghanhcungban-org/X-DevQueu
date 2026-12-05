@@ -28,3 +28,92 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Run unit and process integration tests
         run: python -m unittest discover -s tests -v
+
+  kernel-enforcement:
+    name: Real systemd and cgroup v2 enforcement
+    needs: unittest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install and verify actual resource limits
+        run: bash scripts/ci_systemd.sh
+      - name: Upload systemd diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: systemd-enforcement-diagnostics
+          path: ${{ runner.temp }}/devqueue-systemd-diagnostics
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Build and publish tested WSL package
+    needs: [unittest, kernel-enforcement]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: x-devqueu-release
+      cancel-in-progress: false
+    steps:
+      - name: Check out tested source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Build exact-commit archives and verify installation
+        run: |
+          python scripts/build_release.py --ref "$GITHUB_SHA"
+          python scripts/verify_release.py dist
+      - name: Publish a new version after all gates pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(python -c 'import json; print(json.load(open("dist/release-manifest.json"))["version"])')
+          tag="v$version"
+          current_main=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [[ "$current_main" != "$GITHUB_SHA" ]]; then
+            echo "Main advanced during verification; a later run will publish the new version."
+            exit 0
+          fi
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url --jq .url; then
+            echo "This version is already published; existing releases are never replaced."
+            exit 0
+          fi
+          existing_tag=$(git ls-remote origin "refs/tags/$tag")
+          if [[ -n "$existing_tag" ]]; then
+            echo "::error::The version tag already exists without a readable release; inspect it before publishing."
+            exit 1
+          fi
+          gh release create "$tag" \
+            "dist/X-DevQueu-$version.zip" \
+            "dist/X-DevQueu-$version.tar.gz" \
+            dist/SHA256SUMS dist/release-manifest.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "X-DevQueu $version — Ubuntu WSL preview" \
+            --notes-file "docs/releases/$tag.md" \
+            --prerelease
+      - name: Retain tested package artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: x-devqueu-package
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14

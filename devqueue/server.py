@@ -20,6 +20,7 @@ from .backend import PlainBackend, SystemdBackend
 from .common import MAX_MESSAGE
 from .queueing import QueueStore, TERMINAL_STATES
 from .resources import MemoryPolicy
+from . import __version__
 
 
 class Daemon:
@@ -105,7 +106,8 @@ class Daemon:
             current = next((self.store.get_job(j["id"]) for j in jobs if j["state"] in ("running", "blocked")), None)
             metrics = self.backend.metrics(current) if current else {}
         return {
-            "version": "0.1.0",
+            "version": __version__,
+            "daemon_pid": os.getpid(),
             "policy": self.backend.status(),
             "memory": self.memory_snapshot(),
             "jobs": jobs,

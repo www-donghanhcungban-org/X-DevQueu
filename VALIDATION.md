@@ -1,23 +1,54 @@
-# Kiểm tra bản DevQueue WSL 0.1.0
+# Kiểm chứng X-DevQueu
 
-- Số ca trong bộ kiểm tra: 67.
-- Số ca đã chạy: 59; lỗi: 0; thất bại: 0.
-- Một nhóm daemon/CLI qua Unix socket gồm 8 ca chưa chạy trong môi trường này: tạo socket AF_UNIX bị hệ điều hành từ chối.
-- Kiểm tra cài đặt từ mã nguồn vào đường dẫn chứa khoảng trắng: đạt. Launcher trả phiên bản DevQueue 0.1.0; trợ giúp CLI chạy được.
-- Các tệp Python của ứng dụng, trình cài và phép kiểm tra WSL đều phân tích cú pháp thành công.
+Kết quả kiểm thử được gắn với **commit cụ thể** trong [GitHub Actions](https://github.com/www-donghanhcungban-org/X-DevQueu/actions/workflows/tests.yml). Tag phát hành trỏ tới commit đã vượt các bước bắt buộc; `release-manifest.json` ghi cùng commit và checksum của gói tải xuống.
 
-## Những hành vi đã kiểm tra
+## Các bước bắt buộc trước khi phát hành 0.2.0
 
-Hàng đợi một lượt; công bằng giữa các phiên; lưu trạng thái trước khi cấp lượt; không lưu môi trường trong metadata; phục hồi và chặn cấp mới khi chưa xác nhận dọn tiến trình; truyền đối số nguyên vẹn; hủy cả tiến trình con; timeout; mã thoát; chặn tác vụ khi thiếu RAM; đo lại RAM sát lúc khởi chạy; không hạ RAM đã cấp; ngăn nhiều bộ điều phối cùng điều khiển chính sách; xác nhận cgroup khi dùng lại lượt lồng nhau; ghi nhận định danh tiến trình bền vững trước khi cho launcher thực thi.
+| Bước | Kiểm tra | Môi trường |
+| --- | --- | --- |
+| `unittest` | Hàng đợi, ngân sách RAM, tiến trình con thật, daemon/CLI qua socket, phục hồi, bộ thiết lập và đóng gói | Ubuntu 24.04, Python 3.10 và 3.12 |
+| `kernel-enforcement` | Cài qua helper thật, cài lặp lại không restart, CPU 70/30 rồi 100, MemoryMax, common scope lồng nhau, heavy job lồng nhau, hai lượt không chồng nhau | Ubuntu 24.04 với systemd user manager và cgroups v2 thật |
+| `release` | Tạo ZIP/TAR.GZ từ đúng Git commit; kiểm checksum, đủ tệp và cài vào đường dẫn có khoảng trắng | Ubuntu 24.04, prefix tạm |
 
-Các kiểm tra worker sử dụng tiến trình con thật. Những kiểm tra cấu hình systemd dùng lớp điều khiển giả lập; số liệu RAM trong kiểm tra admission được dựng trong thư mục tạm để kiểm tra các điều kiện cụ thể.
+Job kiểm chứng kernel không dùng backend `plain-test`, không thay controller bằng mock và không bỏ qua bước enforcement nếu thiếu quyền. Nếu một gate thất bại, gói mới không được phát hành. Kết quả và diagnostics nằm trong workflow run tương ứng.
 
-## Phần cần xác nhận trên Ubuntu WSL của người dùng
+## Bằng chứng nền đã có
 
-Môi trường tạo gói không có systemd user manager/cgroups v2 dùng được và không cho phép Unix socket. Vì vậy chưa thể tuyên bố đã nghiệm thu daemon/CLI qua socket hoặc kernel WSL áp CPU/RAM đúng giới hạn.
+Commit ban đầu `0516b92836562f4ac9c8b2f4114480d6eb7c097e` đã chạy **67/67 ca, không skip**, trên cả Python 3.10 và 3.12 tại [run 47511986411](https://github.com/www-donghanhcungban-org/X-DevQueu/actions/runs/47511986411). Kết quả này bao gồm daemon/CLI dùng Unix socket và tiến trình con thật, nhưng chưa kiểm tra kernel enforcement. Pipeline 0.2.0 thêm gate systemd/cgroup thật để khép phần còn thiếu này.
 
-Sau khi cài: chạy devq doctor, khởi động dịch vụ, rồi chạy python3 scripts/verify_wsl.py tại thư mục gói đã giải nén lúc hàng đợi trống. Phép kiểm tra này đọc giới hạn thật trong kernel, xác nhận CPU 70/30, MemoryMax của tác vụ và nhóm chung trở lại 100%.
+Môi trường biên soạn mã riêng không cho tạo socket AF_UNIX và không có systemd user manager/cgroup v2 dùng được. Khi chạy bộ kiểm thử trong môi trường đó, nhóm socket bị skip có lý do rõ ràng. Không dùng số ca pass ở môi trường này để suy ra ứng dụng đã chạy trên WSL.
+
+## Các hành vi được bao phủ
+
+- Một tác vụ nặng mỗi lượt; công bằng giữa các phiên và FIFO trong phiên.
+- Chỉ cấp sau khi trạng thái đã được lưu; môi trường thực thi không nằm trong metadata bền vững.
+- Cả CPU lẫn RAM đều đủ điều kiện mới chạy; đo lại RAM sát lúc tạo tiến trình.
+- Thiếu RAM hoặc nhóm chung vượt phần admission thì chờ; không hạ RAM đã cấp cho phiên đang chạy.
+- Truyền đối số nguyên vẹn; giữ mã thoát và log; timeout/hủy phải dọn cả tiến trình con trước lượt sau.
+- Phục hồi từ định danh launcher đã ghi bền vững; chặn cấp mới nếu chưa xác nhận dọn scope.
+- Một policy daemon cho mỗi tài khoản, kể cả dùng nhiều đường dẫn state.
+- Lệnh nặng gọi lồng dùng cùng grant/cgroup; common session mới không đưa trần CPU chung về 100% khi một lượt nặng đang chạy.
+- Hiển thị giá trị quota đo từ kernel; không suy đoán 100% khi phục hồi còn chặn.
+- Helper không cập nhật mã bên dưới daemon đang chạy hoặc tự hủy tác vụ để cài.
+- Archive lấy dữ liệu từ Git commit, loại thay đổi chưa commit, tệp ngoài Git và metadata `.git`.
+
+## Nghiệm thu bắt buộc trên WSL đích
+
+Ubuntu trên GitHub runner không phải kernel WSL của người dùng. Trên **Ubuntu WSL 2 của máy Windows cần dùng**, chạy:
+
+```bash
+python3 scripts/setup_wsl.py
+```
+
+Hoặc với bản đã cài, khi hàng đợi trống:
+
+```bash
+devq doctor
+python3 scripts/verify_wsl.py
+```
+
+Verifier tạo một tác vụ nhỏ, đọc `cpu.max` của hai nhóm và `memory.max` của scope tác vụ, rồi xác nhận nhóm chung về 100% sau khi hoàn tất. Đây là xác nhận hạn mức kernel, không phải benchmark xung nhịp, độ trễ hay hiệu năng ổ đĩa. Chỉ đầu ra thành công trên máy đích mới là bằng chứng triển khai WSL của máy đó đạt.
 
 ## Giới hạn của cam kết RAM
 
-70/30 là ngân sách admission và trần của tác vụ nặng mới. RAM được xét từ MemAvailable, giới hạn cgroup, lượng dùng của nhóm chung và phần dự phòng. Không thu hồi hoặc hạ giới hạn RAM của phiên đang chạy. Điều này không đồng nghĩa giữ cứng tỷ lệ RAM thực dùng từng thời điểm khi tiến trình chung hoặc chương trình ngoài phạm vi quản lý tăng bộ nhớ. Không cấp vượt số đo khả dụng tại thời điểm xét lượt cũng không phải một bảo đảm rằng toàn hệ thống sẽ không bao giờ thiếu RAM.
+70/30 là ngân sách khi xét cấp lượt và trần của tác vụ nặng mới. RAM được xét từ `MemAvailable`, giới hạn/headroom cgroup, lượng dùng nhóm chung và phần dự phòng. DevQueue không thu hồi hoặc hạ hạn mức RAM của phiên đang chạy. Điều đó không đồng nghĩa giữ cứng tỷ lệ RAM thực dùng từng thời điểm khi nhóm chung hoặc chương trình ngoài phạm vi quản lý tăng bộ nhớ. Không cấp vượt số đo khả dụng tại thời điểm xét lượt cũng không bảo đảm toàn hệ thống sẽ không bao giờ thiếu RAM.

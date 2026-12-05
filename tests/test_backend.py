@@ -55,6 +55,56 @@ class ResourceInspectionTests(unittest.TestCase):
 
 
 class SystemdPolicyTests(unittest.TestCase):
+    def test_status_exposes_recovery_mismatch_without_claiming_common_one_hundred(self):
+        instance = backend.SystemdBackend(Path("/tmp/devqueue-test"))
+        instance._ready = True
+        instance.cpu_capacity = 10
+        instance._group = Mock(return_value=Path("/not-read"))
+        with patch.object(backend, "_read", side_effect=["700000 100000", "300000 100000"]):
+            status = instance.status()
+        self.assertEqual(status["common_cpu_percent"], 100)  # Existing API: expected mode.
+        self.assertEqual(status["expected_cpu_percent"], {"heavy": 70, "common": 100})
+        self.assertEqual(status["actual_cpu_percent"], {"heavy": 70.0, "common": 30.0})
+        self.assertFalse(status["quota_verified"])
+
+    def test_unready_or_unreadable_status_is_unknown_not_verified(self):
+        instance = backend.SystemdBackend(Path("/tmp/devqueue-test"))
+        instance._group = Mock()
+        status = instance.status()
+        self.assertEqual(status["actual_cpu_percent"], {"heavy": None, "common": None})
+        self.assertFalse(status["quota_verified"])
+        instance._group.assert_not_called()
+        instance._ready = True
+        instance._group.return_value = Path("/not-read")
+        with patch.object(backend, "_read", return_value=None):
+            status = instance.status()
+        self.assertEqual(status["actual_cpu_percent"], {"heavy": None, "common": None})
+        self.assertFalse(status["quota_verified"])
+
+    def test_status_verifies_only_common_when_heavy_lane_is_unused(self):
+        instance = backend.SystemdBackend(Path("/tmp/devqueue-test"))
+        instance._ready = True
+        instance.cpu_capacity = 10
+        instance._group = Mock(return_value=Path("/not-read"))
+        with patch.object(backend, "_read", side_effect=["max 100000", "1000000 100000"]):
+            status = instance.status()
+        self.assertEqual(status["actual_cpu_percent"], {"heavy": None, "common": 100.0})
+        self.assertTrue(status["quota_verified"])
+        self.assertEqual(status["quota_verified_groups"], ["common"])
+
+    def test_status_verifies_both_active_lane_caps(self):
+        instance = backend.SystemdBackend(Path("/tmp/devqueue-test"))
+        instance._ready = True
+        instance._active = True
+        instance.cpu_capacity = 10
+        instance._group = Mock(return_value=Path("/not-read"))
+        with patch.object(backend, "_read", side_effect=["700000 100000", "300000 100000"]):
+            status = instance.status()
+        self.assertTrue(status["quota_verified"])
+        self.assertEqual(status["quota_verified_groups"], ["heavy", "common"])
+        with patch.object(backend, "_read", side_effect=["max 100000", "300000 100000"]):
+            self.assertFalse(instance.status()["quota_verified"])
+
     def test_policy_is_aggregate_seventy_thirty_then_common_one_hundred(self):
         instance = backend.SystemdBackend(Path("/tmp/devqueue-test"))
         instance._ready = True

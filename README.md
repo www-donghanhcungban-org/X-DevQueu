@@ -1,4 +1,24 @@
-# DevQueue WSL — hàng đợi test/build theo nguyên tắc 70/30
+# X-DevQueu — hàng đợi test/build cho Ubuntu WSL theo nguyên tắc 70/30
+
+[![Tests](https://github.com/www-donghanhcungban-org/X-DevQueu/actions/workflows/tests.yml/badge.svg)](https://github.com/www-donghanhcungban-org/X-DevQueu/actions/workflows/tests.yml)
+
+Ứng dụng dùng lệnh `devq`, chạy nền bằng systemd của tài khoản Linux và có dashboard cục bộ. Mã nguồn công khai tại [X-DevQueu](https://github.com/www-donghanhcungban-org/X-DevQueu); gói cài và checksum nằm ở [Releases](https://github.com/www-donghanhcungban-org/X-DevQueu/releases).
+
+## Cài và kiểm tra trong Ubuntu WSL
+
+Sau khi Ubuntu WSL 2 đã bật systemd, chạy trong terminal **Ubuntu**, bằng tài khoản lập trình thường dùng:
+
+```bash
+git clone https://github.com/www-donghanhcungban-org/X-DevQueu.git
+cd X-DevQueu
+python3 scripts/setup_wsl.py
+export PATH="$HOME/.local/bin:$PATH"
+devq session --name A -- bash
+```
+
+Trình thiết lập kiểm tra môi trường, cài ứng dụng, bật dịch vụ người dùng, rồi gửi một tác vụ ngắn để đọc hạn mức CPU/RAM thật trong kernel. Chỉ thông báo kiểm chứng đạt khi tất cả các bước này thành công. Máy thiếu systemd/cgroup hoặc đang có tác vụ cần bảo toàn sẽ nhận hướng dẫn xử lý cụ thể. Xem [hướng dẫn triển khai, cập nhật và gỡ cài](docs/WSL_DEPLOYMENT.md).
+
+Từ shell của phiên A, dùng `devq run -- npm test` để đăng ký tác vụ nặng. Mở terminal khác, tạo phiên B và gửi build/test tiếp theo; các tác vụ sẽ được xếp lượt. Dùng `devq dashboard` rồi mở `http://localhost:8765` để theo dõi.
 
 DevQueue dành cho các phiên lập trình chạy trong **cùng một tài khoản Ubuntu trên WSL 2**. Các tác vụ nặng đăng ký trước khi chạy, đợi đến lượt, rồi chạy trong một nhóm tiến trình riêng. Editor, terminal và agent của những phiên khác vẫn hoạt động trong nhóm chung.
 
