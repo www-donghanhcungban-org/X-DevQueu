@@ -157,6 +157,18 @@ def _memory_info() -> dict[str, int]:
     return values
 
 
+def _runtime_python_check() -> dict[str, Any]:
+    """An installed copy records its private interpreter; fail if that interpreter has disappeared."""
+    record = Path(__file__).resolve().parent.parent.parent / "python-path"
+    try:
+        recorded = record.read_text(encoding="utf-8").strip()
+    except OSError:
+        return {"name": "runtime_python", "ok": True, "detail": "not an installed copy; using " + sys.executable}
+    ok = bool(recorded) and os.access(recorded, os.X_OK)
+    return {"name": "runtime_python", "ok": ok,
+            "detail": recorded if ok else f"recorded interpreter is missing: {recorded}; rerun scripts/setup_wsl.py"}
+
+
 def diagnose() -> dict[str, Any]:
     """Read-only environment inspection; no services or properties change."""
     kernel = os.uname().release
@@ -189,6 +201,7 @@ def diagnose() -> dict[str, Any]:
     delegated = (_read((user_root or _current_cgroup()) / "cgroup.controllers") or "").split()
     checks.append({"name": "cpu_and_memory_controllers", "ok": "cpu" in delegated and "memory" in delegated,
                    "detail": ", ".join(delegated) or "controllers are not delegated to this user"})
+    checks.append(_runtime_python_check())
     mem = _memory_info()
     return {
         "ready": all(check["ok"] for check in checks),

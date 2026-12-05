@@ -43,12 +43,16 @@ def installed_launcher() -> Path:
     try:
         identity = json.loads(marker.read_text())
     except (OSError, ValueError) as exc:
-        raise RuntimeError("Install DevQueue first with python3 scripts/setup_wsl.py, then use the installed devq command.") from exc
+        raise RuntimeError(
+            "Install DevQueue first with python3 scripts/setup_wsl.py, then use the installed devq command. "
+            f"(This copy at {app} is not an installed app; devq launchers older than v2 also run the source "
+            "checkout when started from inside it.)") from exc
     if identity.get("app_id") != "devqueue-wsl" or identity.get("format") != 1:
         raise RuntimeError("The installed application marker does not identify DevQueue.")
     launcher = app.parent.parent.parent / "bin/devq"
     if (launcher.is_symlink() or not launcher.is_file() or not os.access(launcher, os.X_OK)
-            or not launcher.read_text().startswith("#!/bin/sh\n# DevQueue managed launcher v1\n")):
+            or launcher.read_text().split("\n", 2)[:2] not in (
+                ["#!/bin/sh", "# DevQueue managed launcher v1"], ["#!/bin/sh", "# DevQueue managed launcher v2"])):
         raise RuntimeError(f"The installed DevQueue launcher is missing or unrelated: {launcher}")
     return launcher
 
