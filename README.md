@@ -236,6 +236,17 @@ Mở đúng địa chỉ `http://localhost:8765/#<token>` mà lệnh in ra; toke
 
 Hủy tác vụ đang chạy sẽ dừng nhóm tiến trình của tác vụ đó. Chỉ khi việc dọn nhóm hoàn tất, bộ điều phối mới trả lượt và khôi phục ngân sách CPU của nhóm chung. Nếu không xác nhận được việc dọn nhóm, hàng đợi dừng cấp lượt mới và báo trạng thái cần xử lý.
 
+### Truy lỗi
+
+Log của từng tác vụ nằm ở `devq logs ID`. Những lỗi không thuộc tác vụ nào (shim/`dispatch`, vào phiên Bash chung, lỗi lập lịch của daemon) được ghi vào `<state-dir>/devq.log` (quyền `0600`, tự xoay vòng ở 1 MiB, giữ một bản cũ). Xem các mục mới nhất:
+
+```bash
+devq diag            # 50 mục gần nhất
+devq diag --lines 200
+```
+
+Mỗi dòng là JSON gồm thời gian, PID, sự kiện (`dispatch_error`, `enter_fallback`, `needs_session_error`, `daemon_error`) và nội dung lỗi. Log không ghi đối số lệnh hay biến môi trường, vì chúng có thể chứa bí mật. Thêm `journalctl --user -u devqueue.service` để xem đầu ra của daemon.
+
 ## 8. Dừng, khởi động lại và cập nhật
 
 Dừng bộ điều phối theo cách có kiểm soát:

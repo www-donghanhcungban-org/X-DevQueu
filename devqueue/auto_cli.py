@@ -12,10 +12,10 @@ import tempfile
 import time
 import uuid
 
-from . import integration
+from . import diag, integration
 from .autorun import classify, resolve_real_tool
 from .backend import SystemdBackend
-from .common import load_config, rpc
+from .common import load_config, rpc, state_directory
 
 
 def add_parser(subparsers) -> None:
@@ -106,6 +106,7 @@ def needs_session() -> int:
             return 1
         return 1 if _membership() & {"devqueue-common.slice", "devqueue-heavy.slice"} else 0
     except (OSError, RuntimeError, ValueError) as exc:
+        diag.record(state_directory(), "needs_session_error", error=exc)
         print(f"devq: Cannot inspect the automatic session: {exc}", file=sys.stderr)
         return 2
 
@@ -198,6 +199,7 @@ def enter(state: Path, args) -> int:
         if shell_started:
             raise
         failure = str(exc)
+    diag.record(state, "enter_fallback", error=failure)
     print("[devq] Automatic common session could not start: " + failure, file=sys.stderr)
     print("[devq] Opening a fallback shell. Heavy commands still require the queue; inspect devq doctor.", file=sys.stderr)
     env = dict(os.environ)
@@ -211,7 +213,11 @@ def handle(state: Path, args, run) -> int:
     if args.auto_action == "needs-session":
         return needs_session()
     if args.auto_action == "dispatch":
-        return dispatch(state, args, run)
+        try:
+            return dispatch(state, args, run)
+        except Exception as exc:
+            diag.record(state, "dispatch_error", tool=args.tool, error=exc)
+            raise
     if args.auto_action == "enter":
         return enter(state, args)
     if args.auto_action == "enable":

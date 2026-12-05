@@ -1,3 +1,3 @@
 """DevQueue: cooperative development jobs for Ubuntu on WSL."""
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"

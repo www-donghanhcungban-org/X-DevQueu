@@ -20,7 +20,7 @@ from .backend import PlainBackend, SystemdBackend
 from .common import MAX_MESSAGE
 from .queueing import QueueStore, TERMINAL_STATES
 from .resources import MemoryPolicy
-from . import __version__
+from . import __version__, diag
 
 
 class Daemon:
@@ -96,6 +96,17 @@ class Daemon:
             self.policy_lock.truncate()
             self.policy_lock.flush()
             os.fsync(self.policy_lock.fileno())
+
+    @property
+    def fatal_error(self) -> str:
+        return self._fatal_error
+
+    @fatal_error.setter
+    def fatal_error(self, value: str) -> None:
+        # Recorded once per distinct message; the scheduler loop retries every 0.5 s.
+        if value and value != getattr(self, "_fatal_error", ""):
+            diag.record(self.state_dir, "daemon_error", error=value)
+        self._fatal_error = value
 
     def memory_snapshot(self) -> dict[str, Any]:
         return self.memory.snapshot(common_usage=self.backend.common_memory_bytes())

@@ -53,6 +53,8 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("service-uninstall", help="Stop/remove only the DevQueue user service.")
     dashboard = sub.add_parser("dashboard", help="Serve a read-only dashboard on 127.0.0.1.")
     dashboard.add_argument("--port", type=int, default=8765)
+    diag_parser = sub.add_parser("diag", help="Show recent diagnostic log entries (dispatch, session and daemon errors).")
+    diag_parser.add_argument("--lines", type=int, default=50, help="Number of newest entries to show.")
     from .auto_cli import add_parser
     add_parser(sub)
     return result
@@ -231,6 +233,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.action == "auto":
             from .auto_cli import handle
             return handle(state, args, _run)
+        if args.action == "diag":
+            from . import diag
+            entries = diag.tail(state, args.lines)
+            print("\n".join(entries) if entries else f"No diagnostic entries in {diag.log_path(state)}.")
+            return 0
         if args.action == "doctor":
             result = diagnose()
             print(json.dumps(result, ensure_ascii=False, indent=2))
