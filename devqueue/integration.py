@@ -233,7 +233,8 @@ def _bash_script(launcher: Path, state_dir: Path, shims: Path, rc_file: Path, to
         ])
     lines.extend([
         '',
-        f'if command {command} needs-session; then',
+        '# "bash -ic CMD" must run CMD: replacing this shell would silently drop it.',
+        f'if [[ -z ${{BASH_EXECUTION_STRING+x}} ]] && command {command} needs-session; then',
         '    if shopt -q login_shell; then',
         f'        exec {command} enter --shell "$BASH" --rc-file {shlex.quote(str(rc_file))} --login',
         '    else',

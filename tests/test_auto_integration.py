@@ -172,9 +172,21 @@ class AutoIntegrationTests(unittest.TestCase):
         self.assertEqual(self.trace.read_text().splitlines(), ["rc", "rc"])
         verbs = [call["verb"] for call in self.calls()]
         self.assertEqual(verbs.count("enter"), 1)
-        self.assertEqual(verbs.count("needs-session"), 3)
+        # The nested "-i -c" shell skips the probe entirely (it must run its command).
+        self.assertEqual(verbs.count("needs-session"), 2)
         entered = next(call for call in self.calls() if call["verb"] == "enter")
         self.assertIn(str(self.rc), entered["args"])
+
+    def test_interactive_bash_dash_c_runs_its_command_instead_of_entering_a_session(self):
+        self.rc.write_text("")
+        self.enable()
+        with patch.dict(os.environ, {"TEST_NEEDS_SESSION": "need"}):
+            result = subprocess.run(
+                [self.bash, "--noprofile", "--rcfile", str(self.rc), "-i", "-c", 'echo RAN-COMMAND'],
+                text=True, capture_output=True, env=dict(os.environ), timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("RAN-COMMAND", result.stdout)
+        self.assertNotIn("enter", [call["verb"] for call in self.calls()])
 
     def test_unavailable_session_probe_keeps_original_shell_usable(self):
         self.rc.write_text('printf "rc\\n" >> "$TEST_RC_TRACE"\n')
