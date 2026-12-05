@@ -60,7 +60,7 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("agent-hook", help="PreToolUse hook for AI agents: deny heavy commands that bypass the queue.")
     outside = sub.add_parser("outside", help="Show processes outside DevQueue that are using CPU (they bypass the queue).")
     outside.add_argument("--seconds", type=float, default=2.0, help="Sampling window; default 2.")
-    outside.add_argument("--threshold", type=float, default=30.0, help="Report groups above this CPU percent.")
+    outside.add_argument("--threshold", type=float, default=50.0, help="Report groups at or above this CPU percent.")
     outside.add_argument("--json", action="store_true")
     outside.add_argument("--watch", action="store_true",
                          help="Keep running; log each burst of outside load with its starting script to outside.log.")

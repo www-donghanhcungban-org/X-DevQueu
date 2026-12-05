@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -40,6 +41,16 @@ THEMES = {
 }
 
 
+def _safe_distro(value: str) -> bool:
+    """Tên distro hợp lệ, không thể bị `wsl.exe` hiểu thành một tuỳ chọn (bắt đầu bằng `-`)."""
+    return re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._ -]{0,63}", value) is not None
+
+
+def _safe_command(value: str) -> bool:
+    """Lệnh devq chỉ gồm từ thường, không ký tự điều khiển của shell (nó được nhúng vào `bash -lc`)."""
+    return re.fullmatch(r"[A-Za-z0-9_./~@%+=:,-]+( [A-Za-z0-9_./~@%+=:,-]+)*", value) is not None
+
+
 def load_config(path: Path | None) -> dict:
     config = dict(DEFAULTS)
     if path and path.is_file():
@@ -49,6 +60,10 @@ def load_config(path: Path | None) -> dict:
             return config
         if isinstance(data, dict):
             config.update({k: data[k] for k in DEFAULTS if type(data.get(k)) is type(DEFAULTS[k])})
+    if not _safe_distro(config["distro"]):
+        config["distro"] = DEFAULTS["distro"]
+    if not _safe_command(config["command"]):
+        config["command"] = DEFAULTS["command"]
     config["intervalSeconds"] = max(1, config["intervalSeconds"])
     config["size"] = min(max(24, config["size"]), 44)
     return config

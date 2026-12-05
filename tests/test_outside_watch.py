@@ -93,10 +93,51 @@ class SampleTopPidTests(unittest.TestCase):
         before = {1: (0, "0::/a", "py", "py a", 4096), 2: (0, "0::/a", "py", "py b", 4096), 3: (0, "0::/a", "py", "py c", 4096)}
         after = {1: (50, "0::/a", "py", "py a", 4096), 2: (200, "0::/a", "py", "py b", 4096), 3: (100, "0::/a", "py", "py c", 4096)}
         with mock.patch.object(outside, "_snapshot", side_effect=[before, after]), \
+                mock.patch.object(outside, "_age", return_value=100.0), \
                 mock.patch.object(outside.time, "sleep"), mock.patch.object(outside, "HZ", 100):
             data = outside.sample(1.0, 0)
         self.assertEqual(data["groups"][0]["top_pid"], 2)
         self.assertNotIn("_top", data["groups"][0])
+
+
+class MinAgeAndThresholdTests(unittest.TestCase):
+    SNAP_BEFORE = {1: (0, "0::/a", "old", "old", 4096), 2: (0, "0::/a", "young", "young", 4096)}
+    SNAP_AFTER = {1: (60, "0::/a", "old", "old", 4096), 2: (90, "0::/a", "young", "young", 4096)}
+
+    def run_sample(self, ages, threshold=50.0):
+        with mock.patch.object(outside, "_snapshot", side_effect=[self.SNAP_BEFORE, self.SNAP_AFTER]), \
+                mock.patch.object(outside, "_age", side_effect=lambda pid: ages[pid]), \
+                mock.patch.object(outside.time, "sleep"), mock.patch.object(outside, "HZ", 100):
+            return outside.sample(1.0, threshold)
+
+    def test_processes_younger_than_five_seconds_are_ignored(self):
+        data = self.run_sample({1: 60.0, 2: 4.9})
+        self.assertEqual([g["name"] for g in data["groups"]], ["old"])
+
+    def test_unknown_age_is_kept_and_five_seconds_counts(self):
+        data = self.run_sample({1: 5.0, 2: None})
+        self.assertEqual({g["name"] for g in data["groups"]}, {"old", "young"})
+
+    def test_default_threshold_is_fifty_inclusive(self):
+        self.assertEqual(self.run_sample({1: 60.0, 2: 60.0}, threshold=60.0)["groups"][0]["name"], "young")
+        self.assertEqual([g["name"] for g in self.run_sample({1: 60.0, 2: 60.0})["groups"]], ["young", "old"])
+        self.assertEqual(outside.sample.__defaults__[1], 50.0)
+
+    def test_idle_memory_hog_is_reported_and_small_idle_process_is_not(self):
+        big, small = 5 * 2 ** 30, 100 * 2 ** 20
+        before = {1: (0, "0::/a", "hog", "hog", big), 2: (0, "0::/a", "tiny", "tiny", small)}
+        after = {1: (0, "0::/a", "hog", "hog", big), 2: (0, "0::/a", "tiny", "tiny", small)}
+        with mock.patch.object(outside, "_snapshot", side_effect=[before, after]), \
+                mock.patch.object(outside, "_age", return_value=60.0), \
+                mock.patch.object(outside.time, "sleep"):
+            data = outside.sample(1.0)
+        self.assertEqual([g["name"] for g in data["groups"]], ["hog"])
+        self.assertIn("5.0GiB", outside.summary_line(data))
+        self.assertNotIn("GiB", outside.summary_line({"outside_cpu_percent": 90.0, "groups": [group(1)]}))
+
+    def test_real_age_of_this_process_and_vanished_pid(self):
+        self.assertGreaterEqual(outside._age(os.getpid()), 0.0)
+        self.assertIsNone(outside._age(999999999))
 
 
 class CliTests(unittest.TestCase):
@@ -107,7 +148,7 @@ class CliTests(unittest.TestCase):
         summary.assert_called_once_with(Path("/x"), 3)
         with mock.patch("devqueue.outside.watch") as watch:
             self.assertEqual(cli.main(["--state-dir", "/x", "outside", "--watch", "--interval", "5"]), 0)
-        watch.assert_called_once_with(Path("/x"), 5.0, 30.0)
+        watch.assert_called_once_with(Path("/x"), 5.0, 50.0)
 
     def test_watcher_service_unit(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": tmp}), \
