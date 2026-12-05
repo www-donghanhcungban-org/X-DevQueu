@@ -185,3 +185,12 @@ Chính sách vẫn là một lượt nặng, CPU 70/30 khi hoạt động, chung
 Kiểm chứng tự động có hai lớp: unit test cho phân loại/lookup/tích hợp và `scripts/verify_auto.py` trên systemd thật trong CI. Lớp CI mở hai Bash tương tác, chạy lệnh test thông thường, xác nhận tuần tự/cgroup/lượt lồng, chạy Git hook thành công rồi thất bại, và xác nhận tắt auto hoàn nguyên rc. CI trên Ubuntu không thay thế bước xác nhận kernel trên máy WSL của người dùng.
 
 Nguồn nền tảng: [Bash startup files](https://www.gnu.org/software/bash/manual/html_node/Bash-Startup-Files.html), [Git hooks](https://git-scm.com/docs/githooks), [systemd-run](https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html).
+
+## Giám sát thường trực lệnh lọt ngoài hàng đợi
+
+Hook và shim chỉ chặn trước khi chạy; lệnh do một hook khác khởi chạy (ví dụ hook commit chạy `dev-task.sh gate-fast`), phiên chưa nạp hook hay lệnh gõ tay vẫn có thể lọt. Bộ theo dõi ghi lại để tìm cách xử lý:
+
+- `devq watch-service-install` cài dịch vụ systemd người dùng `devqueue-watch.service` (luôn chạy, khởi động cùng phiên). Gỡ: `devq watch-service-uninstall`.
+- Mỗi đợt tải ngoài hàng đợi vượt ngưỡng (mặc định 150% CPU, lấy mẫu 10 giây) được ghi một dòng vào `<state-dir>/outside.log` (JSON, `0600`, xoay vòng 1 MiB): chương trình, % CPU, số tiến trình, RAM, thư mục làm việc, **chuỗi tiến trình cha** và "nguồn gốc" (script/hook ngoài cùng đã bung ra). Chỉ ghi bốn từ đầu của mỗi dòng lệnh để tránh lộ bí mật.
+- `devq outside --summary [--lines N]` gom theo (chương trình, nguồn gốc), xếp theo số đợt, để xử lý nguồn lọt lớn nhất trước.
+- Chạy tay ở nền trước: `devq outside --watch [--interval S] [--threshold P]`.
