@@ -158,6 +158,473 @@
         "git"
       ],
       "tool": "gitleaks"
+    },
+    {
+      "tool": "gradle",
+      "args": [
+        "build"
+      ]
+    },
+    {
+      "tool": "gradle",
+      "args": [
+        "test"
+      ]
+    },
+    {
+      "tool": "gradle",
+      "args": [
+        "check"
+      ]
+    },
+    {
+      "tool": "gradle",
+      "args": [
+        "assemble"
+      ]
+    },
+    {
+      "tool": "gradlew",
+      "args": [
+        "build"
+      ]
+    },
+    {
+      "tool": "gradlew",
+      "args": [
+        "test"
+      ]
+    },
+    {
+      "tool": "gradlew",
+      "args": [
+        "check"
+      ]
+    },
+    {
+      "tool": "gradlew",
+      "args": [
+        "assemble"
+      ]
+    },
+    {
+      "tool": "mvn",
+      "args": [
+        "package"
+      ]
+    },
+    {
+      "tool": "mvn",
+      "args": [
+        "verify"
+      ]
+    },
+    {
+      "tool": "mvn",
+      "args": [
+        "install"
+      ]
+    },
+    {
+      "tool": "mvn",
+      "args": [
+        "test"
+      ]
+    },
+    {
+      "tool": "mvnw",
+      "args": [
+        "package"
+      ]
+    },
+    {
+      "tool": "mvnw",
+      "args": [
+        "verify"
+      ]
+    },
+    {
+      "tool": "mvnw",
+      "args": [
+        "install"
+      ]
+    },
+    {
+      "tool": "mvnw",
+      "args": [
+        "test"
+      ]
+    },
+    {
+      "tool": "sbt",
+      "args": [
+        "test"
+      ]
+    },
+    {
+      "tool": "sbt",
+      "args": [
+        "compile"
+      ]
+    },
+    {
+      "tool": "sbt",
+      "args": [
+        "assembly"
+      ]
+    },
+    {
+      "tool": "bazel",
+      "args": [
+        "build"
+      ]
+    },
+    {
+      "tool": "bazel",
+      "args": [
+        "test"
+      ]
+    },
+    {
+      "tool": "bazel",
+      "args": [
+        "coverage"
+      ]
+    },
+    {
+      "tool": "ninja",
+      "args": []
+    },
+    {
+      "tool": "meson",
+      "args": [
+        "compile"
+      ]
+    },
+    {
+      "tool": "meson",
+      "args": [
+        "test"
+      ]
+    },
+    {
+      "tool": "nx",
+      "args": [
+        "build"
+      ]
+    },
+    {
+      "tool": "nx",
+      "args": [
+        "test"
+      ]
+    },
+    {
+      "tool": "vite",
+      "args": [
+        "build"
+      ]
+    },
+    {
+      "tool": "storybook",
+      "args": [
+        "build"
+      ]
+    },
+    {
+      "tool": "cypress",
+      "args": [
+        "run"
+      ]
+    },
+    {
+      "tool": "stylelint",
+      "args": []
+    },
+    {
+      "tool": "biome",
+      "args": [
+        "check"
+      ]
+    },
+    {
+      "tool": "biome",
+      "args": [
+        "ci"
+      ]
+    },
+    {
+      "tool": "npm",
+      "args": [
+        "ci"
+      ]
+    },
+    {
+      "tool": "pnpm",
+      "args": [
+        "install"
+      ]
+    },
+    {
+      "tool": "pnpm",
+      "args": [
+        "i"
+      ]
+    },
+    {
+      "tool": "yarn",
+      "args": [
+        "install"
+      ]
+    },
+    {
+      "tool": "tox",
+      "args": []
+    },
+    {
+      "tool": "nox",
+      "args": []
+    },
+    {
+      "tool": "pyright",
+      "args": []
+    },
+    {
+      "tool": "pylint",
+      "args": []
+    },
+    {
+      "tool": "bandit",
+      "args": [
+        "-r"
+      ]
+    },
+    {
+      "tool": "python3",
+      "args": [
+        "-m",
+        "pyright"
+      ]
+    },
+    {
+      "tool": "python3",
+      "args": [
+        "-m",
+        "pylint"
+      ]
+    },
+    {
+      "tool": "python3",
+      "args": [
+        "-m",
+        "pip",
+        "install"
+      ]
+    },
+    {
+      "tool": "python",
+      "args": [
+        "-m",
+        "pyright"
+      ]
+    },
+    {
+      "tool": "python",
+      "args": [
+        "-m",
+        "pylint"
+      ]
+    },
+    {
+      "tool": "python",
+      "args": [
+        "-m",
+        "pip",
+        "install"
+      ]
+    },
+    {
+      "tool": "uv",
+      "args": [
+        "sync"
+      ]
+    },
+    {
+      "tool": "uv",
+      "args": [
+        "run",
+        "pytest"
+      ]
+    },
+    {
+      "tool": "dotnet",
+      "args": [
+        "build"
+      ]
+    },
+    {
+      "tool": "dotnet",
+      "args": [
+        "test"
+      ]
+    },
+    {
+      "tool": "dotnet",
+      "args": [
+        "publish"
+      ]
+    },
+    {
+      "tool": "swift",
+      "args": [
+        "build"
+      ]
+    },
+    {
+      "tool": "swift",
+      "args": [
+        "test"
+      ]
+    },
+    {
+      "tool": "flutter",
+      "args": [
+        "build"
+      ]
+    },
+    {
+      "tool": "flutter",
+      "args": [
+        "test"
+      ]
+    },
+    {
+      "tool": "dart",
+      "args": [
+        "test"
+      ]
+    },
+    {
+      "tool": "bundle",
+      "args": [
+        "exec",
+        "rspec"
+      ]
+    },
+    {
+      "tool": "composer",
+      "args": [
+        "install"
+      ]
+    },
+    {
+      "tool": "phpunit",
+      "args": []
+    },
+    {
+      "tool": "terraform",
+      "args": [
+        "plan"
+      ]
+    },
+    {
+      "tool": "tofu",
+      "args": [
+        "plan"
+      ]
+    },
+    {
+      "tool": "semgrep",
+      "args": [
+        "scan"
+      ]
+    },
+    {
+      "tool": "semgrep",
+      "args": [
+        "ci"
+      ]
+    },
+    {
+      "tool": "snyk",
+      "args": [
+        "test"
+      ]
+    },
+    {
+      "tool": "osv-scanner",
+      "args": []
+    },
+    {
+      "tool": "syft",
+      "args": []
+    },
+    {
+      "tool": "grype",
+      "args": []
+    },
+    {
+      "tool": "sonar-scanner",
+      "args": []
+    },
+    {
+      "tool": "docker",
+      "args": [
+        "buildx",
+        "build"
+      ]
+    },
+    {
+      "tool": "podman",
+      "args": [
+        "build"
+      ]
+    },
+    {
+      "tool": "turbo",
+      "args": [
+        "run",
+        "build"
+      ]
+    },
+    {
+      "tool": "turbo",
+      "args": [
+        "run",
+        "test"
+      ]
+    },
+    {
+      "tool": "turbo",
+      "args": [
+        "run",
+        "lint"
+      ]
+    },
+    {
+      "tool": "webpack",
+      "args": [
+        "build"
+      ]
+    }
+  ],
+  "entrypoints": [
+    {
+      "script": "dev-task.sh",
+      "args": [
+        "gate",
+        "gate-fast",
+        "test",
+        "test-all",
+        "coverage",
+        "e2e",
+        "quality",
+        "bootstrap"
+      ]
+    },
+    {
+      "script": "vitest-ci.sh",
+      "args": []
     }
   ]
 }

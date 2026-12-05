@@ -27,6 +27,9 @@ def add_parser(subparsers) -> None:
     disable.add_argument("--rc-file", type=Path)
     status = sub.add_parser("status", help="Inspect automatic mode and its registered tools.")
     status.add_argument("--json", action="store_true")
+    agents = sub.add_parser("agents", help="Register the queue guard hook with Claude Code and Codex (user level).")
+    agents.add_argument("agents_action", choices=("enable", "disable", "status"))
+    agents.add_argument("--json", action="store_true")
     dispatch = sub.add_parser("dispatch", help="Internal entry point for generated command shims.")
     dispatch.add_argument("--tool", required=True)
     dispatch.add_argument("command", nargs=argparse.REMAINDER)
@@ -213,6 +216,32 @@ def enter(state: Path, args) -> int:
     return 125
 
 
+def agents_command(state: Path, args) -> int:
+    from . import agents
+    home = Path.home()
+    if args.agents_action == "enable":
+        config = integration.load_auto_config()
+        if not config or not config.get("enabled"):
+            raise RuntimeError("Enable automatic mode first: devq auto enable")
+        paths = agents.enable(home, installed_launcher(), state)
+        print("Queue guard registered in:\n  " + "\n  ".join(map(str, paths)))
+        print("Claude Code: restart sessions to load it. Codex: review and trust the hook with /hooks.")
+        print("Originals are kept next to each file as *.devq-backup; undo with: devq auto agents disable")
+        return 0
+    if args.agents_action == "disable":
+        paths = agents.disable(home)
+        print("Queue guard removed from:\n  " + "\n  ".join(map(str, paths)) if paths else "Queue guard was not registered.")
+        return 0
+    data = agents.status(home)
+    if args.json:
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+    else:
+        for item in data:
+            print(f"{item['agent']:7} {'registered' if item['installed'] else 'absent    '} {item['path']}"
+                  + (f"  ERROR: {item['error']}" if item["error"] else ""))
+    return 0
+
+
 def handle(state: Path, args, run) -> int:
     if args.auto_action == "needs-session":
         return needs_session()
@@ -224,6 +253,8 @@ def handle(state: Path, args, run) -> int:
             raise
     if args.auto_action == "enter":
         return enter(state, args)
+    if args.auto_action == "agents":
+        return agents_command(state, args)
     if args.auto_action == "enable":
         launcher = installed_launcher()
         ensure_running(state)
