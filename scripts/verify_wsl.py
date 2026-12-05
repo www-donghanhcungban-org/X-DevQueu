@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -42,9 +43,54 @@ def cpu_quota(group: Path) -> float:
     return int(amount) / int(period)
 
 
+def verify_common_session(state_dir: Path, devq: str | Path | None = None) -> dict:
+    """Verify scope migration directly from the installer's calling environment."""
+    launcher = str(Path(devq).expanduser()) if devq is not None else shutil.which("devq")
+    if not launcher:
+        raise RuntimeError("Không tìm thấy devq; thêm thư mục cài đặt vào PATH hoặc truyền --devq /đường/dẫn/devq.")
+    session = f"verify-common-{uuid.uuid4().hex}"
+    child = (
+        "import json,os; from pathlib import Path; "
+        "group=next((line[3:] for line in Path('/proc/self/cgroup').read_text().splitlines() "
+        "if line.startswith('0::')), ''); "
+        "print(json.dumps({'cgroup':group,'session':os.environ.get('DEVQUEUE_SESSION'),"
+        "'job_marker_present':'DEVQUEUE_JOB_ID' in os.environ}))"
+    )
+    command = [launcher, "--state-dir", str(state_dir), "session", "--name", session,
+               "--", sys.executable, "-I", "-c", child]
+    try:
+        result = subprocess.run(command, text=True, capture_output=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError(
+            "Không khởi chạy được phiên chung từ terminal hiện tại; kiểm tra đường dẫn devq, "
+            "systemd user session và quyền tạo scope, rồi chạy lại phép kiểm tra."
+        ) from exc
+    if result.returncode:
+        detail = result.stderr.strip()[:1000]
+        raise RuntimeError(
+            "Phiên chung không khởi chạy thành công từ terminal hiện tại; kiểm tra systemd user session "
+            f"và quyền chuyển tiến trình vào scope (mã thoát {result.returncode}). {detail}"
+        )
+    try:
+        report = json.loads(result.stdout)
+    except (json.JSONDecodeError, TypeError) as exc:
+        raise RuntimeError("Phiên chung không trả về kết quả kiểm tra cgroup hợp lệ; hãy chạy lại devq session.") from exc
+    if not isinstance(report, dict) or report.get("session") != session or report.get("job_marker_present") is not False:
+        raise RuntimeError("Phiên chung không có định danh mới hoặc còn mang định danh tác vụ nặng; chưa xác nhận cài đặt.")
+    group = report.get("cgroup")
+    if (not isinstance(group, str) or not group.startswith("/")
+            or "devqueue-common.slice" not in Path(group).parts or "devqueue-heavy.slice" in Path(group).parts):
+        raise RuntimeError(
+            "Tiến trình phiên chung chưa vào devqueue-common.slice; kiểm tra quyền tạo scope "
+            "từ terminal hiện tại trước khi sử dụng."
+        )
+    return report
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state-dir")
+    parser.add_argument("--devq", help="Đường dẫn launcher devq đã cài; mặc định tìm trong PATH.")
     args = parser.parse_args()
     state = state_directory(args.state_dir)
     job_id = None
@@ -54,6 +100,7 @@ def main() -> int:
             raise RuntimeError("Cần backend systemd thật để xác nhận giới hạn kernel.")
         if any(j["state"] in ("queued", "running", "blocked") for j in status["jobs"]):
             raise RuntimeError("Hãy chạy phép kiểm tra khi hàng đợi đang trống.")
+        common_session = verify_common_session(state, args.devq)
         job = rpc(state, {
             "action": "submit", "session": "verify-wsl",
             "command": [sys.executable, "-c", "import time; time.sleep(4)"],
@@ -81,7 +128,8 @@ def main() -> int:
                     if cap != 64 * 1024**2:
                         raise RuntimeError("MemoryMax không khớp ngân sách đã xin.")
                     measured = {"cpu_capacity": capacity, "heavy_cpu_quota": heavy,
-                                "common_cpu_quota": common, "job_memory_max": cap}
+                                "common_cpu_quota": common, "job_memory_max": cap,
+                                "common_session": common_session}
                     break
                 except FileNotFoundError:
                     pass

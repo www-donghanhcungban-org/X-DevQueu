@@ -98,6 +98,7 @@ Lệnh CLI khi đó nằm ở `$HOME/tools/devqueue-install/bin/devq`. Dùng cù
 
 Phép kiểm tra tạo một tác vụ ngắn xin 64 MiB bộ nhớ, rồi đọc trực tiếp các tệp cgroup do kernel cung cấp. Nó xác nhận:
 
+- Phiên chung được khởi chạy từ chính terminal gọi trình cài, đi vào đúng cgroup và nhận đúng tên phiên.
 - CPU của nhóm nặng có trần 70% năng lực CPU được quản lý.
 - Tổng nhóm chung có trần 30% khi tác vụ nặng đang chạy.
 - `MemoryMax` của tác vụ đúng ngân sách đã xin.

@@ -378,6 +378,7 @@ class Deployment:
         result = self.checked([
             sys.executable, str(self.options.source / "scripts/verify_wsl.py"),
             "--state-dir", str(self.options.state_dir),
+            "--devq", str(self.launcher),
         ], installed=True, timeout=50)
         if result.stdout.strip():
             self.emit(result.stdout.strip())

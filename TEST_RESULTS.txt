@@ -11,6 +11,16 @@ Initial source baseline:
   Python 3.12: 67 tests, OK, no skips
 
 Version 0.2.0 adds actual systemd/cgroup enforcement and package-install gates.
+Verified 0.2.0 release:
+  Commit: 1c6a736d4d6eed704475d0878af16f9944578ca1
+  Run: https://github.com/www-donghanhcungban-org/X-DevQueu/actions/runs/47513138301
+  Python 3.10 and 3.12: 95 tests each, OK, no skips
+  Actual kernel: 4 CPU capacity; heavy 2.8, common 1.2, idle common 4.0
+  Each heavy memory.max: 67108864 bytes; common memory.max/high unchanged
+  Repeat installation: same daemon PID
+  Package build, checksum and temporary-install verification: passed
+
+Version 0.2.1 also verifies common-session startup directly from the caller.
 The release job requires both Python jobs and the kernel-enforcement job to pass.
 Match the release-manifest.json commit to the workflow run and release tag.
 

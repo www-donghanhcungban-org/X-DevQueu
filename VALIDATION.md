@@ -2,7 +2,7 @@
 
 Kết quả kiểm thử được gắn với **commit cụ thể** trong [GitHub Actions](https://github.com/www-donghanhcungban-org/X-DevQueu/actions/workflows/tests.yml). Tag phát hành trỏ tới commit đã vượt các bước bắt buộc; `release-manifest.json` ghi cùng commit và checksum của gói tải xuống.
 
-## Các bước bắt buộc trước khi phát hành 0.2.0
+## Các bước bắt buộc trước khi phát hành từ 0.2.0
 
 | Bước | Kiểm tra | Môi trường |
 | --- | --- | --- |
@@ -15,6 +15,8 @@ Job kiểm chứng kernel không dùng backend `plain-test`, không thay control
 ## Bằng chứng nền đã có
 
 Commit ban đầu `0516b92836562f4ac9c8b2f4114480d6eb7c097e` đã chạy **67/67 ca, không skip**, trên cả Python 3.10 và 3.12 tại [run 47511986411](https://github.com/www-donghanhcungban-org/X-DevQueu/actions/runs/47511986411). Kết quả này bao gồm daemon/CLI dùng Unix socket và tiến trình con thật, nhưng chưa kiểm tra kernel enforcement. Pipeline 0.2.0 thêm gate systemd/cgroup thật để khép phần còn thiếu này.
+
+Bản 0.2.0, commit `1c6a736d4d6eed704475d0878af16f9944578ca1`, đã đạt **95/95 ca trên cả hai phiên bản Python** và toàn bộ gate kernel/phát hành tại [run 47513138301](https://github.com/www-donghanhcungban-org/X-DevQueu/actions/runs/47513138301). Kernel đo được 2,8 CPU cho nhóm nặng và 1,2 CPU cho nhóm chung trên năng lực 4 CPU; sau lượt, nhóm chung trở lại 4 CPU. MemoryMax mỗi job là 64 MiB; các trần RAM của nhóm chung không đổi; hai lần setup giữ nguyên PID daemon. Từ 0.2.1, phép nghiệm thu còn thử khởi chạy phiên chung trực tiếp từ terminal gọi setup.
 
 Môi trường biên soạn mã riêng không cho tạo socket AF_UNIX và không có systemd user manager/cgroup v2 dùng được. Khi chạy bộ kiểm thử trong môi trường đó, nhóm socket bị skip có lý do rõ ràng. Không dùng số ca pass ở môi trường này để suy ra ứng dụng đã chạy trên WSL.
 
@@ -47,7 +49,7 @@ devq doctor
 python3 scripts/verify_wsl.py
 ```
 
-Verifier tạo một tác vụ nhỏ, đọc `cpu.max` của hai nhóm và `memory.max` của scope tác vụ, rồi xác nhận nhóm chung về 100% sau khi hoàn tất. Đây là xác nhận hạn mức kernel, không phải benchmark xung nhịp, độ trễ hay hiệu năng ổ đĩa. Chỉ đầu ra thành công trên máy đích mới là bằng chứng triển khai WSL của máy đó đạt.
+Verifier trước hết khởi chạy một phiên chung từ chính terminal đang dùng và xác nhận tiến trình vào đúng cgroup. Sau đó nó tạo một tác vụ nhỏ, đọc `cpu.max` của hai nhóm và `memory.max` của scope tác vụ, rồi xác nhận nhóm chung về 100% sau khi hoàn tất. Đây là xác nhận hạn mức kernel, không phải benchmark xung nhịp, độ trễ hay hiệu năng ổ đĩa. Chỉ đầu ra thành công trên máy đích mới là bằng chứng triển khai WSL của máy đó đạt.
 
 ## Giới hạn của cam kết RAM
 
