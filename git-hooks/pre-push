@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# baseline-file: base-ai-coding
+# base-ai-coding-git-hook v1 — pre-push: không đẩy thẳng nhánh chính, không đẩy đè (force), không xoá nhánh từ xa qua push.
+# Nhánh chính = main/master hoặc $BASELINE_MAIN_BRANCH. stdin: `<ref cục bộ> <sha cục bộ> <ref đích> <sha đích>`.
+set -euo pipefail
+main="${BASELINE_MAIN_BRANCH:-${BASE_MAIN_BRANCH:-}}"  # BASE_ = tên cũ, giữ để không mất bảo vệ
+status=0
+while read -r _local_ref local_sha remote_ref remote_sha; do
+  # Git dùng OID toàn số 0 cùng độ dài với định dạng đối tượng của repo.
+  printf -v zero '%0*d' "${#local_sha}" 0
+  branch="${remote_ref#refs/heads/}"
+  if [ "$branch" = "$main" ] || { [ -z "$main" ] && { [ "$branch" = main ] || [ "$branch" = master ]; }; }; then
+    echo "✗ pre-push: không đẩy thẳng $branch — mở PR từ nhánh khác" >&2; status=1
+  elif [ "$local_sha" = "$zero" ]; then
+    echo "✗ pre-push: không xoá nhánh từ xa $branch qua push" >&2; status=1
+  elif [ "$remote_sha" != "$zero" ] && ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+    echo "✗ pre-push: chưa có commit đích $remote_sha của $branch — git fetch rồi đẩy lại" >&2; status=1
+  elif [ "$remote_sha" != "$zero" ] && ! git merge-base --is-ancestor "$remote_sha" "$local_sha"; then
+    echo "✗ pre-push: đẩy đè $branch (không fast-forward) — không force-push" >&2; status=1
+  fi
+done
+exit "$status"
