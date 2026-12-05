@@ -416,8 +416,8 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
     gp.GdipSetStringFormatAlign(fmt, 1)  # giữa theo chiều ngang
     gp.GdipSetStringFormatLineAlign(fmt, 1)  # giữa theo chiều dọc
     title_font, value_font = P(), P()
-    gp.GdipCreateFont(family, F(height * 0.215), 1, 2, ctypes.byref(title_font))  # bold, pixel
-    gp.GdipCreateFont(family, F(height * 0.40), 1, 2, ctypes.byref(value_font))
+    gp.GdipCreateFont(family, F(height * 0.25), 1, 2, ctypes.byref(title_font))  # bold, pixel
+    gp.GdipCreateFont(family, F(height * 0.44), 1, 2, ctypes.byref(value_font))
 
     def label(value, font, rgb, x, y, wd, ht, glow=None):
         if glow:  # quầng sáng quanh chữ: chữ đậm màu vẫn tách khỏi cảnh, kể cả cảnh tối (biển, rừng)
@@ -463,7 +463,8 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
                                       ctypes.byref(divider))
                     gp.GdipDrawLine(gfx, divider, F(left), F(height * 0.16), F(left), F(height * 0.84))
                     gp.GdipDeletePen(divider)
-                label(title, title_font, ink or theme["title"], left, height * 0.07, column_w, height * 0.36, glow)
+                # Số cao ~0.72 em, tâm ở 0.54 → đỉnh số ≈ 0.38; tiêu đề đặt tâm ở trung điểm giữa đỉnh box (0) và đỉnh số.
+                label(title, title_font, ink or theme["title"], left, height * 0.01, column_w, height * 0.36, glow)
                 if clear and rgb == theme["grey"]:  # số xám/trắng ("0", "--") đổi sang xanh như nhãn
                     label(value, value_font, ink, left, height * 0.34, column_w, height * 0.40, glow)
                 else:
