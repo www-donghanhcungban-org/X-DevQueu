@@ -37,7 +37,24 @@ def _snapshot() -> dict[int, tuple[int, str, str, str, int]]:
     return result
 
 
-def sample(seconds: float = 2.0, threshold: float = 30.0) -> dict[str, Any]:
+MIN_AGE = 5.0
+RSS_MIN = 512 * 2 ** 20     # an idle outside process this large still counts toward its group
+RSS_LIMIT = 4 * 2 ** 30     # a group holding this much RAM is reported even with little CPU
+
+
+def _age(pid: int) -> float | None:
+    """Seconds since the process started, or None when it cannot be read."""
+    try:
+        with open(f"/proc/{pid}/stat") as stream:
+            stat = stream.read()
+        started = int(stat[stat.rindex(")") + 2:].split()[19]) / HZ
+        with open("/proc/uptime") as stream:
+            return float(stream.read().split()[0]) - started
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def sample(seconds: float = 2.0, threshold: float = 50.0) -> dict[str, Any]:
     """CPU use of processes outside DevQueue over a short window, grouped by program name."""
     before, started = _snapshot(), time.monotonic()
     time.sleep(seconds)
@@ -51,7 +68,10 @@ def sample(seconds: float = 2.0, threshold: float = 30.0) -> dict[str, Any]:
         if any(marker in cgroup for marker in OWNED):
             inside += percent
             continue
-        if percent <= 0:
+        if percent <= 0 and rss < RSS_MIN:
+            continue
+        age = _age(pid)
+        if age is not None and age < MIN_AGE:
             continue
         group = groups.setdefault(name, {"name": name, "cpu_percent": 0.0, "processes": 0, "rss_bytes": 0,
                                          "example": cmdline, "cgroup": cgroup.rsplit("/", 1)[-1] or "/",
@@ -63,7 +83,8 @@ def sample(seconds: float = 2.0, threshold: float = 30.0) -> dict[str, Any]:
         group["rss_bytes"] += rss
     for group in groups.values():
         del group["_top"]
-    noisy = sorted((g for g in groups.values() if g["cpu_percent"] >= threshold), key=lambda g: -g["cpu_percent"])
+    noisy = sorted((g for g in groups.values() if g["cpu_percent"] >= threshold or g["rss_bytes"] >= RSS_LIMIT),
+                   key=lambda g: (-g["cpu_percent"], -g["rss_bytes"]))
     return {"outside_cpu_percent": round(sum(g["cpu_percent"] for g in groups.values()), 1),
             "inside_cpu_percent": round(inside, 1), "threshold": threshold, "groups": noisy}
 
@@ -71,7 +92,9 @@ def sample(seconds: float = 2.0, threshold: float = 30.0) -> dict[str, Any]:
 def summary_line(data: dict[str, Any]) -> str | None:
     if not data["groups"]:
         return None
-    top = ", ".join(f"{g['name']}×{g['processes']} {g['cpu_percent']:.0f}%" for g in data["groups"][:3])
+    top = ", ".join(f"{g['name']}×{g['processes']} {g['cpu_percent']:.0f}%"
+                    + (f" {g['rss_bytes'] / 2 ** 30:.1f}GiB" if g["rss_bytes"] >= RSS_LIMIT else "")
+                    for g in data["groups"][:3])
     return f"outside the queue: {data['outside_cpu_percent']:.0f}% CPU ({top}); run `devq outside` for details"
 
 

@@ -183,3 +183,21 @@ class FetchTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConfigHardeningTests(unittest.TestCase):
+    def load(self, **values):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.json"
+            path.write_text(json.dumps(values), encoding="utf-8")
+            return widget.load_config(path)
+
+    def test_unsafe_distro_and_command_fall_back_to_defaults(self):
+        for bad in ("--exec", "-d x", "a;b", "", "x" * 80):
+            self.assertEqual(self.load(distro=bad)["distro"], widget.DEFAULTS["distro"], bad)
+        for bad in ("devq; rm -rf ~", "devq $(id)", "devq `id`", "devq | tee", "", "devq\nid"):
+            self.assertEqual(self.load(command=bad)["command"], widget.DEFAULTS["command"], bad)
+
+    def test_safe_values_are_kept(self):
+        config = self.load(distro="Ubuntu-24.04", command="/home/u/.local/bin/devq --state-dir ~/s")
+        self.assertEqual((config["distro"], config["command"]), ("Ubuntu-24.04", "/home/u/.local/bin/devq --state-dir ~/s"))
