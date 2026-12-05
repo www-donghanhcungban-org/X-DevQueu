@@ -14,6 +14,23 @@ class AutoRulesExampleTests(unittest.TestCase):
     def test_example_rules_are_valid(self):
         self.assertEqual(len(validate_rules(self.rules)), len(self.rules))
 
+    def test_long_running_modes_are_never_registered(self):
+        for tool, argv in [("webpack", ["serve"]), ("turbo", ["run", "dev"]), ("mocha", ["--watch"]),
+                           ("vite", ["dev"]), ("nx", ["serve", "app"]), ("flutter", ["run"])]:
+            self.assertFalse(classify(tool, argv, self.rules), (tool, argv))
+        self.assertLessEqual(len(self.rules), 128)
+
+    def test_catalog_extensions_are_queued(self):
+        for tool, argv in [("gradle", ["build"]), ("mvn", ["verify", "-q"]), ("bazel", ["test", "//..."]),
+                           ("dotnet", ["test"]), ("turbo", ["run", "build"]), ("tox", ["-e", "py313"]),
+                           ("python3", ["-m", "pip", "install", "x"]), ("trivy", ["fs", "."])]:
+            self.assertTrue(classify(tool, argv, self.rules), (tool, argv))
+
+    def test_entrypoints_are_declared_for_the_agent_hook(self):
+        data = json.loads((ROOT / "examples/auto-rules.json").read_text())
+        scripts = {item["script"] for item in data["entrypoints"]}
+        self.assertEqual(scripts, {"dev-task.sh", "vitest-ci.sh"})
+
     def test_heavy_commands_are_queued_and_neighbours_are_not(self):
         for tool, argv in [
             ("python3", ["-m", "unittest", "tests.test_x"]),

@@ -55,6 +55,11 @@ def parser() -> argparse.ArgumentParser:
     dashboard.add_argument("--port", type=int, default=8765)
     diag_parser = sub.add_parser("diag", help="Show recent diagnostic log entries (dispatch, session and daemon errors).")
     diag_parser.add_argument("--lines", type=int, default=50, help="Number of newest entries to show.")
+    sub.add_parser("agent-hook", help="PreToolUse hook for AI agents: deny heavy commands that bypass the queue.")
+    outside = sub.add_parser("outside", help="Show processes outside DevQueue that are using CPU (they bypass the queue).")
+    outside.add_argument("--seconds", type=float, default=2.0, help="Sampling window; default 2.")
+    outside.add_argument("--threshold", type=float, default=30.0, help="Report groups above this CPU percent.")
+    outside.add_argument("--json", action="store_true")
     from .auto_cli import add_parser
     add_parser(sub)
     return result
@@ -228,8 +233,14 @@ def _service(state: Path, install: bool) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
+    if args.action == "agent-hook":  # no daemon, no state: must be fast and never fail
+        from .agent_hook import main as hook_main
+        return hook_main()
     state = state_directory(args.state_dir)
     try:
+        if args.action == "outside":
+            from . import outside
+            return outside.report(args.seconds, args.threshold, args.json)
         if args.action == "auto":
             from .auto_cli import handle
             return handle(state, args, _run)

@@ -120,6 +120,36 @@ python3 scripts/outside_monitor.py SESSION 30
 
 Script in một dòng mỗi khi có nhóm tiến trình ngoài devq vượt ngưỡng CPU, và dòng tổng kết (số giây lẫn tải, đỉnh CPU ngoài devq) khi job kết thúc. Log đầy đủ ở `<state-dir>/outside-monitor.log`.
 
+## Không để lệnh nặng nào lọt hàng đợi
+
+Shim theo `PATH` chỉ bắt được lệnh gọi qua `PATH` trong shell đã thừa hưởng nó. Ba đường vẫn lọt, đều đã gặp thật:
+
+1. **Đường dẫn đầy đủ** (`.venv/bin/python3 -m unittest`, `./node_modules/.bin/vitest run`) hoặc virtualenv đứng trước shim trong `PATH`.
+2. **Script gate gọi bằng `bash script`** (`bash scripts/dev-task.sh gate-fast`), vì `bash` không thể có shim; script rồi tự bung hàng chục tiến trình (`xargs -P 20`).
+3. **Shell không tương tác của agent** (Claude Code, Codex), không nạp hàm Bash của auto mode.
+
+Tiến trình đã chạy trong `/init.scope` không thể chuyển sang cgroup của devq sau đó (cgroup v2 cần quyền ghi ở tổ tiên chung), nên chỗ chặn được là **trước khi lệnh chạy**. DevQueue có ba lớp bổ sung cho shim:
+
+| Lớp | Lệnh | Việc làm |
+| --- | --- | --- |
+| Hook cho agent | `devq auto agents enable` | Đăng ký hook `PreToolUse` ở mức người dùng cho Claude Code (`~/.claude/settings.json`) và mọi thư mục Codex (`~/.codex*/hooks.json`). Lệnh nặng chưa qua hàng đợi bị từ chối kèm đúng lệnh `devq run -- …` để chạy lại |
+| Phát hiện | `devq outside` | Đo CPU thật của tiến trình ngoài cgroup của devq trong vài giây, gộp theo tên, in nguồn và RAM; mã thoát 3 khi có nhóm vượt ngưỡng |
+| Script tự xếp hàng | xem dưới | Script gate mở đầu bằng `devq run` khi chưa ở trong lượt |
+
+**Hook chỉ từ chối, không viết lại lệnh.** `updatedInput` chỉ đi kèm `allow`, mà `allow` bỏ qua hộp xác nhận quyền của người dùng cho lệnh đó. Hook thoát mã 0 trong mọi trường hợp lỗi: cả hai agent coi mã 2 là *chặn*, nên lệnh đăng ký có dạng `… agent-hook 2>/dev/null || exit 0` để launcher cũ, thiếu hoặc hỏng không bao giờ chặn nhầm. Đầu ra chỉ gồm ba trường `hookEventName`, `permissionDecision`, `permissionDecisionReason`, vì Codex coi trường lạ là hook lỗi rồi vẫn chạy công cụ. Codex yêu cầu duyệt hook bằng `/hooks` (băm nội dung), và hiện chưa chặn được mọi lời gọi shell; Claude Code cần khởi động lại phiên để nạp hook. Gỡ bằng `devq auto agents disable`; bản gốc cấu hình nằm cạnh file dưới dạng `*.devq-backup`.
+
+Hook nhận diện: đoạn lệnh nối bằng `&&`, `;`, `|`; `bash -c`/`-lc`; `xargs … cmd`; tiền tố `VAR=…`, `env`, `time`, `timeout N`; từ khóa `then`/`else`/`do`; đường dẫn đầy đủ; và **entrypoint** (script gate). Khai thêm entrypoint trong `auto.json`:
+
+```json
+"entrypoints": [{"script": "dev-task.sh", "args": ["gate", "gate-fast"]}, {"script": "vitest-ci.sh", "args": []}]
+```
+
+`args: []` nghĩa là mọi lần gọi script đó. Tắt hook mà không gỡ đăng ký bằng `"agent_hook": false`. Giới hạn: hook chỉ đọc chuỗi lệnh, không mở rộng `$(…)`, biến hay heredoc, nên lệnh tạo ra động có thể không bị bắt; `devq outside` là lưới an toàn cho phần đó.
+
+Danh mục `examples/auto-rules.json` mở rộng thêm các công cụ build/test/quét nặng ngoài hệ sinh thái Node/Python (Gradle, Maven, sbt, Bazel, Ninja/Meson, .NET, Swift, Flutter/Dart, Bundler/Composer, Turborepo/Nx, Cypress, tox/nox, pyright/pylint, Terraform/OpenTofu plan, Semgrep, Snyk, OSV, Syft/Grype, Sonar). Cố ý không đăng ký chế độ chạy mãi: `webpack serve`, `vite dev`, `turbo run dev`, `mocha --watch`, `flutter run`. Giới hạn của devq là 128 rule.
+
+Nguồn tham khảo: [Claude Code hooks](https://code.claude.com/docs/en/hooks) (đầu vào/đầu ra `PreToolUse`, mã thoát 2, `updatedInput` đi kèm `allow`, quyền ưu tiên `deny`), [Codex hooks](https://learn.chatgpt.com/docs/hooks) (cùng định dạng, `~/.codex/hooks.json`, duyệt hook, trường lạ làm hook lỗi), [Gradle](https://blog.gradle.org/gradle-vs-bazel-jvm) và [Bazel](https://bazel.build/configure/build-performance-breakdown) về mức dùng CPU/RAM của build JVM, [systemd.resource-control](https://man7.org/linux/man-pages/man5/systemd.resource-control.5.html) về `MemoryMax`/`CPUWeight`.
+
 ## Khi dịch vụ không sẵn sàng
 
 Nếu dịch vụ đã cài nhưng chưa chạy, auto mode yêu cầu systemd khởi động lại rồi chờ một khoảng thời gian hữu hạn. Nếu không vào được nhóm chung, terminal hiển thị cảnh báo và mở một shell dự phòng để bạn có thể chẩn đoán. **Shell dự phòng chưa được quản lý**; tác vụ nặng được nhận diện vẫn báo lỗi nếu chưa có hàng đợi, không tự chạy ngoài chính sách.
