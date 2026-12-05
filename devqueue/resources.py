@@ -52,7 +52,7 @@ def parse_size(text: str) -> int:
             context.prec = max(40, len(number) + 24)
             amount = Decimal(number)
             result = int((amount * multiplier).to_integral_value(rounding=ROUND_DOWN))
-    except (InvalidOperation, ValueError, OverflowError) as exc:
+    except (InvalidOperation, ValueError, OverflowError) as exc:  # pragma: no cover - defence in depth: the regex admits only valid decimals
         raise ValueError("Invalid memory size") from exc
     if result > 2**63 - 1:
         raise ValueError("Memory size exceeds the supported signed 64-bit byte count")

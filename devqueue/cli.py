@@ -308,4 +308,4 @@ def main(argv: list[str] | None = None) -> int:
     except (Exception, ) as exc:
         print(f"devq: {exc}", file=sys.stderr)
         return 1
-    return 0
+    return 0  # pragma: no cover  # argparse rejects unknown actions, so every action returns above

@@ -573,7 +573,7 @@ class SystemdBackend:
             self._record_launcher(job, proc)
             os.write(write_fd, b"R")
         except (OSError, BackendError) as exc:
-            if write_fd >= 0:
+            if write_fd >= 0:  # pragma: no branch  # write_fd is always still open when the launch try-block fails
                 os.close(write_fd)
                 write_fd = -1
             if proc is not None:
@@ -582,7 +582,7 @@ class SystemdBackend:
         finally:
             if read_fd >= 0:
                 os.close(read_fd)
-            if write_fd >= 0:
+            if write_fd >= 0:  # pragma: no branch  # on normal flow the gate write end is always still open here
                 os.close(write_fd)
         # Acknowledging creation closes the cancellation race with a pending scope.
         deadline = time.monotonic() + 10

@@ -20,6 +20,11 @@ class AutoRulesExampleTests(unittest.TestCase):
             self.assertFalse(classify(tool, argv, self.rules), (tool, argv))
         self.assertLessEqual(len(self.rules), 128)
 
+    def test_only_coverage_run_is_heavy_not_report_or_erase(self):
+        self.assertTrue(classify("python3", ["-m", "coverage", "run", "-m", "unittest"], self.rules))
+        for verb in ("report", "erase", "combine", "html"):
+            self.assertFalse(classify("python3", ["-m", "coverage", verb], self.rules), verb)
+
     def test_catalog_extensions_are_queued(self):
         for tool, argv in [("gradle", ["build"]), ("mvn", ["verify", "-q"]), ("bazel", ["test", "//..."]),
                            ("dotnet", ["test"]), ("turbo", ["run", "build"]), ("tox", ["-e", "py313"]),

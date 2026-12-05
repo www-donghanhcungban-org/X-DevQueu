@@ -1,0 +1,319 @@
+"""Daemon branches: start-up guards, recovery, request validation, scheduling failures, socket handler."""
+import json
+import os
+from pathlib import Path
+import socket
+import tempfile
+import threading
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from devqueue.queueing import QueueStore
+from devqueue.resources import MIB
+from devqueue.server import Daemon
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.home = self.root / "home"
+        patch = mock.patch("devqueue.server.Path.home", return_value=self.home)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def close(self, daemon):
+        for name in ("policy_lock", "lock_file"):
+            handle = getattr(daemon, name, None)
+            if handle is not None and not handle.closed:
+                handle.close()
+
+    def make(self, name="plain-test", state=None, store=None, backend_cls="PlainBackend", config=None):
+        daemon = Daemon.__new__(Daemon)
+        self.addCleanup(self.close, daemon)
+        patches = [mock.patch(f"devqueue.server.{backend_cls}", autospec=True)]
+        if store is not None:
+            patches.append(mock.patch("devqueue.server.QueueStore", return_value=store))
+        with patches[0] as backend:
+            backend.return_value.status.return_value = {"backend": name}
+            backend.return_value.common_memory_bytes.return_value = 0
+            if len(patches) > 1:
+                with patches[1]:
+                    Daemon.__init__(daemon, state or self.root / "state", name, config or {})
+            else:
+                Daemon.__init__(daemon, state or self.root / "state", name, config or {})
+        return daemon
+
+
+class InitTests(Base):
+    def test_foreign_owned_directories_are_refused(self):
+        daemon = Daemon.__new__(Daemon)
+        self.addCleanup(self.close, daemon)
+        with mock.patch("devqueue.server.os.getuid", return_value=os.getuid() + 1):
+            with self.assertRaisesRegex(PermissionError, "State directory"):
+                Daemon.__init__(daemon, self.root / "s1", "plain-test", {})
+        daemon2 = Daemon.__new__(Daemon)
+        self.addCleanup(self.close, daemon2)
+        real = os.getuid()
+        with mock.patch("devqueue.server.os.getuid", side_effect=[real, real + 1]), \
+                mock.patch("devqueue.server.SystemdBackend", autospec=True):
+            with self.assertRaisesRegex(PermissionError, "Policy lock"):
+                Daemon.__init__(daemon2, self.root / "s2", "systemd", {})
+
+    def prior_policy(self, text):
+        folder = self.home / ".local/state/devqueue-policy"
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        (folder / "policy.lock").write_text(text)
+
+    def test_invalid_prior_policy_identity(self):
+        for text in ("not json", "{}", "[1]"):
+            self.prior_policy(text)
+            daemon = Daemon.__new__(Daemon)
+            self.addCleanup(self.close, daemon)
+            with mock.patch("devqueue.server.SystemdBackend", autospec=True):
+                with self.assertRaisesRegex(RuntimeError, "Invalid prior policy identity"):
+                    Daemon.__init__(daemon, self.root / "new", "systemd", {})
+            self.close(daemon)
+
+    def test_unresolved_launchers_in_other_state_block_switching(self):
+        other = self.root / "other"
+        (other / "launchers").mkdir(parents=True)
+        (other / "launchers/x.json").write_text("{}")
+        self.prior_policy(json.dumps({"state_dir": str(other)}))
+        daemon = Daemon.__new__(Daemon)
+        self.addCleanup(self.close, daemon)
+        with mock.patch("devqueue.server.SystemdBackend", autospec=True):
+            with self.assertRaisesRegex(RuntimeError, "Unresolved launcher records"):
+                Daemon.__init__(daemon, self.root / "new", "systemd", {})
+        self.close(daemon)
+        (other / "launchers/x.json").unlink()
+        ok = self.make("systemd", self.root / "new2", backend_cls="SystemdBackend")
+        self.assertIsNotNone(ok.policy_lock)
+
+    def test_recovery_of_interrupted_jobs(self):
+        store = mock.MagicMock()
+        store.recovery_jobs = [SimpleNamespace(id="good"), SimpleNamespace(id="bad")]
+        store.has_running.return_value = True
+        with mock.patch("devqueue.server.PlainBackend", autospec=True) as backend:
+            backend.return_value.recover_job.side_effect = [None, RuntimeError("stuck")]
+            daemon = Daemon.__new__(Daemon)
+            self.addCleanup(self.close, daemon)
+            with mock.patch("devqueue.server.QueueStore", return_value=store):
+                Daemon.__init__(daemon, self.root / "state", "plain-test", {})
+        states = [c.kwargs.get("state") for c in store.update_job.call_args_list]
+        self.assertEqual(states, ["interrupted", "blocked"])
+        self.assertEqual(daemon.fatal_error, "stuck")
+        backend.return_value.leave_heavy.assert_not_called()  # a job still counts as running
+
+
+class HandleTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.daemon = self.make()
+        self.daemon.memory_snapshot = lambda: {"heavy_cap": 100 * MIB, "error": ""}
+        self.cwd = str(self.root)
+
+    def submit(self, **fields):
+        message = {"action": "submit", "command": ["true"], "cwd": self.cwd, "env": {"A": "b"}, **fields}
+        return self.daemon.handle(message)
+
+    def test_submit_validation(self):
+        bad = [
+            {"command": []}, {"command": ["a\0b"]}, {"command": "true"}, {"command": ["x" * 70000]},
+            {"session": ""}, {"session": "x" * 101}, {"session": "a\nb"}, {"session": 5},
+            {"cwd": "/nonexistent-dir"}, {"cwd": None},
+            {"env": []}, {"env": {"A=": "b"}}, {"env": {"A": 1}}, {"env": {"": "x"}},
+            {"memory_bytes": 0}, {"memory_bytes": "1G"}, {"memory_bytes": 1}, {"memory_bytes": 10 ** 12},
+            {"timeout": True}, {"timeout": "5"}, {"timeout": 0}, {"timeout": float("inf")},
+        ]
+        for fields in bad:
+            with self.subTest(fields), self.assertRaises(ValueError):
+                self.submit(**fields)
+        self.assertIn("id", self.submit(memory_bytes=4096 * 4, timeout=5))
+        self.daemon.stopping.set()
+        with self.assertRaisesRegex(ValueError, "stopping"):
+            self.submit()
+
+    def test_job_actions(self):
+        for message in ({"action": "get"}, {"action": "get", "id": "nope"}, {"action": "bogus"}):
+            with self.subTest(message), self.assertRaises(ValueError):
+                self.daemon.handle(message)
+        job = self.submit()
+        self.assertEqual(self.daemon.handle({"action": "get", "id": job["id"]})["id"], job["id"])
+        with self.assertRaisesRegex(ValueError, "offset"):
+            self.daemon.handle({"action": "logs", "id": job["id"], "offset": -1})
+        logs = self.daemon.handle({"action": "logs", "id": job["id"]})
+        self.assertEqual(logs["data_base64"], "")
+        cancelled = self.daemon.handle({"action": "cancel", "id": job["id"]})
+        self.assertEqual(cancelled["state"], "cancelled")
+        self.daemon.store.update_job(job["id"], state="succeeded", exit_code=0)
+        self.assertEqual(self.daemon.handle({"action": "cancel", "id": job["id"]})["state"], "succeeded")
+        other = self.submit()
+        self.daemon.store.update_job(other["id"], state="running")
+        self.daemon.handle({"action": "cancel", "id": other["id"]})
+        self.assertIn(other["id"], self.daemon.cancel_ids)
+        self.assertEqual(self.daemon.handle({"action": "stop"}), {"stopping": True})
+
+    def test_cancelled_job_without_exit_code_gets_130(self):
+        job = self.submit()
+        self.daemon.store.update_job(job["id"], state="cancelled", exit_code=None)
+        with mock.patch.object(self.daemon.store, "cancel_queued", return_value=False):
+            self.daemon.handle({"action": "cancel", "id": job["id"]})
+        self.assertEqual(self.daemon.store.get_job(job["id"]).exit_code, 130)
+
+
+class SchedulingTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.daemon = self.make()
+        self.daemon.memory = mock.Mock(spec=["admit", "snapshot"])
+        self.daemon.memory.admit.return_value = (64 * MIB, "")
+        self.backend = self.daemon.backend
+
+    def job(self):
+        self.daemon.store.add_job("s", ["true"], str(self.root), {}, None, timeout_seconds=5)
+        return self.daemon.store.next_job()
+
+    def state_of(self, job):
+        return self.daemon.store.get_job(job.id).state
+
+    def test_recover_cancelled_blocked_jobs(self):
+        job = self.job()
+        self.daemon.store.update_job(job.id, state="blocked")
+        self.daemon._recover_cancelled_blocked()  # not marked for cancellation
+        self.assertEqual(self.state_of(job), "blocked")
+        self.daemon.cancel_ids.add(job.id)
+        self.daemon.active_proc = object()
+        self.daemon._recover_cancelled_blocked()  # still has an active process
+        self.assertEqual(self.state_of(job), "blocked")
+        self.daemon.active_proc = None
+        self.backend.recover_job.side_effect = RuntimeError("busy")
+        self.daemon._recover_cancelled_blocked()
+        self.assertIn("Cleanup still blocked", self.daemon.fatal_error)
+        self.daemon.cancel_ids.add(job.id)
+        self.backend.recover_job.side_effect = None
+        self.daemon._recover_cancelled_blocked()
+        self.assertEqual((self.state_of(job), self.daemon.fatal_error), ("cancelled", ""))
+
+    def test_worker_survives_scheduling_errors(self):
+        self.daemon.store.peek_next_job = mock.Mock(side_effect=RuntimeError("disk"))
+        self.daemon.stopping = mock.Mock()
+        self.daemon.stopping.is_set.side_effect = [False, True]
+        self.daemon.worker()
+        self.assertIn("Scheduling stopped: disk", self.daemon.fatal_error)
+
+    def test_cancelled_while_waiting_for_cpu_slot(self):
+        job = self.job()
+        self.daemon.memory.admit.return_value = (None, "low memory")
+        self.backend.enter_heavy.side_effect = lambda: self.daemon.stopping.set()
+        self.daemon.execute(job, 64 * MIB)
+        self.assertEqual(self.state_of(job), "cancelled")
+        job = self.job()
+        self.daemon.stopping.clear()
+        self.backend.enter_heavy.side_effect = None
+        self.daemon.execute(job, 64 * MIB)
+        self.assertEqual((self.state_of(job), self.daemon.waiting_reason), ("queued", "low memory"))
+
+    def test_cancelled_just_before_launch(self):
+        job = self.job()
+        self.backend.enter_heavy.side_effect = lambda: self.daemon.cancel_ids.add(job.id)
+        self.daemon.execute(job, 64 * MIB)  # caught by the first check
+        self.assertEqual(self.state_of(job), "cancelled")
+        job = self.job()
+        self.daemon.cancel_ids.clear()
+        original = self.daemon.store.update_job
+
+        def update(job_id, **changes):
+            result = original(job_id, **changes)
+            if "started_at" in changes:
+                self.daemon.cancel_ids.add(job_id)
+            return result
+        self.backend.enter_heavy.side_effect = None
+        with mock.patch.object(self.daemon.store, "update_job", side_effect=update):
+            self.daemon.execute(job, 64 * MIB)
+        self.assertEqual(self.state_of(job), "cancelled")
+        self.backend.leave_heavy.assert_called()
+
+    def test_execution_error_paths(self):
+        job = self.job()
+        self.backend.start_job.side_effect = RuntimeError("no scope")
+        self.daemon.execute(job, 64 * MIB)
+        self.assertEqual(self.state_of(job), "failed")
+        self.assertIn("no scope", self.daemon.store.get_job(job.id).error)
+        job = self.job()
+        self.backend.cleanup_job.side_effect = RuntimeError("alive")
+        self.daemon.execute(job, 64 * MIB)
+        self.assertEqual(self.state_of(job), "blocked")
+        self.assertEqual(self.daemon.fatal_error, "alive")
+
+    def test_finalization_failure_blocks(self):
+        job = self.job()
+        proc = mock.Mock(returncode=0)
+        proc.poll.return_value = 0
+        self.backend.start_job.return_value = proc
+        self.backend.leave_heavy.side_effect = RuntimeError("cgroup")
+        self.daemon.execute(job, 64 * MIB)
+        self.assertEqual(self.state_of(job), "blocked")
+        self.assertIn("Finalization blocked", self.daemon.fatal_error)
+
+
+class ServeTests(Base):
+    def request(self, state, payload, shutdown=True):
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.settimeout(5)
+            sock.connect(str(state / "queue.sock"))
+            sock.sendall(payload)
+            if shutdown:
+                sock.shutdown(socket.SHUT_WR)
+            return json.loads(sock.makefile().readline())
+
+    def run_serve(self, daemon, probe):
+        errors = []
+
+        def drive():
+            try:
+                probe()
+            except Exception as exc:  # noqa: BLE001
+                errors.append(exc)
+            finally:
+                daemon.stopping.set()
+        timer = threading.Timer(0.4, drive)
+        timer.start()
+        daemon.serve()
+        timer.join()
+        if errors:
+            raise errors[0]
+
+    def test_handler_rejections_and_clean_shutdown(self):
+        daemon = self.make("systemd", backend_cls="SystemdBackend")
+        state = daemon.state_dir
+
+        def probe():
+            self.assertFalse(self.request(state, b"no newline")["ok"])
+            self.assertIn("object", self.request(state, b"[1]\n")["error"])
+            with mock.patch("devqueue.server.os.getuid", return_value=os.getuid() + 1):
+                self.assertIn("Only the daemon's user", self.request(state, b'{"action":"status"}\n')["error"])
+        with mock.patch.object(daemon.store, "has_running", return_value=True):
+            self.run_serve(daemon, probe)
+        self.assertTrue(daemon.policy_lock.closed)
+        daemon.backend.leave_heavy.assert_called_once()  # only the start-up call; none at shutdown
+
+    def test_plain_backend_serve_from_worker_thread(self):
+        daemon = self.make()
+        result = []
+        thread = threading.Thread(target=lambda: result.append(daemon.serve()))
+        thread.start()
+        threading.Timer(0.4, daemon.stopping.set).start()
+        thread.join(5)
+        self.assertEqual(result, [None])
+
+    def test_long_state_directory_is_refused(self):
+        daemon = self.make(state=self.root / ("d" * 100))
+        with self.assertRaisesRegex(ValueError, "shorter state directory"):
+            daemon.serve()
+
+
+if __name__ == "__main__":
+    unittest.main()

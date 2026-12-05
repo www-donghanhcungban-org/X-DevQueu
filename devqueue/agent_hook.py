@@ -69,8 +69,11 @@ def _strip_prefix(argv: list[str]) -> list[str]:
             argv = argv[1:]
             while argv and (argv[0].startswith("-") or ("=" in argv[0] and not argv[0].startswith("/"))):
                 argv = argv[1:]
-        elif os.path.basename(head) == "timeout" and len(argv) > 2:
-            argv = argv[2:] if not argv[1].startswith("-") else argv[1:]
+        elif os.path.basename(head) == "timeout":
+            argv = argv[1:]
+            while argv and argv[0].startswith("-"):  # options, some with a value: -k 5, -s KILL
+                argv = argv[2:] if argv[0] in {"-k", "-s", "--kill-after", "--signal"} else argv[1:]
+            argv = argv[1:]  # the duration
         else:
             break
     return argv
