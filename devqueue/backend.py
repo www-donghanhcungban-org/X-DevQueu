@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import json
+from decimal import Decimal, ROUND_FLOOR
 import os
 from pathlib import Path
 import re
@@ -447,7 +448,10 @@ class SystemdBackend:
         self._ctl("set-property", "--runtime", "--", unit, *properties)
 
     def _quota(self, fraction: float) -> str:
-        return f"{self.cpu_capacity * fraction * 100:.4f}%"
+        # systemd's percentage parser accepts at most two fractional digits.
+        # Floor, rather than round, so a fractional CPU budget stays a cap.
+        percent = Decimal(str(self.cpu_capacity)) * Decimal(str(fraction)) * 100
+        return f"{percent.quantize(Decimal('0.01'), rounding=ROUND_FLOOR):.2f}%"
 
     def _verify_quota(self, unit: str, fraction: float) -> None:
         path = self._group(unit)

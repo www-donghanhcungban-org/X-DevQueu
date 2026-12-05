@@ -1,5 +1,6 @@
 import os
 import json
+from decimal import Decimal
 from pathlib import Path
 import subprocess
 import sys
@@ -55,6 +56,34 @@ class ResourceInspectionTests(unittest.TestCase):
 
 
 class SystemdPolicyTests(unittest.TestCase):
+    def test_quota_uses_supported_precision_for_whole_cpu_capacities(self):
+        instance = backend.SystemdBackend(Path("/tmp/devqueue-test"))
+        instance.cpu_capacity = 4
+        self.assertEqual(instance._quota(1.0), "400.00%")
+        self.assertEqual(instance._quota(0.7), "280.00%")
+        self.assertEqual(instance._quota(0.3), "120.00%")
+
+    def test_fractional_cpu_quotas_round_down_without_exceeding_budget(self):
+        instance = backend.SystemdBackend(Path("/tmp/devqueue-test"))
+        cases = [
+            (1.234567, 0.7, "86.41%"),
+            (1.234567, 0.3, "37.03%"),
+            (1.234567, 1.0, "123.45%"),
+            (5.714285, 0.7, "399.99%"),
+            (0.01, 0.7, "0.70%"),
+            (0.01, 0.3, "0.30%"),
+        ]
+        for capacity, fraction, expected in cases:
+            with self.subTest(capacity=capacity, fraction=fraction):
+                instance.cpu_capacity = capacity
+                rendered = instance._quota(fraction)
+                self.assertEqual(rendered, expected)
+                self.assertRegex(rendered, r"^\d+\.\d{2}%$")
+                actual = Decimal(rendered[:-1])
+                requested = Decimal(str(capacity)) * Decimal(str(fraction)) * 100
+                self.assertLessEqual(actual, requested)
+                self.assertLess(requested - actual, Decimal("0.01"))
+
     def test_status_exposes_recovery_mismatch_without_claiming_common_one_hundred(self):
         instance = backend.SystemdBackend(Path("/tmp/devqueue-test"))
         instance._ready = True
@@ -115,12 +144,12 @@ class SystemdPolicyTests(unittest.TestCase):
         instance.enter_heavy()
         self.assertTrue(instance._active)
         self.assertEqual(instance._set.call_args_list[0].args,
-                         (backend.HEAVY_SLICE, "CPUQuota=1120.0000%"))
+                         (backend.HEAVY_SLICE, "CPUQuota=1120.00%"))
         self.assertEqual(instance._set.call_args_list[1].args,
-                         (backend.COMMON_SLICE, "CPUQuota=480.0000%"))
+                         (backend.COMMON_SLICE, "CPUQuota=480.00%"))
         instance.leave_heavy()
         self.assertEqual(instance._set.call_args_list[-1].args,
-                         (backend.COMMON_SLICE, "CPUQuota=1600.0000%"))
+                         (backend.COMMON_SLICE, "CPUQuota=1600.00%"))
         self.assertFalse(instance._active)
         for call in instance._set.call_args_list:
             self.assertFalse(any("Memory" in item for item in call.args))
@@ -136,7 +165,7 @@ class SystemdPolicyTests(unittest.TestCase):
             instance.enter_heavy()
         self.assertFalse(instance._active)
         self.assertEqual(instance._set.call_args_list[-1].args,
-                         (backend.COMMON_SLICE, "CPUQuota=800.0000%"))
+                         (backend.COMMON_SLICE, "CPUQuota=800.00%"))
 
     def test_launcher_path_and_literal_arguments_are_not_taken_from_job_path(self):
         with tempfile.TemporaryDirectory() as temp:
