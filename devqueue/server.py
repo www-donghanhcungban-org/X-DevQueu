@@ -1,0 +1,381 @@
+"""A per-user daemon. It owns job lifetimes; clients never own a lease."""
+
+from __future__ import annotations
+
+import base64
+import fcntl
+import json
+import math
+import os
+import signal
+import socket
+import socketserver
+import struct
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+from .backend import PlainBackend, SystemdBackend
+from .common import MAX_MESSAGE
+from .queueing import QueueStore, TERMINAL_STATES
+from .resources import MemoryPolicy
+
+
+class Daemon:
+    def __init__(self, state_dir: Path, backend_name: str, config: dict[str, Any]):
+        self.state_dir = state_dir
+        self.config = config
+        state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if state_dir.stat().st_uid != os.getuid():
+            raise PermissionError("State directory belongs to another user.")
+        state_dir.chmod(0o700)
+        descriptor = os.open(state_dir / "daemon.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        self.lock_file = os.fdopen(descriptor, "w")
+        try:
+            fcntl.flock(self.lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            self.lock_file.close()
+            raise RuntimeError("Another DevQueue daemon already owns this queue.") from None
+        self.policy_lock = None
+        if backend_name == "systemd":
+            # Slices belong to the user manager, so changing --state-dir must not
+            # create a second independent 70/30 policy controller.
+            policy_dir = Path.home() / ".local/state/devqueue-policy"
+            policy_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+            if policy_dir.stat().st_uid != os.getuid():
+                raise PermissionError("Policy lock directory belongs to another user.")
+            policy_dir.chmod(0o700)
+            fd = os.open(policy_dir / "policy.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+            self.policy_lock = os.fdopen(fd, "r+")
+            try:
+                fcntl.flock(self.policy_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                self.policy_lock.close()
+                raise RuntimeError("Another DevQueue daemon already controls this user's CPU policy.") from None
+            previous_text = self.policy_lock.read().strip()
+            if previous_text:
+                try:
+                    previous_state = Path(json.loads(previous_text)["state_dir"]).resolve()
+                except (ValueError, KeyError, TypeError) as exc:
+                    raise RuntimeError("Invalid prior policy identity; inspect the policy lock before recovery.") from exc
+                if previous_state != state_dir.resolve() and any(
+                    (previous_state / "launchers").glob("*.json")
+                ):
+                    raise RuntimeError(
+                        f"Unresolved launcher records exist in {previous_state}. "
+                        "Restart using that --state-dir and reconcile it before switching queues."
+                    )
+        self.store = QueueStore(state_dir)
+        self.backend = (SystemdBackend if backend_name == "systemd" else PlainBackend)(state_dir, config)
+        self.memory = MemoryPolicy(reserve_bytes=config.get("reserve_memory_bytes"))
+        self.stopping = threading.Event()
+        self.cancel_ids: set[str] = set()
+        self.waiting_reason = ""
+        self.fatal_error = ""
+        self.active_proc = None
+        self.http_server = None
+        self.server = None
+        self.backend.ensure_ready()
+        for job in self.store.recovery_jobs:
+            try:
+                self.backend.recover_job(job)
+                self.store.update_job(
+                    job.id, state="interrupted", finished_at=time.time(), exit_code=125,
+                    error="Daemon restarted; previous scope stopped. Resubmit this job.",
+                )
+            except Exception as exc:
+                self.store.update_job(job.id, state="blocked", error=f"Recovery blocked: {exc}")
+                self.fatal_error = str(exc)
+        if not self.store.has_running():
+            self.backend.leave_heavy()
+        if self.policy_lock is not None:
+            self.policy_lock.seek(0)
+            json.dump({"state_dir": str(state_dir.resolve())}, self.policy_lock)
+            self.policy_lock.truncate()
+            self.policy_lock.flush()
+            os.fsync(self.policy_lock.fileno())
+
+    def memory_snapshot(self) -> dict[str, Any]:
+        return self.memory.snapshot(common_usage=self.backend.common_memory_bytes())
+
+    def status(self) -> dict[str, Any]:
+        with self.store.condition:
+            jobs = self.store.list_jobs()
+            current = next((self.store.get_job(j["id"]) for j in jobs if j["state"] in ("running", "blocked")), None)
+            metrics = self.backend.metrics(current) if current else {}
+        return {
+            "version": "0.1.0",
+            "policy": self.backend.status(),
+            "memory": self.memory_snapshot(),
+            "jobs": jobs,
+            "metrics": metrics,
+            "waiting_reason": self.waiting_reason,
+            "error": self.fatal_error,
+            "stopping": self.stopping.is_set(),
+        }
+
+    def handle(self, message: dict[str, Any]) -> Any:
+        action = message.get("action")
+        if action == "status":
+            return self.status()
+        if action == "submit":
+            if self.stopping.is_set():
+                raise ValueError("Daemon is stopping.")
+            command = message.get("command")
+            if not isinstance(command, list) or not command or not all(
+                isinstance(part, str) and "\0" not in part for part in command
+            ):
+                raise ValueError("Command must be a nonempty list of literal arguments.")
+            if sum(len(part) for part in command) > 65536:
+                raise ValueError("Command is too long.")
+            session = message.get("session", "default")
+            if not isinstance(session, str) or not session or len(session) > 100 or any(ord(c) < 32 for c in session):
+                raise ValueError("Session name must contain 1–100 printable characters.")
+            cwd = message.get("cwd")
+            if not isinstance(cwd, str) or not Path(cwd).is_dir():
+                raise ValueError("Working directory does not exist.")
+            env = message.get("env")
+            if not isinstance(env, dict) or not all(
+                isinstance(k, str) and isinstance(v, str) and k and "=" not in k
+                and "\0" not in k and "\0" not in v for k, v in env.items()
+            ):
+                raise ValueError("Invalid environment.")
+            requested = message.get("memory_bytes")
+            if requested is not None and (type(requested) is not int or requested <= 0):
+                raise ValueError("Memory request must be a positive integer in bytes.")
+            if requested is not None and requested < os.sysconf("SC_PAGE_SIZE"):
+                raise ValueError("Memory request must be at least one operating-system page.")
+            timeout = float(message.get("timeout", self.config.get("default_timeout_seconds", 1800)))
+            if not math.isfinite(timeout) or timeout <= 0:
+                raise ValueError("Timeout must be finite and positive.")
+            if requested is not None:
+                snapshot = self.memory_snapshot()
+                cap = snapshot["heavy_cap"]
+                if not snapshot.get("error") and requested > cap:
+                    raise ValueError(
+                        f"Requested memory ({requested} bytes) exceeds the heavy 70% budget "
+                        f"({cap} bytes). Reduce the request or change WSL's overall memory allocation."
+                    )
+            job = self.store.add_job(session, command, cwd, env, requested, timeout_seconds=timeout)
+            return job.snapshot()
+        if action in ("get", "cancel", "logs"):
+            job_id = message.get("id")
+            if not isinstance(job_id, str):
+                raise ValueError("Job ID is required.")
+            job = self.store.get_job(job_id)
+            if job is None:
+                raise ValueError("Job not found.")
+            if action == "get":
+                return job.snapshot()
+            if action == "cancel":
+                with self.store.condition:
+                    if not self.store.cancel_queued(job.id) and job.state not in TERMINAL_STATES:
+                        self.cancel_ids.add(job.id)
+                        self.store.condition.notify_all()
+                    elif job.state == "cancelled" and job.exit_code is None:
+                        self.store.update_job(job.id, exit_code=130)
+                return self.store.get_job(job.id).snapshot()
+            offset = message.get("offset", 0)
+            if type(offset) is not int or offset < 0:
+                raise ValueError("Invalid log offset.")
+            try:
+                with Path(job.log_path).open("rb") as stream:
+                    stream.seek(offset)
+                    data = stream.read(32768)
+                    new_offset = stream.tell()
+            except FileNotFoundError:
+                data, new_offset = b"", offset
+            return {"text": data.decode("utf-8", errors="replace"),
+                    "data_base64": base64.b64encode(data).decode("ascii"), "offset": new_offset,
+                    "state": job.state, "exit_code": job.exit_code, "error": job.error}
+        if action == "stop":
+            self.stopping.set()
+            with self.store.condition:
+                for snapshot in self.store.list_jobs():
+                    self.store.cancel_queued(snapshot["id"])
+                self.store.condition.notify_all()
+            return {"stopping": True}
+        raise ValueError("Unknown action.")
+
+    def _recover_cancelled_blocked(self) -> None:
+        for data in self.store.list_jobs():
+            if data["state"] not in ("blocked", "running") or data["id"] not in self.cancel_ids:
+                continue
+            if self.active_proc is not None:
+                continue
+            job = self.store.get_job(data["id"])
+            try:
+                self.backend.recover_job(job)
+                self.backend.leave_heavy()
+                self.store.update_job(job.id, state="cancelled", finished_at=time.time(), exit_code=130,
+                                      error="Cancelled after reconciling the previous scope.")
+                self.fatal_error = ""
+            except Exception as exc:
+                self.fatal_error = f"Cleanup still blocked: {exc}"
+            finally:
+                self.cancel_ids.discard(job.id)
+
+    def worker(self) -> None:
+        while not self.stopping.is_set():
+            self._recover_cancelled_blocked()
+            try:
+                with self.store.condition:
+                    candidate = self.store.peek_next_job()
+                    if candidate is None:
+                        self.waiting_reason = ""
+                        self.store.condition.wait(timeout=0.5)
+                        continue
+                    memory, reason = self.memory.admit(
+                        candidate.requested_memory_bytes, common_usage=self.backend.common_memory_bytes()
+                    )
+                    if memory is None:
+                        self.waiting_reason = reason
+                        self.store.condition.wait(timeout=0.5)
+                        continue
+                    page = os.sysconf("SC_PAGE_SIZE")
+                    memory = memory // page * page
+                    # An allocation write must not leave a phantom active grant
+                    # if persistence fails before a process can be launched.
+                    self.store.update_job(candidate.id, allocated_memory_bytes=memory)
+                    job = self.store.next_job()
+                    self.waiting_reason = ""
+                self.execute(job, memory)
+            except Exception as exc:
+                self.fatal_error = f"Scheduling stopped: {exc}"
+                # A failed persistence or resource transition must never open a second slot.
+                self.stopping.wait(0.5)
+
+    def execute(self, job, memory: int) -> None:
+        proc = None
+        final_state, code, error = "failed", 125, None
+        try:
+            if self.stopping.is_set() or job.id in self.cancel_ids:
+                self.store.update_job(job.id, state="cancelled", exit_code=130,
+                                      finished_at=time.time(), error="Cancelled before launch.")
+                return
+            self.backend.enter_heavy()
+            # CPU transitions can take time. Measure RAM again immediately
+            # before the command starts; a queued estimate is not a reservation.
+            fresh_memory, reason = self.memory.admit(
+                job.requested_memory_bytes, common_usage=self.backend.common_memory_bytes()
+            )
+            if fresh_memory is None:
+                self.backend.leave_heavy()
+                self.waiting_reason = reason
+                with self.store.condition:
+                    if self.stopping.is_set() or job.id in self.cancel_ids:
+                        self.store.update_job(job.id, state="cancelled", exit_code=130,
+                                              finished_at=time.time(), error="Cancelled before launch.")
+                    else:
+                        self.store.update_job(job.id, state="queued", started_at=None,
+                                              allocated_memory_bytes=None, error=None)
+                return
+            memory = min(memory, fresh_memory)
+            memory = memory // os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PAGE_SIZE")
+            self.store.update_job(job.id, allocated_memory_bytes=memory, started_at=time.time())
+            if self.stopping.is_set() or job.id in self.cancel_ids:
+                self.backend.leave_heavy()
+                self.store.update_job(job.id, state="cancelled", exit_code=130,
+                                      finished_at=time.time(), error="Cancelled before launch.")
+                return
+            began = time.monotonic()
+            proc = self.backend.start_job(job, memory)
+            self.active_proc = proc
+            while proc.poll() is None:
+                if self.stopping.is_set() or job.id in self.cancel_ids:
+                    final_state, code, error = "cancelled", 130, "Cancelled by the user or daemon shutdown."
+                    break
+                if time.monotonic() - began >= job.timeout_seconds:
+                    final_state, code, error = "failed", 124, f"Job exceeded {job.timeout_seconds:g} seconds."
+                    break
+                self.stopping.wait(0.1)
+            else:
+                result = proc.returncode
+                code = result if result >= 0 else 128 - result
+                final_state = "succeeded" if code == 0 else "failed"
+            self.backend.cleanup_job(job, proc, cancel=proc.poll() is None)
+        except Exception as exc:
+            error = f"Execution error: {exc}"
+            try:
+                self.backend.cleanup_job(job, proc, cancel=True)
+            except Exception as cleanup:
+                self.store.update_job(job.id, state="blocked", error=f"{error}; cleanup blocked: {cleanup}")
+                self.fatal_error = str(cleanup)
+                return
+        finally:
+            self.active_proc = None
+            self.cancel_ids.discard(job.id)
+        # Restore the common CPU allowance only after every scoped child has stopped.
+        try:
+            self.backend.leave_heavy()
+            self.store.update_job(
+                job.id, state=final_state, exit_code=code, error=error, finished_at=time.time()
+            )
+        except Exception as exc:
+            self.fatal_error = f"Finalization blocked: {exc}"
+            self.store.update_job(job.id, state="blocked", error=self.fatal_error)
+
+    def serve(self) -> None:
+        daemon = self
+
+        class Handler(socketserver.StreamRequestHandler):
+            def handle(self):
+                self.request.settimeout(10)
+                try:
+                    credentials = self.request.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+                    _, uid, _ = struct.unpack("3i", credentials)
+                    if uid != os.getuid():
+                        raise PermissionError("Only the daemon's user can access this queue.")
+                    raw = self.rfile.readline(MAX_MESSAGE + 1)
+                    if len(raw) > MAX_MESSAGE or not raw.endswith(b"\n"):
+                        raise ValueError("Invalid or oversized request.")
+                    message = json.loads(raw)
+                    if not isinstance(message, dict):
+                        raise ValueError("Request must be an object.")
+                    result = {"ok": True, "result": daemon.handle(message)}
+                except Exception as exc:
+                    result = {"ok": False, "error": str(exc)}
+                self.wfile.write(json.dumps(result, ensure_ascii=False).encode() + b"\n")
+
+        class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+            daemon_threads = True
+            def server_bind(self):
+                super().server_bind()
+                os.chmod(self.server_address, 0o600)
+
+        address = self.state_dir / "queue.sock"
+        if len(os.fsencode(address)) > 100:
+            raise ValueError("Use a shorter state directory (Unix socket path is too long).")
+        address.unlink(missing_ok=True)
+        self.server = Server(str(address), Handler)
+        server_thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        worker_thread = threading.Thread(target=self.worker, daemon=True)
+        server_thread.start()
+        worker_thread.start()
+        previous_handlers = {}
+        if threading.current_thread() is threading.main_thread():
+            for signum in (signal.SIGTERM, signal.SIGINT):
+                previous_handlers[signum] = signal.signal(signum, lambda *_: self.stopping.set())
+        print(f"DevQueue ready: {address} [{self.backend.status()['backend']}]", flush=True)
+        try:
+            while not self.stopping.wait(0.5):
+                pass
+        finally:
+            with self.store.condition:
+                for data in self.store.list_jobs():
+                    self.store.cancel_queued(data["id"])
+                self.store.condition.notify_all()
+            # Never release the policy lock while a cleanup worker can still
+            # own live processes. A service-manager kill is reconciled on restart.
+            worker_thread.join()
+            self.server.shutdown()
+            self.server.server_close()
+            address.unlink(missing_ok=True)
+            if not self.store.has_running():
+                self.backend.leave_heavy()
+            if self.policy_lock is not None:
+                self.policy_lock.close()
+            self.lock_file.close()
+            for signum, previous in previous_handlers.items():
+                signal.signal(signum, previous)

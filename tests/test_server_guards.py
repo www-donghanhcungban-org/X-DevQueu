@@ -1,0 +1,161 @@
+from __future__ import annotations
+
+import io
+import os
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from devqueue.cli import _run
+from devqueue.queueing import QueueStore
+from devqueue.resources import MIB
+from devqueue.server import Daemon
+
+
+class ExecReplaced(BaseException):
+    """Simulate successful exec without allowing a test process replacement."""
+
+
+class ServerGuardTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+
+    @staticmethod
+    def close_locks(daemon) -> None:
+        for name in ("policy_lock", "lock_file"):
+            handle = getattr(daemon, name, None)
+            if handle is not None and not handle.closed:
+                handle.close()
+
+    def bare_daemon(self):
+        daemon = Daemon.__new__(Daemon)
+        daemon.store = QueueStore(self.root / "queue")
+        daemon.backend = mock.Mock(spec=[
+            "enter_heavy", "leave_heavy", "start_job", "cleanup_job",
+            "recover_job", "common_memory_bytes",
+        ])
+        daemon.backend.common_memory_bytes.return_value = 100 * MIB
+        daemon.memory = mock.Mock(spec=["admit"])
+        daemon.stopping = threading.Event()
+        daemon.cancel_ids = set()
+        daemon.waiting_reason = ""
+        daemon.fatal_error = ""
+        daemon.active_proc = None
+        return daemon
+
+    def test_global_production_lock_covers_different_state_directories(self) -> None:
+        first = Daemon.__new__(Daemon)
+        second = Daemon.__new__(Daemon)
+        self.addCleanup(self.close_locks, first)
+        self.addCleanup(self.close_locks, second)
+        with mock.patch("devqueue.server.Path.home", return_value=self.root / "home"), \
+                mock.patch("devqueue.server.SystemdBackend", autospec=True) as backend:
+            Daemon.__init__(first, self.root / "state-a", "systemd", {})
+            with self.assertRaisesRegex(RuntimeError, "already controls.*CPU policy"):
+                Daemon.__init__(second, self.root / "state-b", "systemd", {})
+            # The second daemon must stop before touching the shared slices.
+            self.assertEqual(backend.call_count, 1)
+            self.assertFalse(first.policy_lock.closed)
+            self.assertTrue((self.root / "home/.local/state/devqueue-policy/policy.lock").is_file())
+
+    def test_nested_grant_requires_matching_actual_scope_even_with_test_environment(self) -> None:
+        job_id = "a" * 32
+        unit = f"devqueue-job-{job_id}.scope"
+        job = {"id": job_id, "unit": unit, "state": "running"}
+        args = SimpleNamespace(
+            command=["--", "python3", "-c", "pass"], detach=False,
+            session=None, memory=None, timeout=30,
+        )
+
+        def response(state, request):
+            if request["action"] == "get":
+                return dict(job)
+            if request["action"] == "status":
+                return {"policy": {"backend": "systemd"}}
+            raise AssertionError("A nested command must not create a second queue entry")
+
+        cases = (
+            ("wrong scope", "0::/user.slice/devqueue-common.slice/session.scope\n", False, False),
+            ("matching scope", f"0::/user.slice/devqueue.slice/devqueue-heavy.slice/{unit}\n", False, True),
+            ("forged test flag", "0::/user.slice/devqueue-common.slice/session.scope\n", True, False),
+        )
+        for name, membership, test_flag, accepted in cases:
+            environment = {"DEVQUEUE_JOB_ID": job_id}
+            if test_flag:
+                environment["DEVQUEUE_TEST_MODE"] = "1"
+            with self.subTest(name=name), \
+                    mock.patch.dict(os.environ, environment, clear=True), \
+                    mock.patch("devqueue.cli.rpc", side_effect=response), \
+                    mock.patch("devqueue.cli.Path.read_text", return_value=membership), \
+                    mock.patch("devqueue.cli.sys.stderr", new_callable=io.StringIO), \
+                    mock.patch("devqueue.cli.os.execvpe", side_effect=ExecReplaced) as execute:
+                if accepted:
+                    with self.assertRaises(ExecReplaced):
+                        _run(self.root, args)
+                    execute.assert_called_once_with("python3", ["python3", "-c", "pass"], environment)
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "does not match.*cgroup"):
+                        _run(self.root, args)
+                    execute.assert_not_called()
+
+    def test_prelaunch_cancel_returns_130_without_starting_a_process(self) -> None:
+        daemon = self.bare_daemon()
+        job = daemon.store.add_job("A", ["true"], str(self.root), {}, 512 * MIB)
+        daemon.store.next_job()
+        daemon.cancel_ids.add(job.id)
+        daemon.execute(job, 512 * MIB)
+        daemon.backend.start_job.assert_not_called()
+        daemon.backend.enter_heavy.assert_not_called()
+        daemon.backend.cleanup_job.assert_not_called()
+        daemon.memory.admit.assert_not_called()
+        self.assertEqual((job.state, job.exit_code), ("cancelled", 130))
+        self.assertIsNotNone(job.finished_at)
+        self.assertFalse(daemon.store.has_running())
+
+    def test_new_memory_shortage_after_cpu_transition_requeues_without_launch(self) -> None:
+        daemon = self.bare_daemon()
+        job = daemon.store.add_job("A", ["true"], str(self.root), {}, 512 * MIB)
+        transitioned = False
+
+        def enter_heavy():
+            nonlocal transitioned
+            transitioned = True
+
+        def admit(requested, common_usage=0):
+            self.assertEqual(common_usage, 100 * MIB)
+            return (None, "Waiting: memory was consumed during the CPU transition.") if transitioned else (512 * MIB, "")
+
+        daemon.backend.enter_heavy.side_effect = enter_heavy
+        daemon.memory.admit.side_effect = admit
+        initial, _ = daemon.memory.admit(
+            job.requested_memory_bytes, common_usage=daemon.backend.common_memory_bytes()
+        )
+        daemon.store.update_job(job.id, allocated_memory_bytes=initial)
+        daemon.store.next_job()
+        daemon.execute(job, initial)
+        daemon.backend.start_job.assert_not_called()
+        daemon.backend.cleanup_job.assert_not_called()
+        daemon.backend.enter_heavy.assert_called_once_with()
+        daemon.backend.leave_heavy.assert_called_once_with()
+        self.assertEqual(daemon.memory.admit.call_count, 2)
+        self.assertEqual(job.state, "queued")
+        self.assertIsNone(job.started_at)
+        self.assertIsNone(job.allocated_memory_bytes)
+        self.assertIsNone(job.finished_at)
+        self.assertFalse(daemon.store.has_running())
+        self.assertIn("memory was consumed", daemon.waiting_reason)
+        # Only CPU-lane transitions and accounting were requested from the
+        # backend; no existing process was stopped or memory limit reduced.
+        self.assertEqual(
+            [call[0] for call in daemon.backend.mock_calls],
+            ["common_memory_bytes", "enter_heavy", "common_memory_bytes", "leave_heavy"],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

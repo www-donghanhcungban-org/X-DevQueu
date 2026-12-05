@@ -1,0 +1,38 @@
+# Python caches and local environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Build outputs
+build/
+dist/
+*.egg-info/
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+
+# Runtime state when a custom state directory is kept in the checkout
+/state/
+/.devqueue-state/
+/logs/
+/launchers/
+/jobs.json
+/daemon.lock
+/policy.lock
+/queue.sock
+*.log
+*.sock
+
+# Editor and operating-system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

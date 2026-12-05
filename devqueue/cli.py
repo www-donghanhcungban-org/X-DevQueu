@@ -1,0 +1,259 @@
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from . import __version__
+from .backend import PlainBackend, SystemdBackend, diagnose
+from .common import human_bytes, load_config, rpc, state_directory
+from .queueing import TERMINAL_STATES
+from .resources import parse_size
+
+
+def parser() -> argparse.ArgumentParser:
+    result = argparse.ArgumentParser(
+        prog="devq", description="Fair heavy-job queue for Ubuntu/WSL: 70% heavy, 30% common."
+    )
+    result.add_argument("--version", action="version", version=f"DevQueue {__version__}")
+    result.add_argument("--state-dir", help="Queue state directory; shared by all participating sessions.")
+    sub = result.add_subparsers(dest="action", required=True)
+    sub.add_parser("doctor", help="Inspect WSL/systemd/cgroup prerequisites without changing them.")
+    serve = sub.add_parser("serve", help="Run the local daemon in the foreground.")
+    serve.add_argument("--backend", choices=("systemd", "plain-test"), default="systemd",
+                       help="plain-test is exclusively for logic tests: no resource enforcement.")
+    run = sub.add_parser("run", help="Queue a noninteractive heavy command, stream logs, return its exit code.")
+    run.add_argument("--session")
+    run.add_argument("--memory", type=parse_size, help="Required maximum RAM, e.g. 4G; queues until it fits.")
+    run.add_argument("--timeout", type=float, default=1800, help="Execution timeout in seconds; excludes queue wait.")
+    run.add_argument("--detach", action="store_true", help="Submit and print the job ID without waiting.")
+    run.add_argument("command", nargs=argparse.REMAINDER)
+    session = sub.add_parser("session", help="Start a common terminal/agent in the shared CPU group.")
+    session.add_argument("--name", required=True)
+    session.add_argument("command", nargs=argparse.REMAINDER)
+    status = sub.add_parser("status", help="Show job queue and both resource budgets.")
+    status.add_argument("--json", action="store_true")
+    status.add_argument("--watch", action="store_true")
+    logs = sub.add_parser("logs")
+    logs.add_argument("id")
+    logs.add_argument("--follow", action="store_true")
+    cancel = sub.add_parser("cancel")
+    cancel.add_argument("id")
+    sub.add_parser("stop", help="Cancel queued/active jobs, restore the common CPU budget, stop daemon.")
+    sub.add_parser("service-install", help="Install and start a user systemd service.")
+    sub.add_parser("service-uninstall", help="Stop/remove only the DevQueue user service.")
+    dashboard = sub.add_parser("dashboard", help="Serve a read-only dashboard on 127.0.0.1.")
+    dashboard.add_argument("--port", type=int, default=8765)
+    return result
+
+
+def _command(arguments: list[str]) -> list[str]:
+    command = arguments[1:] if arguments and arguments[0] == "--" else arguments
+    if not command:
+        raise ValueError("Provide a command after --.")
+    return command
+
+
+def _print_status(data: dict) -> None:
+    policy, memory = data["policy"], data["memory"]
+    print(f"DevQueue {data['version']} | {policy['backend']}")
+    print(f"CPU: heavy {policy['heavy_cpu_percent']}% | common {policy['common_cpu_percent']}%")
+    print(
+        f"RAM: available {human_bytes(memory['available'])} | "
+        f"heavy budget {human_bytes(memory['heavy_cap'])} | "
+        f"common budget {human_bytes(memory['common_cap'])} | reserve {human_bytes(memory['reserve'])}"
+    )
+    if data.get("waiting_reason"):
+        print(f"WAITING: {data['waiting_reason']}")
+    if data.get("error"):
+        print(f"BLOCKED: {data['error']}")
+    print()
+    for job in data["jobs"][:30]:
+        print(f"{job['id']}  {job['state']:<11} {job['session']:<14} {shlex.join(job['command'])}")
+    if not data["jobs"]:
+        print("No jobs yet.")
+
+
+def _follow(state: Path, job_id: str, wait: bool = True) -> int:
+    offset = 0
+    last_state = None
+    cancelling = False
+    while True:
+        try:
+            data = rpc(state, {"action": "logs", "id": job_id, "offset": offset})
+            if data["text"]:
+                binary = getattr(sys.stdout, "buffer", None)
+                if binary is not None and "data_base64" in data:
+                    binary.write(base64.b64decode(data["data_base64"]))
+                    binary.flush()
+                else:
+                    sys.stdout.write(data["text"])
+                    sys.stdout.flush()
+            offset = data["offset"]
+            if wait and data["state"] != last_state:
+                print(f"[devq] {job_id}: {data['state']}", file=sys.stderr)
+                last_state = data["state"]
+            if data["state"] in TERMINAL_STATES and not data["text"]:
+                if data.get("error"):
+                    print(f"[devq] {data['error']}", file=sys.stderr)
+                return data["exit_code"] if data["exit_code"] is not None else (
+                    130 if data["state"] == "cancelled" else 125
+                )
+            if not wait and not data["text"]:
+                return 0
+            if data["state"] == "blocked":
+                print(f"[devq] Resource cleanup is blocked: {data.get('error')}", file=sys.stderr)
+                return 125
+            time.sleep(0.15 if wait else 0)
+        except KeyboardInterrupt:
+            if not wait:
+                return 130
+            if cancelling:
+                print(f"\n[devq] Stopped following; cleanup continues. Job: {job_id}", file=sys.stderr)
+                return 130
+            cancelling = True
+            print("\n[devq] Cancelling and waiting for scoped children to stop...", file=sys.stderr)
+            rpc(state, {"action": "cancel", "id": job_id})
+
+
+def _run(state: Path, args) -> int:
+    command = _command(args.command)
+    inherited = os.environ.get("DEVQUEUE_JOB_ID")
+    if inherited:
+        job = rpc(state, {"action": "get", "id": inherited})
+        if job["state"] != "running":
+            raise RuntimeError("The inherited heavy-job grant is no longer active.")
+        policy = rpc(state, {"action": "status"})["policy"]
+        if policy["backend"] != "plain-test":
+            membership = Path("/proc/self/cgroup").read_text()
+            if not any(
+                line.startswith("0::") and job["unit"] in Path(line[3:]).parts
+                for line in membership.splitlines()
+            ):
+                raise RuntimeError("Inherited job ID does not match this process's cgroup.")
+        if args.detach:
+            raise ValueError("A nested job must stay inside the existing grant; --detach is not supported.")
+        print("[devq] Nested command uses the existing CPU/RAM grant and deadline.", file=sys.stderr)
+        # Replace this nested wrapper; the original cgroup and environment stay in effect.
+        os.execvpe(command[0], command, dict(os.environ))
+    job = rpc(state, {
+        "action": "submit", "session": args.session or os.environ.get("DEVQUEUE_SESSION", "default"),
+        "command": command, "cwd": os.getcwd(), "env": dict(os.environ),
+        "memory_bytes": args.memory, "timeout": args.timeout,
+    })
+    if args.detach:
+        print(job["id"])
+        return 0
+    print(f"[devq] Registered {job['id']} in session {job['session']}.", file=sys.stderr)
+    return _follow(state, job["id"])
+
+
+def _unit_escape(value: str, executable: bool = False) -> str:
+    value = value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
+    if executable:
+        value = value.replace("$", "$$")
+    return '"' + value + '"'
+
+
+def _service(state: Path, install: bool) -> int:
+    tool = shutil.which("systemctl")
+    if not tool:
+        raise RuntimeError("systemctl is unavailable. Enable systemd in Ubuntu WSL first.")
+    root = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "systemd/user"
+    unit = root / "devqueue.service"
+    marker = "# Managed by DevQueue"
+    if unit.is_symlink() or (unit.exists() and not unit.read_text().startswith(marker)):
+        raise RuntimeError(f"Refusing to replace an unrelated unit: {unit}")
+    if install:
+        root.mkdir(parents=True, exist_ok=True)
+        source = Path(__file__).resolve().parent.parent
+        text = "\n".join([
+            marker,
+            "[Unit]", "Description=DevQueue local development scheduler",
+            "[Service]", "Type=simple",
+            "Environment=" + _unit_escape("PYTHONPATH=" + str(source)),
+            "Environment=PYTHONUNBUFFERED=1",
+            "ExecStart=" + " ".join(_unit_escape(x, True) for x in
+                [sys.executable, "-m", "devqueue", "--state-dir", str(state), "serve"]),
+            "Restart=on-failure", "RestartSec=2", "TimeoutStopSec=45", "UMask=0077",
+            "[Install]", "WantedBy=default.target", "",
+        ])
+        temporary = unit.with_suffix(".service.tmp")
+        temporary.write_text(text)
+        temporary.chmod(0o600)
+        temporary.replace(unit)
+        subprocess.run([tool, "--user", "daemon-reload"], check=True)
+        subprocess.run([tool, "--user", "enable", "--now", "devqueue.service"], check=True)
+        print("DevQueue user service installed. Check: devq status")
+    else:
+        if not unit.exists():
+            print("No DevQueue user service is installed.")
+            return 0
+        subprocess.run([tool, "--user", "disable", "--now", "devqueue.service"], check=True)
+        unit.unlink()
+        subprocess.run([tool, "--user", "daemon-reload"], check=True)
+        print("DevQueue user service removed; saved job metadata/logs retained.")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parser().parse_args(argv)
+    state = state_directory(args.state_dir)
+    try:
+        if args.action == "doctor":
+            result = diagnose()
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0 if result["ready"] else 2
+        if args.action == "serve":
+            from .server import Daemon
+            Daemon(state, args.backend, load_config()).serve()
+            return 0
+        if args.action == "run":
+            return _run(state, args)
+        if args.action == "session":
+            if os.environ.get("DEVQUEUE_JOB_ID"):
+                raise ValueError("Start common sessions outside a heavy job, so each resource grant stays scoped.")
+            status = rpc(state, {"action": "status"})
+            backend_class = PlainBackend if status["policy"]["backend"] == "plain-test" else SystemdBackend
+            return backend_class(state, load_config()).run_common(args.name, _command(args.command))
+        if args.action == "status":
+            while True:
+                data = rpc(state, {"action": "status"})
+                if args.watch and sys.stdout.isatty():
+                    print("\033[2J\033[H", end="")
+                if args.json:
+                    print(json.dumps(data, ensure_ascii=False, indent=2))
+                else:
+                    _print_status(data)
+                if not args.watch:
+                    return 0
+                time.sleep(1)
+        if args.action == "logs":
+            return _follow(state, args.id, wait=args.follow)
+        if args.action == "cancel":
+            result = rpc(state, {"action": "cancel", "id": args.id})
+            print(f"{result['id']}: {result['state']} (cancellation requested)")
+            return 0
+        if args.action == "stop":
+            rpc(state, {"action": "stop"})
+            print("Stopping; active job cleanup will finish before the queue closes.")
+            return 0
+        if args.action in ("service-install", "service-uninstall"):
+            return _service(state, args.action == "service-install")
+        if args.action == "dashboard":
+            from .dashboard import serve_dashboard
+            serve_dashboard(state, args.port)
+            return 0
+    except KeyboardInterrupt:
+        return 130
+    except (Exception, ) as exc:
+        print(f"devq: {exc}", file=sys.stderr)
+        return 1
+    return 0
