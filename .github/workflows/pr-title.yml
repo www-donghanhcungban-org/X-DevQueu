@@ -1,0 +1,24 @@
+name: pr-title
+on:
+  pull_request: { types: [opened, edited, synchronize, reopened] }
+permissions:
+  contents: read
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  title:
+    name: pr-title
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Tiêu đề PR theo Conventional Commits, ≤ 100 ký tự (thành tiêu đề squash)
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          LC_ALL: C.UTF-8
+        run: |
+          if [[ "$AUTHOR" == *"[bot]" ]] || [[ "$TITLE" == 'Revert "'* ]]; then echo "bỏ qua (bot/revert)"; exit 0; fi
+          if ! printf '%s' "$TITLE" | grep -Eq '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: .+$' || [ "${#TITLE}" -gt 100 ]; then
+            echo "::error::Tiêu đề PR phải dạng '<type>(scope): mô tả' và ≤ 100 ký tự: $TITLE"; exit 1
+          fi

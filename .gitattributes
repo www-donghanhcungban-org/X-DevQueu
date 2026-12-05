@@ -1,0 +1,7 @@
+# Mặc định chuẩn hoá xuống LF; script và hook bắt buộc LF (CRLF làm hỏng bash/python shebang).
+* text=auto eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+git-hooks/* text eol=lf
+*.png binary
+*.jpg binary

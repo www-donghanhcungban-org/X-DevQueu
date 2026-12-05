@@ -36,3 +36,6 @@ dist/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Base-AI-Coding local state
+.baseline-state/

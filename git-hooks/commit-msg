@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# baseline-file: base-ai-coding
+# base-ai-coding-git-hook v1 — commit-msg: Conventional Commits, subject ≤ 100 ký tự.
+set -euo pipefail
+subject=$(head -n1 "$1")
+case "$subject" in Merge\ *|Revert\ *|fixup!*|squash!*) exit 0;; esac
+re='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: .+'
+if ! printf '%s' "$subject" | grep -Eq "$re"; then
+  echo "✗ commit-msg: cần dạng 'type(scope): mô tả' (feat|fix|docs|refactor|test|chore|ci…)" >&2; exit 1
+fi
+# Đếm KÝ TỰ bằng python3 (wc -m dưới locale POSIX/C đếm byte → tiếng Việt có dấu bị tính dài gấp rưỡi).
+# Không có python3 → wc -m dưới C.UTF-8 (máy thiếu locale đó thì đếm byte: chặt hơn, nhưng không bỏ qua phép kiểm).
+len=$(python3 -c 'import sys; print(len(sys.argv[1]))' "$subject" 2>/dev/null) || len=$(printf '%s' "$subject" | LC_ALL=C.UTF-8 wc -m)
+len=${len//[[:space:]]/}
+case "$len" in ''|*[!0-9]*) len=999;; esac  # đầu ra lạ → coi như quá dài (fail-closed)
+if [ "$len" -gt 100 ]; then
+  echo "✗ commit-msg: subject > 100 ký tự" >&2; exit 1
+fi
