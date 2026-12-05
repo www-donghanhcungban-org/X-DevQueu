@@ -123,6 +123,18 @@ class MinAgeAndThresholdTests(unittest.TestCase):
         self.assertEqual([g["name"] for g in self.run_sample({1: 60.0, 2: 60.0})["groups"]], ["young", "old"])
         self.assertEqual(outside.sample.__defaults__[1], 50.0)
 
+    def test_idle_memory_hog_is_reported_and_small_idle_process_is_not(self):
+        big, small = 5 * 2 ** 30, 100 * 2 ** 20
+        before = {1: (0, "0::/a", "hog", "hog", big), 2: (0, "0::/a", "tiny", "tiny", small)}
+        after = {1: (0, "0::/a", "hog", "hog", big), 2: (0, "0::/a", "tiny", "tiny", small)}
+        with mock.patch.object(outside, "_snapshot", side_effect=[before, after]), \
+                mock.patch.object(outside, "_age", return_value=60.0), \
+                mock.patch.object(outside.time, "sleep"):
+            data = outside.sample(1.0)
+        self.assertEqual([g["name"] for g in data["groups"]], ["hog"])
+        self.assertIn("5.0GiB", outside.summary_line(data))
+        self.assertNotIn("GiB", outside.summary_line({"outside_cpu_percent": 90.0, "groups": [group(1)]}))
+
     def test_real_age_of_this_process_and_vanished_pid(self):
         self.assertGreaterEqual(outside._age(os.getpid()), 0.0)
         self.assertIsNone(outside._age(999999999))
