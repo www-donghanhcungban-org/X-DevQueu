@@ -69,7 +69,7 @@ python3 --version
 systemctl --user status
 ```
 
-Cần Python **3.10 trở lên**, systemd user manager hoạt động và các bộ điều khiển cgroups được phép sử dụng. `devq doctor` sẽ kiểm tra môi trường thực tế sau khi cài.
+Cần Python **3.10 trở lên** (CI kiểm tra 3.10–3.15 và theo dõi 3.16 alpha), systemd user manager hoạt động và các bộ điều khiển cgroups được phép sử dụng. `devq doctor` sẽ kiểm tra môi trường thực tế sau khi cài.
 
 Nếu systemd chưa bật, mở `/etc/wsl.conf` trong Ubuntu và **gộp** thiết lập sau vào cấu hình đang có:
 

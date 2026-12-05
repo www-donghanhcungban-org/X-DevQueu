@@ -230,7 +230,8 @@ def verify(args) -> int:
         require(config and config.get("enabled") and config.get("rc_file") == str(rc_file),
                 "Auto mode was not enabled for the isolated Bash configuration.")
         shim_dir = Path(config["shim_dir"])
-        require((shim_dir / "npm").is_file() and (shim_dir / "git").is_file(), "Expected managed npm/git shims are missing.")
+        require((shim_dir / "npm").is_file(), "Expected managed npm shim is missing.")
+        require(not (shim_dir / "git").exists(), "git must not be shimmed unless a custom rule registers it.")
         require(hook.read_bytes() == hook_bytes, "Enabling auto mode changed an existing Git hook.")
 
         arguments = {
