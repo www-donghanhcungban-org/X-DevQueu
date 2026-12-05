@@ -1,0 +1,285 @@
+# DevQueue WSL — hàng đợi test/build theo nguyên tắc 70/30
+
+DevQueue dành cho các phiên lập trình chạy trong **cùng một tài khoản Ubuntu trên WSL 2**. Các tác vụ nặng đăng ký trước khi chạy, đợi đến lượt, rồi chạy trong một nhóm tiến trình riêng. Editor, terminal và agent của những phiên khác vẫn hoạt động trong nhóm chung.
+
+## Chính sách 70/30 theo CPU và RAM
+
+| Trạng thái | CPU của tác vụ nặng | CPU của tổng nhóm chung | Xét cấp RAM |
+| --- | --- | --- | --- |
+| Có tác vụ nặng đang chạy | Tối đa **70%** | Dùng chung tối đa **30%** | Ngân sách **70% nặng / 30% chung** sau dự phòng |
+| Không có tác vụ nặng đang chạy | Không chiếm lượt | Tối đa **100%** | Nhóm chung dùng ngân sách khả dụng **100%** |
+
+Mỗi thời điểm có **một tác vụ nặng**. Lượt tiếp theo được chọn công bằng giữa các phiên; trong một phiên, tác vụ giữ thứ tự gửi. Tác vụ đang chạy tiếp tục đến khi xong, lỗi, bị hủy hoặc hết thời gian cho phép. DevQueue không chia nhỏ một lượt thành các khoảng dừng/chạy liên tục.
+
+Quy tắc được xét theo **cả hai tài nguyên**: chỉ cấp lượt khi có lượt CPU và đủ ngân sách RAM. Điều kiện nào chặn trước thì tác vụ chờ điều kiện đó. RAM của các phiên đang chạy không bị cắt để ép nhường cho một yêu cầu mới.
+
+Với CPU, đây là **trần thời gian CPU**, tính trên năng lực CPU mà tiến trình điều phối thấy trong WSL. Ví dụ, với 8 CPU logic khả dụng, nhóm nặng có trần tương đương 5,6 CPU và nhóm chung có trần tương đương 2,4 CPU. Một chương trình chỉ dùng được một luồng vẫn chỉ có thể sử dụng năng lực mà chương trình đó khai thác được.
+
+Trong lúc có tác vụ nặng, trần CPU 70% vẫn được giữ ngay cả khi nhóm chung đang rảnh. Khi lượt nặng kết thúc và nhóm tiến trình của nó đã được dọn, nhóm chung trở lại 100%.
+
+Với RAM, tỷ lệ 70/30 là **ngân sách khi xét cấp lượt**, kèm trần bộ nhớ cho tác vụ nặng mới. Nhóm chung đang dùng quá phần 30% thì tác vụ nặng phải chờ. DevQueue không hạ trần RAM của các tiến trình chung đang chạy. Vì các tiến trình đó vẫn có thể tăng bộ nhớ sau khi cấp lượt, bản đầu không cam kết tỷ lệ sử dụng RAM thực tế luôn giữ đúng 70/30 từng thời điểm; phần này được theo dõi và hiển thị để quyết định lượt kế tiếp. Chi tiết nằm ở mục bộ nhớ bên dưới.
+
+**Phạm vi áp dụng:** các phiên mở bằng `devq session` và tác vụ gửi bằng `devq run`. Tiến trình Windows, dịch vụ WSL ngoài các nhóm này, tài khoản Linux khác và distro WSL khác không tự nằm trong hạn mức. Chúng vẫn có thể tranh chấp tài nguyên vật lý với DevQueue. Hai tỷ lệ trên là giới hạn trong phạm vi quản lý, không phải cam kết độc quyền 70%/30% CPU của cả máy Windows.
+
+## 1. Kiểm tra WSL và Ubuntu
+
+Trong **PowerShell của Windows**:
+
+```powershell
+wsl --list --verbose
+wsl --version
+```
+
+Distro Ubuntu cần chạy với `VERSION 2`. DevQueue dùng systemd và cgroups v2 trong Linux; WSL 1 không phải môi trường đích.
+
+Trong **Ubuntu**:
+
+```bash
+python3 --version
+systemctl --user status
+```
+
+Cần Python **3.10 trở lên**, systemd user manager hoạt động và các bộ điều khiển cgroups được phép sử dụng. `devq doctor` sẽ kiểm tra môi trường thực tế sau khi cài.
+
+Nếu systemd chưa bật, mở `/etc/wsl.conf` trong Ubuntu và **gộp** thiết lập sau vào cấu hình đang có:
+
+```ini
+[boot]
+systemd=true
+```
+
+Giữ nguyên các mục cấu hình khác; nếu đã có `[boot]`, thêm hoặc sửa khóa `systemd` trong mục đó. Sau khi hoàn tất công việc đang chạy ở các distro, thực hiện trong PowerShell:
+
+```powershell
+wsl --shutdown
+```
+
+Lệnh này dừng toàn bộ phiên WSL đang chạy. Mở lại Ubuntu rồi kiểm tra systemd. Microsoft hướng dẫn thiết lập tại [Use systemd to manage Linux services with WSL](https://learn.microsoft.com/en-us/windows/wsl/systemd).
+
+Ngân sách CPU/RAM tổng mà Windows cấp cho WSL được cấu hình ở WSL Settings hoặc `.wslconfig`. DevQueue chia 70/30 bên trong ngân sách đó; DevQueue không tự thay đổi cấu hình WSL của Windows. Xem [Advanced settings configuration in WSL](https://learn.microsoft.com/en-us/windows/wsl/wsl-config).
+
+## 2. Cài DevQueue
+
+Giải nén gói mã nguồn vào một thư mục trong Ubuntu, ví dụ `~/tools/devqueue-wsl`, rồi mở terminal tại thư mục đó:
+
+```bash
+python3 install.py
+export PATH="$HOME/.local/bin:$PATH"
+devq doctor
+```
+
+Trình cài không cần `sudo`, không tải thư viện từ mạng và không sửa project. Mã ứng dụng nằm trong `~/.local/share/devqueue/app`; lệnh chạy nằm trong `~/.local/bin/devq`. Nếu cần, thêm thư mục `~/.local/bin` vào `PATH` trong cấu hình shell của bạn.
+
+Để cài ở vị trí khác:
+
+```bash
+python3 install.py --prefix "$HOME/tools/devqueue-install"
+```
+
+Đường dẫn `bin` của prefix đó cần có trong `PATH`. Trình cài chỉ thay thế bản cài DevQueue có dấu nhận diện của chính nó, và từ chối ghi đè một chương trình khác mang tên `devq`.
+
+## 3. Khởi động bộ điều phối
+
+Chạy nền bằng dịch vụ systemd của người dùng:
+
+```bash
+devq service-install
+```
+
+Hoặc để chạy trực tiếp trong một terminal riêng:
+
+```bash
+devq serve
+```
+
+Chọn một cách chạy. Với backend systemd, mỗi tài khoản trong distro chỉ có **một bộ điều phối chính sách CPU đang hoạt động**, kể cả khi thử dùng các giá trị `--state-dir` khác nhau. Điều này tránh hai bộ điều phối cùng sửa nhóm CPU 70/30. Nếu dịch vụ đã chạy, không cần mở thêm một bản `serve`.
+
+Nếu kiểm tra cgroups hoặc quyền điều khiển CPU không đạt, bản chạy chính thức sẽ báo lỗi. Chế độ thử nghiệm hàng đợi không được tự chọn thay thế cho việc áp hạn mức.
+
+## 4. Đưa các phiên lập trình vào nhóm chung
+
+Trong terminal thứ nhất:
+
+```bash
+devq session --name A -- bash
+```
+
+Trong terminal thứ hai:
+
+```bash
+devq session --name B -- bash
+```
+
+Chạy công cụ lập trình, agent hoặc lệnh nhẹ bên trong các shell này. Tên phiên được truyền qua biến môi trường nên những lệnh gửi sau đó có thể tự biết thuộc phiên nào.
+
+Các terminal hoặc chương trình mở trước đó không tự chuyển vào nhóm chung. Nếu IDE có backend chạy sẵn, cần khởi chạy backend tương ứng trong phạm vi quản lý; chỉ mở một shell mới không di chuyển các tiến trình IDE đã có.
+
+## 5. Gửi tác vụ nặng
+
+Trong phiên A:
+
+```bash
+devq run -- npm test
+```
+
+Trong phiên B:
+
+```bash
+devq run -- npm run build
+```
+
+Ví dụ giới hạn một tác vụ ở 4 GiB bộ nhớ và 15 phút chạy:
+
+```bash
+devq run --session A --memory 4G --timeout 900 -- npm test
+```
+
+Phần sau `--` được truyền thành danh sách đối số, không được nối thành một câu lệnh shell. Nếu cần toán tử shell, yêu cầu shell một cách rõ ràng:
+
+```bash
+devq run -- bash -lc 'npm run lint && npm test'
+```
+
+`devq run` hiển thị trạng thái chờ, truyền log ra terminal và trả mã thoát của tác vụ. Những tác vụ nặng này cần chạy **không tương tác**: chúng không nhận bàn phím từ terminal. Với commit, tích hợp các bước kiểm tra nặng trong Git hook theo phần dưới; trình soạn thông điệp commit vẫn có thể chạy ở phiên thông thường.
+
+Để gửi yêu cầu rồi trả terminal ngay, dùng `--detach`:
+
+```bash
+devq run --detach --session A --memory 4G -- npm test
+```
+
+Lệnh in mã tác vụ để xem bằng `devq status`, `devq logs JOB_ID --follow` hoặc hủy bằng `devq cancel JOB_ID`. Bộ điều phối giữ vòng đời tác vụ sau khi lệnh gửi đã thoát.
+
+Một tác vụ có thể gọi tiếp `devq run` từ bên trong, chẳng hạn test gọi một script kiểm tra khác. Lời gọi đó dùng chung lượt và nhóm tài nguyên đang có. Nó không xin lượt mới rồi tự chờ chính mình.
+
+### Bộ nhớ và thời gian chạy
+
+CPU và RAM cùng tham gia quyết định cấp lượt. Với RAM, nguyên tắc là **không cắt RAM của những phiên đang chạy; chỉ cấp ngân sách mới trong phần bộ nhớ còn khả dụng lúc xét lượt**.
+
+- Ngân sách bộ nhớ được tính trên tổng bộ nhớ có thể dùng trong phạm vi WSL/cgroup sau phần dự phòng. Phần nặng là **70%**, phần chung là **30%**.
+- Nếu nhóm chung hiện dùng quá phần 30%, tác vụ nặng tiếp tục đợi, kể cả khi CPU đang rảnh. DevQueue không hạ trần RAM hoặc buộc các phiên đang chạy nhả bộ nhớ để đáp ứng yêu cầu mới.
+- Trước mỗi lượt, bộ điều phối đọc lại `MemAvailable` của Linux, mức dùng RAM của nhóm chung và dung lượng còn lại theo giới hạn cgroup áp dụng. Ngân sách mới phải nằm trong phần còn có thể cấp sau dự phòng và phần 30% còn cần để lại cho nhóm chung.
+- Khi đặt `--memory`, giá trị đó vừa là ngân sách cần có trước lúc bắt đầu, vừa là trần bộ nhớ cho nhóm tiến trình của tác vụ. Yêu cầu vượt phần 70% được từ chối kèm lý do; thiếu bộ nhớ tạm thời thì tiếp tục chờ.
+- Nếu không đặt `--memory`, bộ điều phối tính ngân sách lúc cấp lượt theo phần khả dụng ở trên và không vượt phần 70% của nhóm nặng.
+- Phần dự phòng mặc định là giá trị lớn hơn giữa 512 MiB và 10% tổng bộ nhớ hiệu lực. Cần ít nhất 256 MiB có thể cấp cho một tác vụ mặc định.
+- Trần bộ nhớ chỉ đặt cho **nhóm tác vụ nặng mới** bằng `MemoryMax`. Ngân sách đã cấp cho tác vụ được giữ ổn định trong lượt đó; DevQueue không đặt `MemoryHigh` để điều tiết hoặc hạ hạn mức RAM của nhóm chung. Tiến trình vượt trần của chính tác vụ có thể bị Linux kết thúc; xem log và gửi lại với ngân sách phù hợp.
+- Timeout mặc định là 1.800 giây, tính từ khi bắt đầu thực thi; `--timeout` có thể thay đổi cho từng tác vụ.
+
+Một tác vụ ở đầu hàng đợi cần nhiều RAM có thể tiếp tục chờ dù có các tác vụ nhỏ hơn đằng sau. Có thể hủy yêu cầu đó và gửi lại với ngân sách phù hợp; DevQueue không tự thay đổi yêu cầu đã gửi.
+
+Ví dụ: nếu ngân sách sau dự phòng là 10 GiB, phần nặng tối đa 7 GiB và phần chung 3 GiB. Nếu nhóm chung đang dùng 4 GiB, tác vụ nặng chờ cho đến khi mức dùng chung giảm phù hợp. Nếu đã đạt điều kiện nhưng chỉ còn đủ ngân sách cấp thêm 5 GiB sau khi để lại phần chung, tác vụ yêu cầu 6 GiB vẫn chờ.
+
+`MemAvailable` là ước lượng của hệ điều hành tại thời điểm đọc, và trần cgroup không có nghĩa khóa sẵn các trang RAM vật lý. DevQueue kiểm tra trước khi cấp, dành phần dự phòng và không cấp trùng ngân sách cho nhiều tác vụ nặng cùng lúc. RAM của tiến trình chung cũng như những chương trình Windows/WSL ngoài phạm vi quản lý có thể tăng sau đó. Để giữ nguyên RAM của tiến trình đang chạy, bản đầu không cưỡng ép mức dùng RAM thực tế về 30% trong lúc tác vụ nặng đang chạy; nó theo dõi áp lực và ngăn cấp thêm công việc khi thiếu bộ nhớ.
+
+## 6. Tự đăng ký test/build và hook commit
+
+Điểm tích hợp là lệnh thực thi tác vụ. Sau khi scripts hoặc hooks gọi qua `devq run`, bạn sử dụng lệnh test/build/commit như thường lệ; việc đăng ký vào hàng đợi diễn ra tự động.
+
+Ví dụ, giữ lệnh test thật ở script `test:raw`, rồi cho script `test` gọi:
+
+```json
+{
+  "scripts": {
+    "test:raw": "node --test",
+    "test": "devq run -- npm run test:raw"
+  }
+}
+```
+
+Thay `node --test` bằng lệnh test hiện có của project. Giữ nguyên những scripts khác. Cần tách lệnh thật ra khỏi script bọc để tránh một script tự gọi lại chính nó.
+
+Đối với commit, có thể cho bước lint/test trong hook hiện có gọi:
+
+```bash
+devq run -- npm run checks:raw || exit "$?"
+```
+
+Không cần đưa mọi lệnh Git vào hàng đợi. Đưa các bước kiểm tra tiêu tốn tài nguyên vào hàng đợi và giữ nguyên cách Git xử lý kết quả thành công/thất bại. DevQueue không ghi đè Git hook sẵn có. Xem [ví dụ tích hợp](examples/integration.md) và [tài liệu Git hooks](https://git-scm.com/docs/githooks).
+
+## 7. Theo dõi và điều khiển
+
+```bash
+devq status
+devq status --watch
+devq status --json
+devq logs JOB_ID
+devq logs JOB_ID --follow
+devq cancel JOB_ID
+```
+
+Dashboard cục bộ chỉ để xem trạng thái:
+
+```bash
+devq dashboard --port 8765
+```
+
+Mở địa chỉ `http://localhost:8765` trong trình duyệt. Dashboard chỉ bind vào địa chỉ loopback, không mở ra mạng LAN. Đóng terminal dashboard không làm dừng bộ điều phối.
+
+Hủy tác vụ đang chạy sẽ dừng nhóm tiến trình của tác vụ đó. Chỉ khi việc dọn nhóm hoàn tất, bộ điều phối mới trả lượt và khôi phục ngân sách CPU của nhóm chung. Nếu không xác nhận được việc dọn nhóm, hàng đợi dừng cấp lượt mới và báo trạng thái cần xử lý.
+
+## 8. Dừng, khởi động lại và cập nhật
+
+Dừng bộ điều phối theo cách có kiểm soát:
+
+```bash
+devq stop
+```
+
+Lệnh này hủy yêu cầu đang chờ, dừng tác vụ đang chạy và đưa nhóm chung về trần 100% khi đã dọn xong. Để gỡ dịch vụ tự chạy:
+
+```bash
+devq service-uninstall
+```
+
+Khi tiến trình điều phối khởi động lại sau lỗi, các yêu cầu đang chờ trước đó được đánh dấu gián đoạn và **không tự chạy lại**. Các nhóm tác vụ cũ được kiểm tra và dọn trước khi cấp lượt mới. Cách này tránh vô tình chạy lại thao tác có tác dụng phụ hoặc cấp trùng lượt. Xem trạng thái/log rồi chủ động gửi lại tác vụ cần thiết.
+
+Khi cập nhật mã ứng dụng, dừng hoặc gỡ dịch vụ trước, chạy lại trình cài từ gói mới, sau đó khởi động dịch vụ lại. Trình cài giữ lại trạng thái và cấu hình của người dùng.
+
+Trạng thái và log mặc định nằm trong `~/.local/state/devqueue` (hoặc thư mục tương ứng dưới `XDG_STATE_HOME`). Cấu hình nằm tại `~/.config/devqueue/config.json` (hoặc dưới `XDG_CONFIG_HOME`). Mã ứng dụng được cập nhật tách biệt với hai vị trí này.
+
+## Giới hạn của bản đầu
+
+- Một tài khoản Linux, một distro WSL, một tác vụ nặng đồng thời.
+- Tự động đăng ký thông qua wrapper/scripts/hooks; không đoán rồi bắt dừng mọi tiến trình bất kỳ sau khi chúng đã chạy.
+- Tác vụ chạy trong Docker, Docker Desktop, distro khác hoặc máy chủ từ xa cần tích hợp thêm ở nơi thực thi. Giới hạn một lệnh CLI gọi chúng không tự giới hạn các tác vụ ở phía dịch vụ đó.
+- Các chương trình Windows được gọi từ WSL không chịu hạn mức Linux này.
+- Nhóm chung chỉ bao gồm các phiên đã được khởi chạy qua DevQueue. Muốn quản lý cả dịch vụ hệ thống hoặc nhiều tài khoản cần mở rộng phần quản trị.
+- Hàng đợi tài nguyên không thay thế việc tách working tree giữa các phiên cùng sửa một repository. Cần giữ đúng bản mã cần test trong thời gian chờ và thực thi.
+- Quota CPU không thay đổi chế độ nguồn hoặc xung nhịp CPU của Windows.
+
+Khi làm việc bằng công cụ Linux, để project trong hệ thống file Linux như `~/code` thường phù hợp hơn việc đặt ở `/mnt/c`; Microsoft khuyến nghị giữ file cùng phía hệ điều hành với công cụ đang dùng. Xem [Comparing WSL Versions](https://learn.microsoft.com/en-us/windows/wsl/compare-versions).
+
+## Kiểm tra mã nguồn
+
+Tại thư mục gói đã giải nén:
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+Backend `plain-test` phục vụ kiểm tra logic hàng đợi trong môi trường Linux không có systemd. Nó **không áp giới hạn CPU hoặc RAM** và không phải chế độ dùng cho chính sách 70/30. Kiểm tra logic trên một môi trường thử nghiệm không thay thế việc xác nhận cgroups trên máy WSL bằng `devq doctor` và quan sát một tác vụ thật.
+
+Các kiểm tra tích hợp worker chạy tiến trình con thật và dùng dữ liệu bộ nhớ trong thư mục tạm để kết quả không phụ thuộc tải của máy chạy kiểm tra. Nhóm kiểm tra daemon/CLI dùng Unix socket thật; nếu môi trường cấm tạo socket, nhóm đó được ghi rõ là `skipped`. Các kiểm tra còn lại không được coi là đã xác nhận phần truyền tải qua socket hoặc áp quota CPU thực tế trên WSL.
+
+Môi trường dùng để chuẩn bị gói này không cho tạo Unix socket (`AF_UNIX` trả `Operation not permitted`) và không có systemd/cgroup v2 hoạt động để kiểm tra quota. Vì vậy phần daemon/CLI qua socket và tỷ lệ CPU do kernel thực thi **chưa được xác nhận trực tiếp trên WSL ở đây**. Sau khi cài trên Ubuntu WSL, chạy `devq doctor`, chạy bộ kiểm tra đi kèm, rồi quan sát một tác vụ thật trong nhóm quản lý.
+
+### Xác nhận hạn mức thật trên WSL
+
+Sau khi dịch vụ đã khởi động, tại thư mục gói giải nén, khi không có tác vụ đang chờ/chạy:
+
+```bash
+python3 scripts/verify_wsl.py
+```
+
+Phép kiểm tra gửi một tác vụ chờ ngắn, kiểm tra trực tiếp `cpu.max` của hai nhóm và `memory.max` của tác vụ, rồi xác nhận nhóm chung trở lại 100%. Nó không cố tạo tải lớn để đo tốc độ. Nếu chưa đủ RAM hoặc việc áp hạn mức chưa đạt, nó báo lý do và hủy riêng tác vụ kiểm tra của mình.
+
+Sau khi phép kiểm tra đạt, dùng một bộ test/build thật của project để đánh giá thời gian hoàn thành. Với tác vụ chạy nhiều worker, dùng ngân sách CPU được cấp để đặt số worker phù hợp; việc tăng quota không tự làm chương trình một luồng chạy song song.
+
+## Nguồn kỹ thuật
+
+- [Microsoft — systemd trong WSL](https://learn.microsoft.com/en-us/windows/wsl/systemd)
+- [Microsoft — cấu hình tài nguyên WSL](https://learn.microsoft.com/en-us/windows/wsl/wsl-config)
+- [systemd — resource control và CPUQuota](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html)
+- [systemd — systemd-run và scope](https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html)
+- [Linux kernel — cgroups v2](https://docs.kernel.org/admin-guide/cgroup-v2.html)
+- [Git — hooks](https://git-scm.com/docs/githooks)
