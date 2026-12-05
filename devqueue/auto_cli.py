@@ -30,6 +30,18 @@ def add_parser(subparsers) -> None:
     agents = sub.add_parser("agents", help="Register the queue guard hook with Claude Code and Codex (user level).")
     agents.add_argument("agents_action", choices=("enable", "disable", "status"))
     agents.add_argument("--json", action="store_true")
+    rule = sub.add_parser("rule", help="List, add, remove or import literal heavy-command rules.")
+    rule_sub = rule.add_subparsers(dest="rule_action", required=True)
+    rule_list = rule_sub.add_parser("list", help="Show registered rules and gate entrypoints.")
+    rule_list.add_argument("--json", action="store_true")
+    for name, text in (("add", "Queue every command starting with TOOL ARGS… (literal prefix)."),
+                       ("remove", "Stop queueing the registration TOOL ARGS….")):
+        item = rule_sub.add_parser(name, help=text)
+        item.add_argument("--entrypoint", action="store_true",
+                          help="Treat the first word as a gate script name for the agent hook, not a tool.")
+        item.add_argument("words", nargs=argparse.REMAINDER, help="TOOL [ARG…]; put -- before arguments that start with -.")
+    rule_import = rule_sub.add_parser("import", help="Merge rules/entrypoints from a JSON file, e.g. examples/auto-rules.json.")
+    rule_import.add_argument("file", type=Path)
     dispatch = sub.add_parser("dispatch", help="Internal entry point for generated command shims.")
     dispatch.add_argument("--tool", required=True)
     dispatch.add_argument("command", nargs=argparse.REMAINDER)
@@ -216,6 +228,49 @@ def enter(state: Path, args) -> int:
     return 125
 
 
+def _sync_shims(state: Path) -> None:
+    config = integration.load_auto_config()
+    if config and config.get("enabled"):
+        integration.enable(Path(config["launcher"]), Path(config["state_dir"]), Path(config["rc_file"]))
+
+
+def rule_command(state: Path, args) -> int:
+    if args.rule_action == "list":
+        config = integration.load_auto_config()
+        if config is None:
+            raise RuntimeError("Automatic mode is not configured; run devq auto enable first.")
+        data = {"rules": config["rules"], "entrypoints": config.get("entrypoints", [])}
+        if args.json:
+            print(json.dumps(data, ensure_ascii=False, indent=2))
+        else:
+            for item in data["rules"]:
+                print("rule        " + " ".join([item["tool"], *item["args"]]) + ("" if item["args"] else "  (every call)"))
+            for item in data["entrypoints"]:
+                print("entrypoint  " + item["script"] + ("  " + " ".join(item["args"]) if item["args"] else "  (every call)"))
+            print(f"{len(data['rules'])} rules, {len(data['entrypoints'])} entrypoints; limit 128 rules.")
+        return 0
+    if args.rule_action == "import":
+        data = json.loads(args.file.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("The file must be a JSON object with 'rules' and/or 'entrypoints'.")
+        config = integration.edit_rules(add_rules=data.get("rules", []), add_entrypoints=data.get("entrypoints", []))
+    else:
+        words = args.words[1:] if args.words[:1] == ["--"] else args.words
+        if not words:
+            raise ValueError("Give TOOL [ARG…] (or SCRIPT [ARG…] with --entrypoint).")
+        adding = args.rule_action == "add"
+        if args.entrypoint:
+            item = [{"script": words[0], "args": words[1:]}]
+            config = integration.edit_rules(add_entrypoints=item if adding else (), remove_entrypoints=() if adding else item)
+        else:
+            item = [{"tool": words[0], "args": words[1:]}]
+            config = integration.edit_rules(add_rules=item if adding else (), remove_rules=() if adding else item)
+    _sync_shims(state)
+    print(f"Rules: {len(config['rules'])}, entrypoints: {len(config.get('entrypoints', []))}. Shims updated; "
+          "open a new terminal for new tools.")
+    return 0
+
+
 def agents_command(state: Path, args) -> int:
     from . import agents
     home = Path.home()
@@ -255,6 +310,8 @@ def handle(state: Path, args, run) -> int:
         return enter(state, args)
     if args.auto_action == "agents":
         return agents_command(state, args)
+    if args.auto_action == "rule":
+        return rule_command(state, args)
     if args.auto_action == "enable":
         launcher = installed_launcher()
         ensure_running(state)
