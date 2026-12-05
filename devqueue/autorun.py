@@ -54,6 +54,29 @@ def validate_rules(rules: list[dict] | None) -> list[dict]:
     return result
 
 
+def validate_entrypoints(items: list[dict] | None) -> list[dict]:
+    """Gate scripts for the agent hook: ``[{"script": "dev-task.sh", "args": ["gate"]}]``.
+
+    ``script`` is a bare file name (no directory), matched against the script an agent runs; empty
+    ``args`` means every invocation of it.
+    """
+    if items is None:
+        return []
+    if not isinstance(items, list) or len(items) > 64:
+        raise ValueError("Entrypoints must be a list with at most 64 registrations.")
+    result = []
+    for item in items:
+        if not isinstance(item, dict) or set(item) != {"script", "args"}:
+            raise ValueError("Each entrypoint must contain exactly 'script' and 'args'.")
+        script, args = item["script"], item["args"]
+        if (not isinstance(script, str) or not _TOOL_NAME.fullmatch(script)
+                or not isinstance(args, list) or len(args) > 64
+                or any(not isinstance(arg, str) or "\0" in arg for arg in args)):
+            raise ValueError("Entrypoint script must be a bare file name and args a list of literal strings.")
+        result.append({"script": script, "args": list(args)})
+    return result
+
+
 def _command_index(args: tuple[str, ...], *, flags: set[str] | frozenset[str],
                    values: set[str] | frozenset[str], start: int = 0,
                    attached_values: frozenset[str] = frozenset()) -> int | None:

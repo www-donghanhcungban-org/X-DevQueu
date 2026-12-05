@@ -43,6 +43,8 @@ def parser() -> argparse.ArgumentParser:
     status = sub.add_parser("status", help="Show job queue and both resource budgets.")
     status.add_argument("--json", action="store_true")
     status.add_argument("--watch", action="store_true")
+    status.add_argument("--outside", action="store_true",
+                        help="Also sample ~1 s of CPU used outside the queue (work that bypassed it).")
     logs = sub.add_parser("logs")
     logs.add_argument("id")
     logs.add_argument("--follow", action="store_true")
@@ -268,12 +270,20 @@ def main(argv: list[str] | None = None) -> int:
         if args.action == "status":
             while True:
                 data = rpc(state, {"action": "status"})
+                outside_data = None
+                if args.outside:
+                    from . import outside
+                    outside_data = outside.sample(1.0)
+                    data["outside"] = outside_data
                 if args.watch and sys.stdout.isatty():
                     print("\033[2J\033[H", end="")
                 if args.json:
                     print(json.dumps(data, ensure_ascii=False, indent=2))
                 else:
                     _print_status(data)
+                    if outside_data is not None:
+                        from . import outside
+                        print(outside.summary_line(outside_data) or "outside the queue: nothing above the CPU threshold")
                 if not args.watch:
                     return 0
                 time.sleep(1)

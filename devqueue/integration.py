@@ -16,7 +16,7 @@ import stat
 import tempfile
 import uuid
 
-from .autorun import DEFAULT_TOOLS, validate_rules
+from .autorun import DEFAULT_TOOLS, validate_entrypoints, validate_rules
 
 
 APP_ID = "X-DevQueu"
@@ -153,6 +153,33 @@ def _decode_config(snapshot: tuple[bytes, int] | None) -> dict | None:
 
 def load_auto_config() -> dict | None:
     return _decode_config(_snapshot(auto_config_path()))
+
+
+def edit_rules(add_rules=(), remove_rules=(), add_entrypoints=(), remove_entrypoints=()) -> dict:
+    """Add/remove literal rules and gate entrypoints under the integration lock.
+
+    Only the configuration changes here; callers run ``enable`` afterwards so shims exist for any new tool.
+    Returns the new configuration. Adding an existing registration or removing a missing one is a no-op.
+    """
+    config_path, _, _, _ = _paths()
+    with _locked():
+        before = _snapshot(config_path)
+        current = _decode_config(before)
+        if current is None:
+            raise RuntimeError("Automatic mode is not configured; run devq auto enable first.")
+        rules = [r for r in current["rules"] if r not in validate_rules(list(remove_rules))]
+        rules += [r for r in validate_rules(list(add_rules)) if r not in rules]
+        entries = validate_entrypoints(current.get("entrypoints", []))
+        entries = [e for e in entries if e not in validate_entrypoints(list(remove_entrypoints))]
+        entries += [e for e in validate_entrypoints(list(add_entrypoints)) if e not in entries]
+        data = dict(current)
+        data["rules"] = validate_rules(rules)
+        data["entrypoints"] = validate_entrypoints(entries)
+        if not data["entrypoints"]:
+            data.pop("entrypoints")
+        _apply([(config_path, before,
+                 ((json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode(), 0o600))])
+    return data
 
 
 def _tools(rules: list[dict]) -> list[str]:

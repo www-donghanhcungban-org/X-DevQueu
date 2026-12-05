@@ -79,6 +79,20 @@ Muốn cài dịch vụ nhưng không bật tích hợp shell, dùng `python3 sc
 
 ## Đăng ký lệnh riêng
 
+Dùng lệnh thay vì sửa JSON bằng tay; lệnh khóa file, kiểm tra hợp lệ, và tạo shim cho công cụ mới ngay:
+
+```bash
+devq auto rule list
+devq auto rule add gradle build            # từ giờ `gradle build ...` tự xếp hàng
+devq auto rule add -- rollup -c            # đối số bắt đầu bằng - cần dấu --
+devq auto rule remove gradle build
+devq auto rule add --entrypoint dev-task.sh gate gate-fast   # script gate cho hook agent
+devq auto rule import examples/auto-rules.json               # gộp bộ rule dựng sẵn
+devq status --outside                                        # thêm CPU của tiến trình ngoài hàng đợi
+```
+
+Thêm/xóa lặp lại là no-op. Cách thủ công dưới đây vẫn dùng được.
+
 Cấu hình mặc định là `~/.config/devqueue/auto.json` hoặc `devqueue/auto.json` dưới `XDG_CONFIG_HOME`. Giữ các khóa ứng dụng đang có và thêm vào danh sách `rules`, ví dụ:
 
 ```json
