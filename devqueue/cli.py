@@ -69,6 +69,8 @@ def parser() -> argparse.ArgumentParser:
     outside.add_argument("--lines", type=int, default=15, help="--summary rows.")
     sub.add_parser("watch-service-install", help="Install and start the always-on outside-load watcher (user systemd).")
     sub.add_parser("watch-service-uninstall", help="Stop and remove only the outside-load watcher service.")
+    sub.add_parser("widget", add_help=False,  # đối số do `main` chuyển thẳng cho devqueue.widget
+                   help="Windows taskbar widget (CPU, RAM, queue RUN/WAIT/OUT): install, uninstall, status.")
     from .auto_cli import add_parser
     add_parser(sub)
     return result
@@ -247,7 +249,11 @@ def _service(state: Path, install: bool, unit_name: str = "devqueue.service",
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = parser().parse_args(argv)
+    arguments = sys.argv[1:] if argv is None else list(argv)
+    if arguments[:1] == ["widget"]:  # tự phân tích đối số (cả --help); chạy sang Windows, không cần daemon
+        from .widget import cli as widget_cli
+        return widget_cli(arguments[1:])
+    args = parser().parse_args(arguments)
     if args.action == "agent-hook":  # no daemon, no state: must be fast and never fail
         from .agent_hook import main as hook_main
         return hook_main()
