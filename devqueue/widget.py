@@ -11,8 +11,8 @@ CPU: % toàn máy Windows kèm xung nhịp (GHz). RAM: đã dùng/tổng RAM Win
 Ô 3 lấy từ WSL qua `wsl.exe -d <distro> -- bash -lc "devq ..."` mỗi `intervalSeconds` giây:
 RUN = việc đang chạy trong hàng đợi, WAIT = việc đang chờ, OUT = tiến trình chạy ngoài hàng đợi
 (`devq outside`). Cột 0 việc màu xám, `!` đỏ khi không đọc được WSL. Nền và viền theo taskbar.
-Bên trái widget, khoảng trống của taskbar là một khung cảnh thiên nhiên động (`widget_nature.py`): cá bơi,
-chim bay, thú chạy nhảy; đổi cảnh mỗi `natureMinutes` phút (dưới nước, bờ biển, rừng, bầu trời, đồng cỏ).
+Cả taskbar thành một cảnh thiên nhiên động (`widget_nature.py`): cá bơi, chim bay, thú chạy nhảy luồn qua các
+biểu tượng ứng dụng; đổi cảnh mỗi `natureMinutes` phút (dưới nước, bờ biển, rừng, bầu trời, đồng cỏ).
 Chuột phải: Làm mới, Đổi cảnh, Bật/tắt cảnh thiên nhiên, Thoát. Cấu hình tuỳ chọn: `config.json` cạnh file
 widget (xem DEFAULTS).
 """
@@ -28,7 +28,7 @@ import sys
 from pathlib import Path
 
 DEFAULTS = {"distro": "Ubuntu", "command": "devq", "intervalSeconds": 1, "size": 32, "offsetX": 0, "offsetY": 0,
-            "nature": True, "natureMinutes": 5, "natureFps": 24, "natureWidth": 0}
+            "nature": True, "natureMinutes": 5, "natureFps": 20}
 ACTIVE = {"running", "blocked"}
 GIB = 1024 ** 3
 
@@ -72,7 +72,6 @@ def load_config(path: Path | None) -> dict:
     config["size"] = min(max(24, config["size"]), 44)
     config["natureMinutes"] = min(max(1, config["natureMinutes"]), 120)
     config["natureFps"] = min(max(5, config["natureFps"]), 60)
-    config["natureWidth"] = max(0, config["natureWidth"])  # 0 = lấp hết khoảng trống của taskbar
     return config
 
 
@@ -526,13 +525,14 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
 
     def refresh():
         place()
-        state["bg"] = sample_taskbar() or state["bg"]
+        # Lớp phủ cảnh che màu taskbar trên màn hình: lấy màu nền từ ảnh chụp riêng taskbar của nó.
+        state["bg"] = (panel.taskbar_color if panel else None) or sample_taskbar() or state["bg"]
         if state["bg"]:
             state["light"] = is_light(state["bg"])
         render()
         u.SetWindowPos(hwnd, w.HWND(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040)  # giữ trên cùng
         if panel and "bar" in state:
-            panel.place(state["bar"], state["pos"][0], state["light"])
+            panel.place(state["bar"], state["light"])
 
     def menu():
         pop = u.CreatePopupMenu()
@@ -590,7 +590,7 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
     if config["nature"]:
         try:  # cảnh thiên nhiên là phần trang trí: lỗi ở đó không được làm hỏng ba ô số liệu
             nature = load_nature()
-            panel = nature.Panel(config, scale) if nature else None
+            panel = nature.Panel(config, scale, hwnd) if nature else None
         except Exception:
             panel = None
     refresh()

@@ -1,8 +1,9 @@
-"""Cảnh thiên nhiên động cho widget taskbar: cá bơi, chim bay, thú chạy nhảy trong khoảng trống của taskbar.
+"""Cảnh thiên nhiên động phủ cả taskbar: cá bơi, chim bay, thú chạy nhảy luồn qua các biểu tượng ứng dụng.
 
 Năm cảnh luân phiên đúng mốc mỗi `natureMinutes` phút (mặc định 5): dưới nước, bờ biển, rừng, bầu trời,
 đồng cỏ; chuyển cảnh bằng hoà tan. Mọi hình là vector (đường cong Bézier, dải màu, đổ bóng) vẽ bằng GDI+,
-không cần ảnh hay thư viện ngoài. Phần mô tả cảnh (hình dạng, chuyển động) chỉ nói chuyện với lớp `Canvas`
+không cần ảnh hay thư viện ngoài. Mỗi biểu tượng của taskbar (ứng dụng, khay, đồng hồ) được khoét thành một ô
+trong suốt để biểu tượng thật vẫn hiện và vẫn bấm được; con vật ở xa lượn sau các ô, con vật ở gần lướt trước. Phần mô tả cảnh (hình dạng, chuyển động) chỉ nói chuyện với lớp `Canvas`
 nên test được trên mọi hệ điều hành; phần vẽ thật (`GdipCanvas`, `Panel`) chỉ chạy trên Windows.
 
     python widget_nature.py preview out.png [--scene ocean] [--width 900] [--height 50] [--time 12]
@@ -61,13 +62,35 @@ def schedule(now: float, minutes: int, offset: int = 0) -> tuple[int, int, float
     return cycle, cycle % len(SCENES), now % period
 
 
-def free_span(busy: list[bool], right: int, gap: int, minimum: int) -> tuple[int, int] | None:
-    """Khoảng trống liền trước cột `right` của taskbar (busy[x] = cột có biểu tượng); None nếu hẹp hơn `minimum`."""
-    x = min(right, len(busy)) - 1
-    while x >= 0 and not busy[x]:
-        x -= 1
-    left, end = x + 1 + gap, right - gap
-    return (left, end) if end - left >= minimum else None
+def busy_runs(busy: list[bool], gap: int, pad: int) -> list[tuple[int, int]]:
+    """Các đoạn cột có biểu tượng trên taskbar: khe hẹp hơn `gap` coi như liền (chữ, cụm icon khay), nới mỗi bên
+    `pad` rồi gộp các đoạn chồng nhau. Trả về [(đầu, cuối)) trong khoảng 0..len(busy)."""
+    runs: list[list[int]] = []
+    for x, filled in enumerate(busy):
+        if filled:
+            if runs and x - runs[-1][1] <= gap:
+                runs[-1][1] = x + 1
+            else:
+                runs.append([x, x + 1])
+    merged: list[tuple[int, int]] = []
+    for start, end in runs:
+        start, end = max(0, start - pad), min(len(busy), end + pad)
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], end)
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def dominant(pixels: bytes, width: int, row: int, step: int) -> tuple[int, int, int]:
+    """Màu xuất hiện nhiều nhất trên một hàng của ảnh BGRA (màu nền taskbar), trả về RGB."""
+    counts: dict[tuple[int, int, int], int] = {}
+    base = row * width * 4
+    for x in range(0, width, max(1, step)):
+        i = base + x * 4
+        color = (pixels[i + 2], pixels[i + 1], pixels[i])
+        counts[color] = counts.get(color, 0) + 1
+    return max(counts, key=counts.get)
 
 
 def busy_columns(pixels: bytes, width: int, rows: list[int], reference: tuple, threshold: int = 54) -> list[bool]:
@@ -1062,13 +1085,24 @@ class Scene:
         for creature in self.creatures:
             creature.update(dt, self)
 
-    def draw(self, c: Canvas) -> None:
+    def draw(self, c: Canvas, between=None, front_z: float = 0.25) -> None:
+        """Vẽ lớp sau, con vật (xa trước), lớp trước. Có `between` thì con vật gần (z < front_z) vẽ sau khi gọi
+        nó: Stage dùng để con vật xa bị các ô biểu tượng che, con vật gần lướt qua trước biểu tượng."""
         self.behind(c)
-        for creature in sorted(self.creatures, key=lambda k: -k.z):
-            c.fog = (self.haze, creature.z * self.fog)
-            creature.draw(c)
+        ordered = sorted(self.creatures, key=lambda k: -k.z)
+        near = [k for k in ordered if between is not None and k.z < front_z]
+        for creature in ordered:
+            if creature not in near:
+                c.fog = (self.haze, creature.z * self.fog)
+                creature.draw(c)
         c.fog = None
         self.front(c)
+        if between is not None:
+            between()
+            for creature in near:
+                c.fog = (self.haze, creature.z * self.fog)
+                creature.draw(c)
+            c.fog = None
 
 
 class Ocean(Scene):
@@ -1080,13 +1114,13 @@ class Ocean(Scene):
         rng, n, w = self.rng, self.count, self.w
         self.kelp = [[rng.uniform(0, w), rng.uniform(40, 75), rng.uniform(0, TAU), rng.uniform(3, 5.5),
                       rng.choice(((70, 120, 40), (96, 128, 44), (52, 104, 52))), rng.random() < 0.35]
-                     for _ in range(int(w / 80))]
+                     for _ in range(int(w / 110))]
         self.anemones = [[rng.uniform(60, w - 60), rng.choice(((236, 120, 170), (190, 120, 230), (250, 160, 110)))]
                          for _ in range(max(1, n))]
         self.rays = [(rng.uniform(0, w), rng.uniform(14, 34), rng.uniform(10, 30), rng.uniform(0, TAU))
                      for _ in range(int(w / 260) + 2)]
         self.bubbles = [[rng.uniform(0, w), rng.uniform(0, 100), rng.uniform(0.8, 2.2), rng.uniform(0, TAU)]
-                        for _ in range(int(w / 90))]
+                        for _ in range(int(w / 130))]
         for ax, _ in self.anemones:
             for _ in range(2):
                 self.creatures.append(Fish(self, "clown", 0.0, rng.uniform(18, 22), rng.uniform(70, 76), 10, home=ax))
@@ -1120,6 +1154,10 @@ class Ocean(Scene):
             x, h = rng.uniform(0, w), rng.uniform(14, 26)
             color = rng.choice(((214, 92, 120), (236, 140, 70), (170, 90, 200)))
             self.coral(c, x, 90, h, color, rng, 4)
+        for x, width, slant, ph in self.rays:  # tia nắng xuyên nước
+            a = 30 + 14 * math.sin(ph)
+            c.fill(poly([(x - width / 2, -2), (x + width / 2, -2), (x + width * 1.4 + slant, 100), (x - width * 0.6 + slant, 100)]),
+                   Linear(0, 0, 0, 100, ((0, (230, 250, 255, round(a))), (1, (230, 250, 255, 0)))))
         for _ in range(int(w / 260) + 1):
             x, r = rng.uniform(0, w), rng.uniform(5, 8)
             c.oval(x, 90 - r * 0.4, r * 1.3, r, Radial(x - 2, 88 - r * 0.6, r * 1.6, r * 1.2, ((0, (226, 196, 120)), (1, (150, 120, 60)))))
@@ -1145,16 +1183,11 @@ class Ocean(Scene):
 
     def behind(self, c):
         t = self.t
-        for x, width, slant, ph in self.rays:
-            a = 26 + 18 * math.sin(t * 0.25 + ph)
-            x += 6 * math.sin(t * 0.1 + ph)
-            c.fill(poly([(x - width / 2, -2), (x + width / 2, -2), (x + width * 1.4 + slant, 100), (x - width * 0.6 + slant, 100)]),
-                   Linear(0, 0, 0, 100, ((0, (230, 250, 255, round(a))), (1, (230, 250, 255, 0)))))
-        wave = [(x, 3 + 1.6 * math.sin(x * 0.045 + t * 1.3) + math.sin(x * 0.11 - t * 0.7)) for x in range(-20, int(self.w) + 40, 20)]
+        wave = [(x, 3 + 1.6 * math.sin(x * 0.045 + t * 1.3) + math.sin(x * 0.11 - t * 0.7)) for x in range(-40, int(self.w) + 80, 40)]
         c.fill(blob(wave, closed=False) + (("L", wave[-1][0], -2), ("L", wave[0][0], -2), ("Z",)),
                Linear(0, 0, 0, 7, ((0, (220, 248, 255, 150)), (1, (190, 236, 255, 30)))))
-        for i in range(int(self.w / 90)):
-            x = (i * 90 + 30 * math.sin(t * 0.3 + i)) % self.w
+        for i in range(int(self.w / 150)):
+            x = (i * 150 + 40 * math.sin(t * 0.3 + i)) % self.w
             c.oval(x, 92 + 3 * math.sin(i * 1.7), 9 + 3 * math.sin(t + i), 1.6, (230, 250, 230, 40))
         for kelp in self.kelp:
             if not kelp[5]:
@@ -1166,8 +1199,8 @@ class Ocean(Scene):
 
     def draw_kelp(self, c, kelp):
         x, height, ph, width, color, _ = kelp
-        q = quant(self.t * 0.8 + ph, 32)
-        c.sprite(kelp, q, lambda k: self.paint_kelp(k, height, q * TAU / 32, width, color),
+        q = quant(self.t * 0.8 + ph, 20)
+        c.sprite(kelp, q, lambda k: self.paint_kelp(k, height, q * TAU / 20, width, color),
                  (-24, -height - 14, 34, 3), x, 92)
 
     def paint_kelp(self, c, height, sway, width, color):
@@ -1271,16 +1304,15 @@ class Shore(Scene):
             a = max(0.0, math.sin(t * 2.2 + ph)) ** 6
             if a > 0.05:
                 c.oval(x, y, 1.6, 0.5, (255, 255, 240, round(220 * a)))
-        for i in range(3):
-            y = 48 + i * 5 + (t * 1.5 + i * 2) % 5
+        for i in range(2):
+            y = 48 + i * 7 + (t * 1.5 + i * 3) % 7
             c.stroke(poly([(-2, y), (self.w + 2, y)], False), (190, 225, 235, 60), 0.6)
         run = 0.5 - 0.5 * math.cos(t * TAU / 9)
         front = [(x, 62 + run * (8 + 3 * math.sin(x * 0.01 + t * 0.2)) + math.sin(x * 0.06 + t) * 0.8)
-                 for x in range(-30, int(self.w) + 60, 30)]
+                 for x in range(-60, int(self.w) + 120, 60)]
         c.fill(blob(front, closed=False) + (("L", front[-1][0], 60), ("L", front[0][0], 60), ("Z",)),
                Linear(0, 60, 0, 74, ((0, (120, 196, 204, 200)), (1, (200, 236, 236, 90)))))
         c.stroke(blob(front, closed=False), (255, 255, 255, 230), 1.6)
-        c.stroke(blob([(x, y - 2.5) for x, y in front], closed=False), (255, 255, 255, 110), 0.8)
 
 
 class Forest(Scene):
@@ -1291,7 +1323,7 @@ class Forest(Scene):
     def build(self):
         rng, n, w = self.rng, self.count, self.w
         self.leaves = [[rng.uniform(0, w), rng.uniform(-10, 100), rng.uniform(0, TAU), rng.choice(((200, 140, 40), (170, 90, 30), (130, 150, 50)))]
-                       for _ in range(int(w / 90))]
+                       for _ in range(int(w / 150))]
         self.shafts = [(rng.uniform(0, w), rng.uniform(12, 30), rng.uniform(0, TAU)) for _ in range(int(w / 220) + 1)]
         coats = (None, ((120, 74, 40), (164, 110, 62), (232, 214, 190)))
         for i in range(n):
@@ -1524,7 +1556,7 @@ def gdiplus():  # pragma: no cover - chỉ có trên Windows
         "GdipDrawImageRectI": [P, P, I, I, I, I], "GdipDrawImageRectRectI": [P, P, I, I, I, I, I, I, I, I, I, P, P, P],
         "GdipCreateImageAttributes": [P], "GdipSetImageAttributesColorMatrix": [P, I, I, P, P, I],
         "GdipDisposeImageAttributes": [P], "GdipSaveImageToFile": [P, W, P, P], "GdipAddPathBeziers": [P, P, I],
-        "GdipDrawImageRect": [P, P, F, F, F, F], "GdipSetInterpolationMode": [P, I],
+        "GdipDrawImageRect": [P, P, F, F, F, F], "GdipSetInterpolationMode": [P, I], "GdipSetCompositingMode": [P, I],
     }
     for name, argtypes in signatures.items():
         getattr(gp, name).argtypes = argtypes
@@ -1559,7 +1591,7 @@ class Surface:  # pragma: no cover - chỉ có trên Windows
 class SpriteCache:  # pragma: no cover - chỉ có trên Windows
     """Ảnh đệm của từng tư thế con vật (LRU). Xoá sạch khi đổi cảnh hay đổi cỡ để id cũ không bị dùng nhầm."""
 
-    def __init__(self, limit: int = 2500):
+    def __init__(self, limit: int = 4000):
         from collections import OrderedDict
         self.items, self.limit = OrderedDict(), limit
 
@@ -1588,20 +1620,32 @@ class GdipCanvas(Canvas):  # pragma: no cover - chỉ có trên Windows
         self.unit = 1.0  # điểm ảnh thiết bị trên một đơn vị cảnh
 
     def sprite(self, owner, key, painter, bounds, x, y, size=100.0, face=1.0, angle=0.0):
+        """Phải gọi ở cấp cảnh (biến đổi hiện tại = scale(unit)). Không xoay và quay hẳn một phía thì chép thẳng
+        ảnh đệm (đã lật sẵn nếu quay trái) vào toạ độ điểm ảnh nguyên: đường nhanh của GDI+."""
         if self.sprites is None:
             return super().sprite(owner, key, painter, bounds, x, y, size, face, angle)
         s = size / 100
         k = self.unit * s
-        full = (id(owner), key, self.fog, round(k, 3))
-        image = self.sprites.get(full)
         x0, y0, x1, y1 = bounds
+        fast = not angle and abs(abs(face) - 1) < 1e-3
+        mirror = fast and face < 0
+        full = (id(owner), key, self.fog, round(k, 3), mirror)
+        image = self.sprites.get(full)
         if image is None:
             image = Surface(self.gp, max(1, math.ceil((x1 - x0) * k) + 2), max(1, math.ceil((y1 - y0) * k) + 2))
             image.canvas.fog = self.fog
-            image.canvas.translate(1 - x0 * k, 1 - y0 * k)
-            image.canvas.scale(k, k)
+            image.canvas.translate(1 + x1 * k if mirror else 1 - x0 * k, 1 - y0 * k)
+            image.canvas.scale(-k if mirror else k, k)
             painter(image.canvas)
             self.sprites.put(full, image)
+        if fast:
+            left = (x - x1 * s) if mirror else (x + x0 * s)
+            self.save()
+            self.gp.GdipResetWorldTransform(self.g)
+            self.gp.GdipDrawImageRectI(self.g, image.bitmap, round(left * self.unit) - 1, round((y + y0 * s) * self.unit) - 1,
+                                       image.width, image.height)
+            self.restore()
+            return None
         self.save()
         self.translate(x, y)
         if angle:
@@ -1716,6 +1760,15 @@ class GdipCanvas(Canvas):  # pragma: no cover - chỉ có trên Windows
         self.gp.GdipSetClipPath(self.g, path, 1)  # CombineModeIntersect
         self.gp.GdipDeletePath(path)
 
+    def punch(self, shape):
+        """Xoá về trong suốt (ghi đè cả alpha) phần nằm trong `shape`: rẻ hơn nhiều so với vẽ cả khung qua vùng cắt."""
+        path, brush = self.path(shape), self.brush((0, 0, 0, 0))
+        self.gp.GdipSetCompositingMode(self.g, 1)  # SourceCopy
+        self.gp.GdipFillPath(self.g, brush, path)
+        self.gp.GdipSetCompositingMode(self.g, 0)  # SourceOver
+        self.gp.GdipDeleteBrush(brush)
+        self.gp.GdipDeletePath(path)
+
     def image(self, surface: Surface, x: int = 0, y: int = 0, opacity: float = 1.0):
         gp, ct = self.gp, self.ctypes
         if opacity >= 0.999:
@@ -1740,10 +1793,13 @@ def rounded_rect(x: float, y: float, w: float, h: float, r: float) -> tuple:
 
 
 class Stage:  # pragma: no cover - chỉ có trên Windows
-    """Vẽ cảnh vào một Surface: nền tĩnh lưu đệm theo cảnh, chuyển cảnh hoà tan, khung bo góc có viền."""
+    """Vẽ cảnh vào một Surface: nền tĩnh lưu đệm theo cảnh, chuyển cảnh hoà tan, khoét ô cho biểu tượng taskbar.
 
-    def __init__(self, gp, surface: Surface, radius: float, border_width: float):
-        self.gp, self.surface, self.radius, self.border_width = gp, surface, radius, border_width
+    `radius` > 0 thì vẽ trong khung bo góc (xem trước); 0 thì tràn hết bề mặt, không viền (phủ taskbar).
+    """
+
+    def __init__(self, gp, surface: Surface, radius: float = 0.0, line: float = 1.0):
+        self.gp, self.surface, self.radius, self.line = gp, surface, radius, line
         self.units = surface.width / surface.height * 100
         self.layers: dict[int, Surface] = {}
         self.current: Scene | None = None
@@ -1781,23 +1837,39 @@ class Stage:  # pragma: no cover - chỉ có trên Windows
             self.layers[id(scene)] = layer
         return self.layers[id(scene)]
 
-    def paint_scene(self, target: Surface, scene: Scene) -> None:
-        canvas = target.canvas
+    def paint_scene(self, target: Surface, scene: Scene, tiles: tuple, solid: tuple = ()) -> None:
+        canvas, k = target.canvas, target.height / 100
         canvas.image(self.layer(scene))
         canvas.save()
-        k = target.height / 100
         canvas.scale(k, k)
-        scene.draw(canvas)
-        canvas.restore()
 
-    def frame(self, dt: float, border: tuple) -> None:
+        def between():  # khoét ô biểu tượng sau lớp xa, trước khi vẽ con vật gần
+            canvas.save()
+            canvas.scale(1 / k, 1 / k)
+            canvas.punch(tiles)
+            canvas.restore()
+
+        scene.draw(canvas, between if tiles else None)
+        canvas.restore()
+        if solid:  # khay hệ thống, đồng hồ: không con nào được che
+            canvas.punch(solid)
+
+    def frame(self, dt: float, border: tuple | None = None, holes=(), solid=()) -> None:
+        """Một khung hình. `holes` = [(x0, x1, y0, y1)] điểm ảnh: chỗ để trong suốt cho biểu tượng thật hiện qua;
+        con vật gần vẫn lướt qua trước chúng, trừ các ô cũng có trong `solid` (khay, đồng hồ)."""
         s, gp = self.surface, self.gp
         self.current.update(dt)
         gp.GdipGraphicsClear(s.gfx, 0)
-        frame = rounded_rect(0.5, 0.5, s.width - 1, s.height - 1, self.radius)
+        if self.radius:
+            frame = rounded_rect(0.5, 0.5, s.width - 1, s.height - 1, self.radius)
+        else:
+            frame = rect(0, 0, s.width, s.height)
+        corner = s.height * 0.12
+        tiles = tuple(cmd for x0, x1, y0, y1 in holes for cmd in rounded_rect(x0, y0, x1 - x0, y1 - y0, corner))
+        clear = tuple(cmd for x0, x1, y0, y1 in solid for cmd in rounded_rect(x0, y0, x1 - x0, y1 - y0, corner))
         s.canvas.save()
         s.canvas.clip(frame)
-        self.paint_scene(s, self.current)
+        self.paint_scene(s, self.current, tiles, clear)
         if self.previous:
             self.previous.update(dt)
             self.fade = min(1.0, self.fade + dt / FADE_SECONDS)
@@ -1809,12 +1881,16 @@ class Stage:  # pragma: no cover - chỉ có trên Windows
                     self.fader = Surface(gp, s.width, s.height)
                     self.wire(self.fader)
                 gp.GdipGraphicsClear(self.fader.gfx, 0)
-                self.paint_scene(self.fader, self.previous)
+                self.paint_scene(self.fader, self.previous, tiles, clear)
                 s.canvas.image(self.fader, opacity=1 - smooth(self.fade))
-        s.canvas.fill(frame, Linear(0, 0, 0, s.height, ((0, (0, 0, 0, 70)), (0.18, (0, 0, 0, 0)), (0.8, (0, 0, 0, 0)),
-                                                         (1, (0, 0, 0, 40)))))
+        if self.radius:  # kính lõm nhẹ cho khung xem trước
+            s.canvas.fill(frame, Linear(0, 0, 0, s.height, ((0, (0, 0, 0, 70)), (0.18, (0, 0, 0, 0)), (0.8, (0, 0, 0, 0)),
+                                                             (1, (0, 0, 0, 40)))))
         s.canvas.restore()
-        s.canvas.stroke(frame, border, self.border_width)
+        for x0, x1, y0, y1 in holes:  # viền kính mảnh quanh mỗi ô biểu tượng
+            s.canvas.stroke(rounded_rect(x0 - 0.5, y0 - 0.5, x1 - x0 + 1, y1 - y0 + 1, corner), (255, 255, 255, 46), self.line)
+        if border:
+            s.canvas.stroke(frame, border, self.line)
 
     def close(self):
         for layer in self.layers.values():
@@ -1825,14 +1901,15 @@ class Stage:  # pragma: no cover - chỉ có trên Windows
 
 
 class Panel:  # pragma: no cover - cần Windows và GUI thật
-    """Cửa sổ trong suốt, bấm xuyên qua, nằm trong khoảng trống của taskbar ngay bên trái widget.
+    """Lớp phủ trong suốt, bấm xuyên qua, phủ kín taskbar, nằm ngay dưới cửa sổ widget.
 
-    Tự đo khoảng trống bằng cách chụp riêng cửa sổ taskbar (`PrintWindow`, không chụp cửa sổ của widget) rồi tìm
-    biểu tượng ứng dụng cuối cùng; mở thêm ứng dụng thì khung tự hẹp lại, hết chỗ thì ẩn. Tạm ẩn khi có ứng dụng
-    toàn màn hình. Hoạt ảnh chạy bằng `WM_TIMER` trên luồng giao diện của widget.
+    Mỗi 2 giây chụp riêng cửa sổ taskbar (`PrintWindow`, không dính lớp phủ hay widget), tìm các cột có biểu tượng
+    và khoét chúng thành ô trong suốt: biểu tượng thật (kể cả hiệu ứng rê chuột, chấm đang chạy) hiện qua ô.
+    Không chụp được thì ẩn để không bao giờ che mất biểu tượng. Tạm ẩn khi có ứng dụng toàn màn hình.
+    Hoạt ảnh chạy bằng `WM_TIMER` trên luồng giao diện của widget.
     """
 
-    def __init__(self, config: dict, scale: float):
+    def __init__(self, config: dict, scale: float, above=None):
         import ctypes
         import time
         from ctypes import wintypes as w
@@ -1874,11 +1951,12 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
                         ("used", ctypes.c_uint32), ("important", ctypes.c_uint32)]
 
         self.BitmapInfo = BitmapInfo
-        self.scale, self.minutes, self.max_width = scale, config["natureMinutes"], config["natureWidth"] * scale
+        self.scale, self.minutes, self.above = scale, config["natureMinutes"], above
         self.enabled, self.offset, self.shown, self.paused = True, 0, False, False
-        self.rect = self.surface = self.stage = self.dc = self.dib = self.span = None
-        self.scanned, self.checked, self.last = -1e9, 0.0, time.monotonic()
-        self.border = (255, 255, 255, 78)
+        self.rect = self.surface = self.stage = self.dc = self.dib = self.tiles = self.taskbar_color = None
+        self.holes: list[tuple[int, int, int, int]] = []
+        self.solid: list[tuple[int, int, int, int]] = []
+        self.scanned, self.checked, self.raised, self.last = -1e9, 0.0, 0.0, time.monotonic()
         wndproc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
         self.proc = wndproc(self.on_message)
 
@@ -1904,13 +1982,13 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
             return 0
         return self.u.DefWindowProcW(hwnd, msg, wparam, lparam)
 
-    def scan(self, bar: tuple, end: int) -> tuple[int, int] | None:
-        """Khoảng trống giữa biểu tượng ứng dụng cuối cùng và `end` (toạ độ màn hình)."""
+    def scan(self, bar: tuple):
+        """([(x0, x1)] cột có biểu tượng tính từ mép trái taskbar, màu nền taskbar RGB); None nếu không chụp được."""
         ct, u, g = self.ct, self.u, self.g
         left, top, right, bottom = bar
         width, height = right - left, bottom - top
         handle = u.FindWindowW("Shell_TrayWnd", None)
-        if not handle or width <= 0 or height <= 0 or not left < end <= right:
+        if not handle or width <= 0 or height <= 0:
             return None
         screen = u.GetDC(None)
         memdc, bits = g.CreateCompatibleDC(screen), ct.c_void_p()
@@ -1923,47 +2001,50 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
         g.DeleteObject(dib)
         g.DeleteDC(memdc)
         u.ReleaseDC(None, screen)
-        fallback = (end - self.px(420), end)
-        if not data:
-            return fallback
-        x, mid = end - left - 1, height // 2
-        i = (mid * width + x) * 4
-        reference = (data[i + 2], data[i + 1], data[i])
-        rows = list(range(int(height * 0.25), int(height * 0.75), max(1, height // 24)))
-        span = free_span(busy_columns(data, width, rows, reference), end - left, self.px(12), self.px(120))
-        return (span[0] + left, span[1] + left) if span else None
+        if not data or not any(data[3::4]):
+            return None
+        color = dominant(data, width, max(1, int(height * 0.06)), max(1, width // 160))
+        rows = list(range(int(height * 0.22), int(height * 0.78), max(1, height // 24)))
+        return busy_runs(busy_columns(data, width, rows, color), self.px(9), self.px(5)), color
 
-    def place(self, bar: tuple, widget_left: int, light: bool) -> None:
-        """Gọi mỗi lần widget làm mới (khoảng 1 giây): đo lại chỗ trống, đặt lại khung."""
+    def place(self, bar: tuple, light: bool) -> None:
+        """Gọi mỗi lần widget làm mới (khoảng 1 giây): phủ lại taskbar, đo lại biểu tượng mỗi 2 giây."""
         if not self.enabled:
             self.hide()
             return
-        _, top, _, bottom = bar
-        end = widget_left - self.px(6)
+        left, top, right, bottom = bar
+        width, height = right - left, bottom - top
         now = self.clock.monotonic()
-        if now - self.scanned > 3:
-            self.scanned, self.span = now, self.scan(bar, end)
-        if not self.span:
-            self.hide()
+        if now - self.scanned > 2:
+            self.scanned, found = now, self.scan(bar)
+            self.tiles, self.taskbar_color = found if found else (None, self.taskbar_color)
+        if self.tiles is None or width < 100 or height < 8:
+            self.hide()  # không biết biểu tượng nằm đâu thì không phủ, tránh che mất taskbar
             return
-        x0, x1 = self.span[0], min(self.span[1], end)
-        if self.max_width > 0:
-            x0 = max(x0, x1 - round(self.max_width))
-        margin = self.px(4)
-        rect = (x0, top + margin, x1 - x0, bottom - top - 2 * margin)
-        if rect[2] < self.px(120) or rect[3] < 8:
-            self.hide()
-            return
+        rect = (left, top, width, height)
         if self.rect is None or rect[2:] != self.rect[2:]:
-            self.resize(rect[2], rect[3])
+            self.resize(width, height)
         self.rect = rect
-        self.border = (0, 0, 0, 70) if light else (255, 255, 255, 78)
+        self.holes = [(x0, x1, round(height * 0.1), round(height * 0.9)) for x0, x1 in self.tiles]
+        tray = self.w.RECT()
+        if self.above and self.u.GetWindowRect(self.above, self.ct.byref(tray)):
+            self.solid = [hole for hole in self.holes if hole[0] + left >= tray.left - self.px(4)]
+        else:
+            self.solid = []
         if not self.shown and not self.paused:
             self.shown = True
             self.tick()
             self.u.ShowWindow(self.hwnd, 4)  # SW_SHOWNOACTIVATE
-        if self.shown:
-            self.u.SetWindowPos(self.hwnd, self.w.HWND(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)  # giữ trên cùng
+        self.raise_()
+
+    def raise_(self) -> None:
+        """Nổi trên taskbar (taskbar tự nhô lên mỗi khi được bấm) nhưng luôn nằm dưới widget."""
+        if not self.shown or self.paused:
+            return
+        flags = 0x0001 | 0x0002 | 0x0010  # NOSIZE | NOMOVE | NOACTIVATE
+        self.u.SetWindowPos(self.hwnd, self.w.HWND(-1), 0, 0, 0, 0, flags)
+        if self.above:
+            self.u.SetWindowPos(self.above, self.w.HWND(-1), 0, 0, 0, 0, flags)
 
     def resize(self, width: int, height: int) -> None:
         self.release()
@@ -1975,7 +2056,7 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
         self.u.ReleaseDC(None, screen)
         g.SelectObject(self.dc, self.dib)
         self.surface = Surface(self.gp, width, height, pixels)
-        self.stage = Stage(self.gp, self.surface, height * 0.1, max(1.0, self.scale * 1.2))
+        self.stage = Stage(self.gp, self.surface, 0.0, max(1.0, self.scale))
 
     def release(self) -> None:
         if self.stage:
@@ -2019,9 +2100,12 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
                 self.u.ShowWindow(self.hwnd, 0 if paused else 4)
         if self.paused:
             return
+        if now - self.raised > 0.25:
+            self.raised = now
+            self.raise_()
         cycle, index, _ = schedule(self.clock.time(), self.minutes, self.offset)
         self.stage.show(SCENES[index], cycle, animate=True)
-        self.stage.frame(dt, self.border)
+        self.stage.frame(dt, None, self.holes, self.solid)
         ct = self.ct
         x, y, width, height = self.rect
         blend = (ct.c_ubyte * 4)(0, 0, 255, 1)  # AC_SRC_OVER, alpha từng điểm ảnh
@@ -2038,7 +2122,7 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
         if not self.enabled:
             self.hide()
             self.release()
-            self.rect = None
+            self.rect, self.scanned = None, -1e9
 
     def next_scene(self) -> None:
         self.offset += 1
@@ -2065,7 +2149,7 @@ def render_png(path: Path, scene: str, width: int, height: int, seconds: float, 
     token = ctypes.c_size_t()
     gp.GdiplusStartup(ctypes.byref(token), ctypes.byref(GpInput(1, None, 0, 0)), None)
     surface = Surface(gp, width, height)
-    stage = Stage(gp, surface, max(2, height * 0.12), max(1.0, height / 40))
+    stage = Stage(gp, surface, max(2, height * 0.12), max(1.0, height / 40))  # khung bo góc cho dễ duyệt
     stage.show(scene, seed, animate=False)
     steps = max(1, int(seconds * 30))
     for _ in range(steps - 1):

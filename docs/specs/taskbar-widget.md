@@ -17,7 +17,7 @@ Một module duy nhất, `devqueue/widget.py`, chỉ dùng thư viện chuẩn (
 
 ## Cảnh thiên nhiên
 
-Khoảng trống của taskbar, từ biểu tượng ứng dụng cuối cùng tới sát widget, là một khung bo góc có viền như ba ô, trong đó cá bơi, chim bay, thú chạy nhảy. Module riêng `devqueue/widget_nature.py` (cũng chỉ thư viện chuẩn + GDI+), widget nạp nó từ cùng thư mục; thiếu file hay lỗi khi tạo thì widget vẫn chạy như cũ.
+Cả taskbar thành một cảnh thiên nhiên tràn viền: cá bơi, chim bay, thú chạy nhảy luồn qua các biểu tượng ứng dụng. Module riêng `devqueue/widget_nature.py` (cũng chỉ thư viện chuẩn + GDI+), widget nạp nó từ cùng thư mục; thiếu file hay lỗi khi tạo thì widget vẫn chạy như cũ.
 
 - **Năm cảnh**, đổi đúng mốc đồng hồ mỗi `natureMinutes` phút (mặc định 5), chuyển bằng hoà tan 2,5 giây:
   - **Dưới nước**: tia nắng xuyên nước, rong lượn, hải quỳ có cặp cá hề, cá đuôi gai xanh/vàng, cá thiên thần, đàn cá mòi, rùa biển, sứa, bọt khí.
@@ -26,8 +26,8 @@ Khoảng trống của taskbar, từ biểu tượng ứng dụng cuối cùng t
   - **Bầu trời**: biển mây phía dưới, mây trôi hai lớp; đại bàng liệng, mòng biển, én, đàn ngỗng bay hình chữ V.
   - **Đồng cỏ**: núi tuyết, đồi, cỏ lay theo gió; ngựa phi nước đại (ba màu lông), thỏ, bướm, đàn chim nhỏ.
 - **Vẽ cho giống thật** trong 40–50 px chiều cao: hình vector mượt (đường cong Bézier qua các điểm), tô dải màu kiểu đổ bóng ngược (lưng tối, bụng sáng), sáng từ trên, bóng đổ dưới chân, vật xa nhỏ hơn và nhạt theo màu sương (phối cảnh không khí). Chuyển động theo con vật: cá quẫy đuôi và nghiêng theo hướng bơi, chim vỗ cánh hai đoạn (bàn cánh trễ nhịp) xen liệng, thú bốn chân đi/kiệu/phi theo dáng chân thật (động học ngược hai đoạn: khớp chân trước gập ra trước, khớp cổ chân sau gập ra sau), thỏ/sóc nhảy từng cú rồi nghỉ, mọi con quay mình mượt khi đổi hướng.
-- **Nhẹ máy**: nền tĩnh mỗi cảnh vẽ một lần vào ảnh đệm; mỗi tư thế con vật (pha chuyển động đã lượng tử hoá) vẽ một lần rồi tái dùng (`SpriteCache`, LRU, xoá khi đổi cảnh). Khoảng 2–4 ms/khung, ~5% một lõi CPU ở 24 khung/giây với khung 1360×100 px. Tạm ẩn khi có ứng dụng toàn màn hình.
-- **Chỗ đặt**: chụp riêng cửa sổ taskbar (`PrintWindow`, không dính cửa sổ của widget) mỗi 3 giây, tìm cột biểu tượng cuối cùng; mở thêm ứng dụng thì khung hẹp lại, dưới 120 px thì ẩn. Cửa sổ bấm xuyên qua (`WS_EX_TRANSPARENT`) nên không chặn chuột trên taskbar.
+- **Nhẹ máy**: nền tĩnh mỗi cảnh vẽ một lần vào ảnh đệm; mỗi tư thế con vật (pha chuyển động đã lượng tử hoá) vẽ một lần rồi tái dùng (`SpriteCache`, LRU, xoá khi đổi cảnh). Con vật không xoay thì chép thẳng ảnh đệm vào điểm ảnh nguyên (đường nhanh của GDI+); ô biểu tượng khoét một lần mỗi khung thay vì vẽ qua vùng cắt. Đo trên taskbar 3840×120 px (màn 250%): 4–7 ms/khung, widget ~13% một lõi (≈0,7% CPU toàn máy 20 luồng) ở 20 khung/giây; giảm `natureFps` nếu cần nhẹ hơn. Tạm ẩn khi có ứng dụng toàn màn hình.
+- **Phủ cả taskbar, biểu tượng vẫn thật**: lớp phủ trong suốt từng điểm ảnh, bấm xuyên qua (`WS_EX_TRANSPARENT`), nằm trên taskbar và dưới widget. Mỗi 2 giây chụp riêng cửa sổ taskbar (`PrintWindow`, không dính lớp phủ hay widget), tìm các cột có biểu tượng (ứng dụng, khay, đồng hồ; khe hẹp gộp thành một cụm) và khoét mỗi cụm thành một ô bo góc trong suốt có viền kính mảnh. Biểu tượng thật hiện qua ô, kể cả hiệu ứng rê chuột và chấm "đang chạy"; mở/đóng ứng dụng thì ô tự dời theo. Con vật ở xa (z ≥ 0,25) lượn **sau** các ô, con vật ở gần lướt **trước** biểu tượng ứng dụng; khay hệ thống và đồng hồ (các ô bên phải widget) thì không con nào che. Không chụp được taskbar thì không phủ (không bao giờ che mất biểu tượng). Màu nền của ba ô số liệu lấy từ ảnh chụp này vì màu trên màn hình đã bị cảnh phủ.
 - Chuột phải vào widget: **Đổi cảnh**, **Tắt/Bật cảnh thiên nhiên** (trong phiên chạy; tắt hẳn bằng `"nature": false`).
 - Xem trước thiết kế không cần chạy widget (Windows): `python devqueue/widget_nature.py preview out.png --scene forest --width 1600 --height 200`.
 
@@ -36,7 +36,7 @@ Khoảng trống của taskbar, từ biểu tượng ứng dụng cuối cùng t
 - RUN, WAIT: `wsl.exe -d <distro> -- bash -lc "devq status --json"`. OUT: `devq outside --json --seconds 1 --threshold 10` (mất khoảng 1–2 giây nên chạy ở luồng nền riêng). Mọi nguồn lấy ở luồng nền mỗi `intervalSeconds` giây (mặc định 1) để giao diện không bị giật. `bash -lc` để có `devq` trong PATH.
 - Widget **không đánh thức WSL**: trước mỗi lần lấy dữ liệu nó kiểm tra bằng `wsl.exe -l -q --running` và bỏ qua nếu distro đang tắt. Nhờ vậy `wsl --shutdown` và việc WSL tự tắt khi rảnh vẫn có tác dụng.
 - Chỉ một bản widget chạy mỗi phiên đăng nhập (khoá `Local\DevqWidget`); bản thứ hai tự thoát.
-- Cấu hình tuỳ chọn `config.json` cạnh file widget: `distro`, `command`, `intervalSeconds`, `size` (24–44), `offsetX`, `offsetY`, `nature` (bật cảnh thiên nhiên, mặc định `true`), `natureMinutes` (1–120, mặc định 5), `natureFps` (5–60, mặc định 24), `natureWidth` (px tối đa, 0 = lấp hết chỗ trống). Thiếu file thì dùng mặc định.
+- Cấu hình tuỳ chọn `config.json` cạnh file widget: `distro`, `command`, `intervalSeconds`, `size` (24–44), `offsetX`, `offsetY`, `nature` (bật cảnh thiên nhiên, mặc định `true`), `natureMinutes` (1–120, mặc định 5), `natureFps` (5–60, mặc định 20). Thiếu file thì dùng mặc định.
 
 ## Cài đặt
 

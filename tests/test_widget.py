@@ -146,14 +146,12 @@ class ConfigTests(unittest.TestCase):
             config = widget.load_config(path)
             self.assertEqual((config["size"], config["intervalSeconds"], config["offsetX"], config["distro"]),
                              (44, 1, 0, "Debian"))
-            path.write_text(json.dumps({"nature": False, "natureMinutes": 0, "natureFps": 500, "natureWidth": -3}))
+            path.write_text(json.dumps({"nature": False, "natureMinutes": 0, "natureFps": 500}))
             config = widget.load_config(path)
-            self.assertEqual((config["nature"], config["natureMinutes"], config["natureFps"], config["natureWidth"]),
-                             (False, 1, 60, 0))
-            path.write_text(json.dumps({"nature": 1, "natureMinutes": 600, "natureFps": 1, "natureWidth": 300}))
+            self.assertEqual((config["nature"], config["natureMinutes"], config["natureFps"]), (False, 1, 60))
+            path.write_text(json.dumps({"nature": 1, "natureMinutes": 600, "natureFps": 1}))
             config = widget.load_config(path)
-            self.assertEqual((config["nature"], config["natureMinutes"], config["natureFps"], config["natureWidth"]),
-                             (True, 120, 5, 300))
+            self.assertEqual((config["nature"], config["natureMinutes"], config["natureFps"]), (True, 120, 5))
             path.write_text("[1]")
             self.assertEqual(widget.load_config(path), widget.DEFAULTS)
             path.write_text("{oops")

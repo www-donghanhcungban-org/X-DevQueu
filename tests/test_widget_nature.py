@@ -56,17 +56,25 @@ class ScheduleTest(unittest.TestCase):
 
 
 class TaskbarSpaceTest(unittest.TestCase):
-    def test_free_span_starts_after_the_last_icon(self):
+    def test_icon_runs_merge_small_gaps_and_get_padding(self):
         busy = [False] * 100
         busy[10:20] = [True] * 10
-        busy[30:40] = [True] * 10
-        self.assertEqual(nature.free_span(busy, 90, 2, 20), (42, 88))
+        busy[22:25] = [True] * 3  # chấm "đang chạy" sát icon: cùng một ô
+        busy[40:50] = [True] * 10
+        busy[98:100] = [True] * 2
+        self.assertEqual(nature.busy_runs(busy, 3, 2), [(8, 27), (38, 52), (96, 100)])
 
-    def test_free_span_without_icons_or_too_narrow(self):
-        self.assertEqual(nature.free_span([False] * 50, 50, 0, 10), (0, 50))
-        busy = [True] * 45 + [False] * 5
-        self.assertIsNone(nature.free_span(busy, 50, 1, 10))
-        self.assertEqual(nature.free_span([False] * 10, 30, 0, 5), (0, 30))  # `right` vượt ảnh
+    def test_padding_joins_runs_that_would_overlap(self):
+        busy = [True, False, False, False, False, True] + [False] * 4
+        self.assertEqual(nature.busy_runs(busy, 1, 2), [(0, 8)])
+        self.assertEqual(nature.busy_runs([False] * 5, 1, 2), [])
+
+    def test_dominant_colour_is_the_taskbar_background(self):
+        width = 6
+        pixels = bytearray([30, 20, 10, 255] * width * 2)
+        pixels[(width + 1) * 4:(width + 1) * 4 + 3] = bytes([1, 2, 3])
+        self.assertEqual(nature.dominant(bytes(pixels), width, 1, 1), (10, 20, 30))
+        self.assertEqual(nature.dominant(bytes(pixels), width, 1, 0), (10, 20, 30))
 
     def test_busy_columns_compares_against_taskbar_colour(self):
         width, rows = 4, 3
@@ -332,6 +340,26 @@ class CreatureBehaviourTest(unittest.TestCase):
         nature.draw_fish(c, dict(nature.FISH["clown"], pattern=None), 2.0)
         self.assertEqual(c.depth, 0)
         self.assertGreater(len(c.ops), 20)
+
+    def test_near_animals_are_drawn_after_the_icon_tiles(self):
+        scene = nature.make_scene("ocean", 1500, 4)
+        order = []
+
+        class Spy(nature.Recorder):
+            def sprite(self, owner, key, painter, bounds, x, y, size=100.0, face=1.0, angle=0.0):
+                if isinstance(owner, nature.Creature):
+                    order.append(owner.z)
+                super().sprite(owner, key, painter, bounds, x, y, size, face, angle)
+
+        c = Spy()
+        marks = []
+        scene.draw(c, between=lambda: marks.append(len(order)))
+        self.assertEqual(len(marks), 1)
+        far, near = order[:marks[0]], order[marks[0]:]
+        self.assertTrue(far and near)
+        self.assertTrue(all(z >= 0.25 for z in far))
+        self.assertTrue(all(z < 0.25 for z in near))
+        self.assertEqual(c.depth, 0)
 
     def test_base_scene_layers_are_optional(self):
         class Empty(nature.Scene):
