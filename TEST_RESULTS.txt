@@ -24,7 +24,7 @@ Version 0.2.1 also verifies common-session startup directly from the caller.
 The release job requires both Python jobs and the kernel-enforcement job to pass.
 Match the release-manifest.json commit to the workflow run and release tag.
 
-Version 0.3.0 (automatic Bash sessions) and the follow-up audit fixes:
+Version 0.3.1 (audit fixes on top of 0.3.0 automatic Bash sessions):
   Local run on Linux/WSL2: python3 -m unittest discover -s tests -> 144 tests, OK
   CI results for these commits are not recorded here; check the Actions link above.
 
