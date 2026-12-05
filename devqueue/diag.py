@@ -22,13 +22,13 @@ def log_path(state_dir: Path) -> Path:
     return Path(state_dir) / LOG_NAME
 
 
-def record(state_dir: Path, event: str, **fields: Any) -> None:
+def record(state_dir: Path, event: str, *, log_name: str = LOG_NAME, **fields: Any) -> None:
     try:
-        path = log_path(state_dir)
+        path = Path(state_dir) / log_name
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         try:
             if path.stat().st_size >= MAX_BYTES:
-                os.replace(path, path.with_name(LOG_NAME + ".1"))
+                os.replace(path, path.with_name(log_name + ".1"))
         except FileNotFoundError:
             pass
         entry = {"time": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "pid": os.getpid(), "event": event}
@@ -43,10 +43,10 @@ def record(state_dir: Path, event: str, **fields: Any) -> None:
         pass
 
 
-def tail(state_dir: Path, lines: int = 50) -> list[str]:
+def tail(state_dir: Path, lines: int = 50, log_name: str = LOG_NAME) -> list[str]:
     """Return the newest log lines (across the rotated backup), oldest first."""
     collected: list[str] = []
-    for name in (LOG_NAME + ".1", LOG_NAME):
+    for name in (log_name + ".1", log_name):
         try:
             collected.extend((Path(state_dir) / name).read_text(encoding="utf-8", errors="replace").splitlines())
         except OSError:
