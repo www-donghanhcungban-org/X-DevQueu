@@ -1,0 +1,14 @@
+[tool.coverage.run]
+branch = true
+source = ["devqueue"]
+parallel = true
+# Real-daemon tests start `python -m devqueue serve` subprocesses; measure them too.
+patch = ["subprocess"]
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 100
+skip_covered = true
+exclude_also = [
+    "if __name__ == .__main__.:",
+]

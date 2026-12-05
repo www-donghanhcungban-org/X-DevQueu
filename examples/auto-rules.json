@@ -17,7 +17,8 @@
     {
       "args": [
         "-m",
-        "coverage"
+        "coverage",
+        "run"
       ],
       "tool": "python3"
     },
@@ -31,7 +32,8 @@
     {
       "args": [
         "-m",
-        "coverage"
+        "coverage",
+        "run"
       ],
       "tool": "python"
     },

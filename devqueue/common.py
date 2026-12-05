@@ -67,4 +67,4 @@ def human_bytes(value: int | None) -> str:
             return f"{number:.1f} {suffix}"
         else:
             number /= 1024
-    return str(value)
+    return str(value)  # pragma: no cover - the TiB branch above always returns
