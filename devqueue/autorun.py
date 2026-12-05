@@ -248,6 +248,29 @@ def _make_task(args: tuple[str, ...]) -> bool:
     return any(target in heavy for target in targets) and all(target in heavy | {"clean", "distclean"} for target in targets)
 
 
+# Interpreter options that may precede -m/-c/script: `python3 -P -m unittest` must match the `-m unittest` rule.
+_PY_FLAGS = {"-B", "-b", "-bb", "-d", "-E", "-i", "-I", "-O", "-OO", "-P", "-q", "-R", "-s", "-S", "-u", "-v", "-vv", "-x"}
+_PY_VALUE_FLAGS = {"-W", "-X", "--check-hash-based-pycs"}
+
+
+def _canonical_tool(tool: str) -> str:
+    """python3.13, python3.12 … are the same tool as python3 for rules and defaults."""
+    return "python3" if re.fullmatch(r"python3\.\d+", tool) else tool
+
+
+def _after_python_flags(args: tuple[str, ...]) -> tuple[str, ...]:
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        if arg in _PY_VALUE_FLAGS:
+            index += 2
+        elif arg in _PY_FLAGS or arg.startswith(("-W", "-X")) and len(arg) > 2 or arg.startswith("--check-hash-based-pycs="):
+            index += 1
+        else:
+            break
+    return args[index:]
+
+
 def classify(tool: str, argv: list[str], extra_rules: list[dict] | None = None) -> bool:
     """Whether this unchanged invocation should request the heavy-job grant.
 
@@ -259,10 +282,12 @@ def classify(tool: str, argv: list[str], extra_rules: list[dict] | None = None) 
     _validate_tool(tool)
     if not isinstance(argv, list) or any(not isinstance(arg, str) or "\0" in arg for arg in argv):
         raise ValueError("Arguments must be a list of literal strings without NUL bytes.")
+    tool = _canonical_tool(tool)
     args = tuple(argv)
+    variants = {args, _after_python_flags(args)} if tool in {"python", "python3"} else {args}
     for rule in validate_rules(extra_rules):
         prefix = tuple(rule["args"])
-        if tool == rule["tool"] and args[:len(prefix)] == prefix:
+        if _canonical_tool(rule["tool"]) == tool and any(v[:len(prefix)] == prefix for v in variants):
             return True
     if tool not in DEFAULT_TOOLS:
         return False
