@@ -264,9 +264,12 @@ class ServeTests(Base):
         with socket.socket(socket.AF_UNIX) as sock:
             sock.settimeout(5)
             sock.connect(str(state / "queue.sock"))
-            sock.sendall(payload)
-            if shutdown:
-                sock.shutdown(socket.SHUT_WR)
+            try:
+                sock.sendall(payload)
+                if shutdown:
+                    sock.shutdown(socket.SHUT_WR)
+            except (BrokenPipeError, ConnectionResetError):  # server rejected the peer and closed first; its reply is still readable
+                pass
             return json.loads(sock.makefile().readline())
 
     def run_serve(self, daemon, probe):
