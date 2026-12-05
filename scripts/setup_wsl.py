@@ -43,6 +43,7 @@ class Options:
     state_dir: Path
     skip_verify: bool = False
     wait_seconds: float = 30
+    enable_auto: bool = True
 
 
 @dataclass(frozen=True)
@@ -51,6 +52,7 @@ class Result:
     verified: bool
     launcher: Path
     state_dir: Path
+    auto_enabled: bool = False
 
 
 class Commands:
@@ -385,6 +387,17 @@ class Deployment:
         self.completed.append("kernel verification")
         return True
 
+    def enable_automatic_mode(self) -> bool:
+        if not self.options.enable_auto:
+            self.emit("Đã bỏ qua tích hợp Bash theo --no-auto; vẫn có thể dùng devq session/devq run.")
+            return False
+        self.emit("Đang bật phiên Bash và hàng đợi test/build tự động cho những terminal mở mới...")
+        result = self.checked(self.installed_cli + ["auto", "enable"], installed=True, timeout=30)
+        if result.stdout.strip():
+            self.emit(result.stdout.strip())
+        self.completed.append("automatic Bash integration enabled")
+        return True
+
     def run(self) -> Result:
         check_platform()
         if not math.isfinite(self.options.wait_seconds) or not 0 < self.options.wait_seconds <= 120:
@@ -422,7 +435,8 @@ class Deployment:
                     self.completed.append("existing idle service reused")
                     self.emit("Bản cài và dịch vụ đang chạy đã trùng checkout; giữ nguyên và kiểm tra lại.")
                     verified = self.verify()
-                    return Result(True, verified, self.launcher, self.options.state_dir)
+                    automatic = self.enable_automatic_mode()
+                    return Result(True, verified, self.launcher, self.options.state_dir, automatic)
 
                 # While this lock is held, a production daemon cannot acquire the
                 # policy and start using files that the installer is replacing.
@@ -450,7 +464,8 @@ class Deployment:
             self.assert_idle(status)
             self.completed.append("service ready")
             verified = self.verify()
-            return Result(False, verified, self.launcher, self.options.state_dir)
+            automatic = self.enable_automatic_mode()
+            return Result(False, verified, self.launcher, self.options.state_dir, automatic)
 
     def collect_service_log(self) -> None:
         journal = shutil.which("journalctl")
@@ -467,6 +482,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--state-dir", type=Path)
     parser.add_argument("--wait-seconds", type=float, default=30)
     parser.add_argument("--skip-verify", action="store_true", help="Start service without claiming kernel verification.")
+    parser.add_argument("--no-auto", action="store_true", help="Keep explicit devq session/run; do not modify Bash startup.")
     args = parser.parse_args(argv)
     try:
         check_platform()
@@ -476,7 +492,7 @@ def main(argv: list[str] | None = None) -> int:
     options = Options(
         source=Path(__file__).resolve().parents[1], prefix=args.prefix.expanduser().resolve(),
         state_dir=args.state_dir.expanduser().resolve() if args.state_dir else default_state_directory(),
-        skip_verify=args.skip_verify, wait_seconds=args.wait_seconds,
+        skip_verify=args.skip_verify, wait_seconds=args.wait_seconds, enable_auto=not args.no_auto,
     )
     descriptor, filename = tempfile.mkstemp(prefix="devqueue-setup-", suffix=".log")
     log_path = Path(filename)
@@ -495,6 +511,8 @@ def main(argv: list[str] | None = None) -> int:
             print("Xem dịch vụ: systemctl --user status devqueue.service --no-pager", file=sys.stderr)
             return 1
     print("Dịch vụ DevQueue đã sẵn sàng." if result.verified else "Dịch vụ DevQueue đã sẵn sàng; bước xác nhận kernel đã được bỏ qua.")
+    if result.auto_enabled:
+        print("Tự động đã bật. Mở terminal Bash mới rồi chạy npm test, pytest, cargo build… như bình thường.")
     print(f"Lệnh: {result.launcher}")
     print(f"Trạng thái: {result.state_dir}")
     print(f"Log triển khai: {log_path}")

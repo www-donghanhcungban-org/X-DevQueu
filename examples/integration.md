@@ -1,6 +1,8 @@
 # Tích hợp tự đăng ký vào hàng đợi
 
-Các đoạn dưới là ví dụ để gộp vào cấu hình đang có. DevQueue không tự ghi đè scripts hay Git hooks của project.
+Từ 0.3.0, setup mặc định bật [auto mode cho Bash](../docs/AUTO_MODE.md). Mở terminal mới và chạy `npm test`, `pytest`, `cargo test` hoặc `git commit` như thường lệ; lệnh nặng hỗ trợ sẽ tự xin lượt. Không cần sửa scripts/hooks cho trường hợp này.
+
+Các đoạn dưới là ví dụ tích hợp rõ ràng khi không dùng Bash auto, khi cần đặt RAM/timeout hoặc môi trường không giữ PATH tích hợp. DevQueue không tự ghi đè scripts hay Git hooks của project.
 
 ## npm: bọc test và build
 

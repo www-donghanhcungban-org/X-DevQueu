@@ -35,6 +35,7 @@ class FakeCommands:
         self.doctor_ready = True
         self.installed_doctor_exit = 0
         self.verify_exit = 0
+        self.auto_exit = 0
         self.hidden_status = False
         self.daemon_pid = 4242
         self.main_pid = 4242
@@ -89,6 +90,9 @@ class FakeCommands:
             self.write_unit()
             self.service_active = True
             return subprocess.CompletedProcess(argv, 0, "service started\n", "")
+        if argv[-2:] == ["auto", "enable"]:
+            return subprocess.CompletedProcess(argv, self.auto_exit, "auto enabled\n" if not self.auto_exit else "",
+                                               "unrelated Bash block" if self.auto_exit else "")
         if argv[-2:] == ["status", "--json"]:
             if not self.service_active or self.hidden_status:
                 return subprocess.CompletedProcess(argv, 1, "", "devq: DevQueue is not running. Start 'devq serve'.")
@@ -148,12 +152,15 @@ class SetupOrchestrationTests(unittest.TestCase):
         result = self.deployment.run()
         self.assertFalse(result.reused)
         self.assertTrue(result.verified)
+        self.assertTrue(result.auto_enabled)
         commands = [argv for argv, _, _ in self.runner.calls]
         install_index = next(i for i, argv in enumerate(commands) if len(argv) > 1 and argv[1] == str(self.source / "install.py"))
         service_index = next(i for i, argv in enumerate(commands) if argv[-1] == "service-install")
         verify_index = next(i for i, argv in enumerate(commands) if len(argv) > 1 and argv[1] == str(self.source / "scripts/verify_wsl.py"))
         self.assertLess(install_index, service_index)
         self.assertLess(service_index, verify_index)
+        auto_index = next(i for i, argv in enumerate(commands) if argv[-2:] == ["auto", "enable"])
+        self.assertLess(verify_index, auto_index)
         self.assertTrue(self.runner.lock_was_released_before_service_start)
         self.assertIn(str(self.options.prefix), commands[install_index])
         for argv, cwd, _ in self.runner.calls:
@@ -276,6 +283,22 @@ class SetupOrchestrationTests(unittest.TestCase):
         self.assertTrue(any("chưa xác nhận quota kernel" in line for line in self.output))
         self.assertFalse(any(len(argv) > 1 and argv[1] == str(self.source / "scripts/verify_wsl.py")
                              for argv, _, _ in self.runner.calls))
+
+    def test_no_auto_skips_bash_mutation_but_keeps_verified_service(self):
+        self.deployment.options = setup.Options(self.source, self.options.prefix, self.options.state_dir,
+                                                wait_seconds=.08, enable_auto=False)
+        result = self.deployment.run()
+        self.assertTrue(result.verified)
+        self.assertFalse(result.auto_enabled)
+        self.assertFalse(any(argv[-2:] == ["auto", "enable"] for argv, _, _ in self.runner.calls))
+
+    def test_auto_failure_is_reported_after_kernel_verification(self):
+        self.runner.auto_exit = 1
+        with self.assertRaisesRegex(setup.SetupError, "unrelated Bash block"):
+            self.deployment.run()
+        self.assertIn("kernel verification", self.deployment.completed)
+        self.assertNotIn("automatic Bash integration enabled", self.deployment.completed)
+        self.assertTrue(self.runner.service_active)
 
 
 @unittest.skipUnless(sys.platform == "linux", "Deployment lock uses Linux flock")

@@ -1,6 +1,6 @@
 # Triển khai X-DevQueu trên Ubuntu trong WSL 2
 
-Helper `scripts/setup_wsl.py` thực hiện việc cài mã nguồn cho tài khoản Linux hiện tại, cài và khởi động dịch vụ systemd của người dùng, chờ dịch vụ sẵn sàng rồi kiểm tra giới hạn CPU/RAM thật của kernel. Kết quả chỉ được ghi là đã xác nhận khi `verify_wsl.py` chạy thành công ngay trên máy thực thi.
+Helper `scripts/setup_wsl.py` cài mã nguồn cho tài khoản Linux hiện tại, khởi động dịch vụ systemd của người dùng, kiểm tra giới hạn CPU/RAM thật của kernel rồi bật tích hợp Bash tự động. Kết quả kernel chỉ được ghi là đã xác nhận khi `verify_wsl.py` chạy thành công ngay trên máy thực thi.
 
 Kho mã nguồn: [www-donghanhcungban-org/X-DevQueu](https://github.com/www-donghanhcungban-org/X-DevQueu).
 
@@ -58,15 +58,17 @@ Helper lần lượt thực hiện:
 4. Cài/enable/start `devqueue.service` qua CLI đã cài.
 5. Chờ có phản hồi từ hàng đợi và đối chiếu `daemon_pid` với `MainPID` của dịch vụ.
 6. Chạy phép kiểm tra kernel khi hàng đợi rảnh.
+7. Bật auto mode bằng một khối có dấu nhận diện trong `~/.bashrc`, có bản sao riêng trước khi thay đổi.
 
-Sau khi thành công, thêm lệnh vào PATH của terminal hiện tại nếu cần:
+Sau khi thành công, **mở terminal Bash mới**. Terminal tự vào nhóm chung và nhận PATH có lệnh `devq`. Dùng lệnh như bình thường:
 
 ```bash
-export PATH="$HOME/.local/bin:$PATH"
+npm test
+npm run build
 devq status
 ```
 
-Có thể thêm thư mục `~/.local/bin` vào PATH trong cấu hình shell để dùng ở những terminal mới. Helper không tự sửa cấu hình shell.
+Không cần `devq session` hoặc `devq run` cho các lệnh đã hỗ trợ. Các lệnh con trong Git hook hiện có cũng tự xin lượt khi dùng PATH tích hợp. Xem [auto mode](AUTO_MODE.md) để biết danh sách lệnh, cấu hình riêng và phạm vi quản lý.
 
 ### Vị trí cài đặt
 
@@ -77,6 +79,8 @@ Có thể thêm thư mục `~/.local/bin` vào PATH trong cấu hình shell đ�
 | Dịch vụ người dùng | `~/.config/systemd/user/devqueue.service` |
 | Trạng thái và log tác vụ | `~/.local/state/devqueue` |
 | Cấu hình ứng dụng | `~/.config/devqueue/config.json` |
+| Cấu hình tự động | `~/.config/devqueue/auto.json` |
+| Bash integration, shims và backup | `~/.config/devqueue/auto/` |
 | Khóa chính sách theo tài khoản | `~/.local/state/devqueue-policy/policy.lock` |
 
 State và config tuân theo `XDG_STATE_HOME`/`XDG_CONFIG_HOME` nếu đã đặt. Khóa chính sách giữ vị trí cố định theo tài khoản để hai hàng đợi khác đường dẫn không cùng điều khiển các slice CPU.
@@ -136,25 +140,23 @@ python3 scripts/setup_wsl.py --skip-verify
 
 Trong trường hợp đó helper ghi rõ **chưa xác nhận quota kernel**. Mã thoát thành công của lần chạy có `--skip-verify` chỉ chứng minh các bước cài/khởi động/readiness đã hoàn tất. Chạy `verify_wsl.py` sau để có kết quả xác nhận trên máy.
 
+Để bỏ qua thay đổi cấu hình Bash, dùng `--no-auto`. Tùy chọn này không tắt cấu hình đã bật trước đó; dùng `devq auto disable` nếu cần tắt.
+
 ## Bắt đầu dùng các phiên lập trình
 
-Mở từng terminal chung bằng:
+Mở các terminal Bash mới; mỗi terminal tự có một phiên riêng. Chạy test/build bình thường:
+
+```bash
+npm test
+npm run build
+python3 -m pytest
+cargo test
+```
+
+Nếu cần đặt tên phiên riêng hoặc chạy công cụ không đi qua Bash auto:
 
 ```bash
 devq session --name phien-a -- bash
-```
-
-Trong terminal khác:
-
-```bash
-devq session --name phien-b -- bash
-```
-
-Chạy agent/công cụ lập trình trong các shell đó. Gửi test/build vào hàng đợi:
-
-```bash
-devq run -- npm test
-devq run -- npm run build
 ```
 
 Hoặc khai báo RAM và timeout của tác vụ:
@@ -163,7 +165,7 @@ Hoặc khai báo RAM và timeout của tác vụ:
 devq run --memory 4G --timeout 900 -- npm test
 ```
 
-Muốn tự đăng ký mỗi lần test/build/commit, gộp wrapper vào scripts hoặc hook hiện có theo [ví dụ tích hợp](../examples/integration.md). Helper triển khai không tự thay đổi repository làm việc hoặc Git hooks của bạn.
+Lệnh riêng chưa được nhận diện có thể dùng rule trong [auto mode](AUTO_MODE.md) hoặc [wrapper riêng](../examples/integration.md). Trình triển khai không thay đổi repository làm việc hoặc Git hooks của bạn.
 
 Dashboard chỉ để xem trạng thái:
 
@@ -201,6 +203,8 @@ Trình cài giữ lại config, lịch sử và log. Helper không xóa launcher
 
 ## Quay về bản trước
 
+Nếu quay về bản trước 0.3.0, chạy `devq auto disable` bằng bản mới trước. Phiên bản cũ chưa có lệnh auto; giữ lại khối startup mới sẽ khiến shell gọi một lệnh không có trong CLI cũ.
+
 Trước hết ngừng gửi tác vụ mới, kiểm tra hàng đợi rảnh và dừng dịch vụ. Giữ nguyên checkout hiện tại bằng cách tạo một worktree cho commit đã ghi lại:
 
 ```bash
@@ -234,7 +238,7 @@ Ngừng nguồn gửi tác vụ, đợi hàng đợi rảnh rồi gỡ dịch v�
 devq service-uninstall
 ```
 
-Lệnh này dừng/disable và xóa unit do DevQueue quản lý; giữ lại lịch sử, log và cấu hình. Đóng các shell/agent đang mở qua `devq session` trước khi xóa mã ứng dụng.
+Lệnh này dừng/disable và xóa unit do DevQueue quản lý, tắt khối Bash auto; giữ lại lịch sử, log và cấu hình. Đóng các shell/agent đã mở trong phạm vi DevQueue trước khi xóa mã ứng dụng. Các shim của terminal cũ cần launcher để chuyển tiếp; mở terminal mới sau khi tắt auto rồi mới xóa chương trình.
 
 Nếu muốn xóa cả mã chương trình của **bản cài mặc định**, sau khi kiểm tra đúng các vị trí:
 

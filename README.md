@@ -12,13 +12,23 @@ Sau khi Ubuntu WSL 2 đã bật systemd, chạy trong terminal **Ubuntu**, bằn
 git clone https://github.com/www-donghanhcungban-org/X-DevQueu.git
 cd X-DevQueu
 python3 scripts/setup_wsl.py
-export PATH="$HOME/.local/bin:$PATH"
-devq session --name A -- bash
 ```
 
-Trình thiết lập kiểm tra môi trường, cài ứng dụng, bật dịch vụ người dùng, rồi gửi một tác vụ ngắn để đọc hạn mức CPU/RAM thật trong kernel. Chỉ thông báo kiểm chứng đạt khi tất cả các bước này thành công. Máy thiếu systemd/cgroup hoặc đang có tác vụ cần bảo toàn sẽ nhận hướng dẫn xử lý cụ thể. Xem [hướng dẫn triển khai, cập nhật và gỡ cài](docs/WSL_DEPLOYMENT.md).
+Trình thiết lập kiểm tra môi trường, cài ứng dụng, bật dịch vụ người dùng, kiểm tra hạn mức CPU/RAM thật trong kernel và **bật chế độ tự động cho Bash**. Chỉ thông báo hoàn tất khi các bước được yêu cầu đều thành công. Xem [hướng dẫn triển khai, cập nhật và gỡ cài](docs/WSL_DEPLOYMENT.md).
 
-Từ shell của phiên A, dùng `devq run -- npm test` để đăng ký tác vụ nặng. Mở terminal khác, tạo phiên B và gửi build/test tiếp theo; các tác vụ sẽ được xếp lượt. Dùng `devq dashboard` rồi mở `http://localhost:8765` để theo dõi.
+**Mở terminal Bash mới**, vào project rồi dùng lệnh như thường lệ:
+
+```bash
+npm test
+npm run build
+pytest
+cargo test
+git commit
+```
+
+Terminal tự vào nhóm chung; các lệnh test/build được nhận diện tự chờ lượt nặng. `git commit` vẫn nhận bàn phím và mở editor như bình thường; những lệnh test/lint được hỗ trợ trong hook hiện có tự xin lượt. Mỗi terminal mới có tên phiên riêng. Không cần gõ `devq session` hoặc bọc `devq run` cho từng lệnh đã hỗ trợ.
+
+Xem [chế độ tự động, danh sách lệnh và giới hạn tích hợp](docs/AUTO_MODE.md). Dùng `devq auto status` để xem cấu hình, `devq status --watch` để xem hàng đợi, hoặc `devq dashboard` rồi mở `http://localhost:8765`.
 
 DevQueue dành cho các phiên lập trình chạy trong **cùng một tài khoản Ubuntu trên WSL 2**. Các tác vụ nặng đăng ký trước khi chạy, đợi đến lượt, rồi chạy trong một nhóm tiến trình riêng. Editor, terminal và agent của những phiên khác vẫn hoạt động trong nhóm chung.
 
@@ -78,7 +88,9 @@ Lệnh này dừng toàn bộ phiên WSL đang chạy. Mở lại Ubuntu rồi k
 
 Ngân sách CPU/RAM tổng mà Windows cấp cho WSL được cấu hình ở WSL Settings hoặc `.wslconfig`. DevQueue chia 70/30 bên trong ngân sách đó; DevQueue không tự thay đổi cấu hình WSL của Windows. Xem [Advanced settings configuration in WSL](https://learn.microsoft.com/en-us/windows/wsl/wsl-config).
 
-## 2. Cài DevQueue
+## 2. Cài từng bước khi cần tùy chỉnh
+
+Quy trình khuyến nghị ở đầu trang là `python3 scripts/setup_wsl.py`; nó đã bao gồm cài, dịch vụ, xác nhận kernel và bật tự động. Các lệnh chi tiết dưới đây dành cho việc cấu hình riêng hoặc chẩn đoán.
 
 Giải nén gói mã nguồn vào một thư mục trong Ubuntu, ví dụ `~/tools/devqueue-wsl`, rồi mở terminal tại thư mục đó:
 
@@ -116,7 +128,11 @@ Chọn một cách chạy. Với backend systemd, mỗi tài khoản trong distr
 
 Nếu kiểm tra cgroups hoặc quyền điều khiển CPU không đạt, bản chạy chính thức sẽ báo lỗi. Chế độ thử nghiệm hàng đợi không được tự chọn thay thế cho việc áp hạn mức.
 
-## 4. Đưa các phiên lập trình vào nhóm chung
+## 4. Phiên lập trình tự động hoặc đặt tên thủ công
+
+Sau setup mặc định, terminal Bash mở mới tự vào nhóm chung. Nếu đã cài bằng các bước riêng ở trên, bật một lần bằng `devq auto enable` rồi mở terminal mới.
+
+Để đặt tên phiên cụ thể hoặc chạy một agent bằng lệnh khởi động riêng, dùng cách thủ công sau.
 
 Trong terminal thứ nhất:
 
@@ -134,7 +150,9 @@ Chạy công cụ lập trình, agent hoặc lệnh nhẹ bên trong các shell 
 
 Các terminal hoặc chương trình mở trước đó không tự chuyển vào nhóm chung. Nếu IDE có backend chạy sẵn, cần khởi chạy backend tương ứng trong phạm vi quản lý; chỉ mở một shell mới không di chuyển các tiến trình IDE đã có.
 
-## 5. Gửi tác vụ nặng
+## 5. Tác vụ nặng và tùy chỉnh từng lượt
+
+Khi auto mode bật, `npm test`, `npm run build`, `pytest`, `cargo test` và các lệnh trong [danh sách hỗ trợ](docs/AUTO_MODE.md) tự đăng ký. Dùng `devq run` khi muốn chỉ rõ RAM/timeout hoặc gửi một lệnh riêng chưa đăng ký.
 
 Trong phiên A:
 
@@ -193,28 +211,9 @@ Ví dụ: nếu ngân sách sau dự phòng là 10 GiB, phần nặng tối đa 
 
 ## 6. Tự đăng ký test/build và hook commit
 
-Điểm tích hợp là lệnh thực thi tác vụ. Sau khi scripts hoặc hooks gọi qua `devq run`, bạn sử dụng lệnh test/build/commit như thường lệ; việc đăng ký vào hàng đợi diễn ra tự động.
+Auto mode cài các lệnh chuyển tiếp riêng cho tài khoản, đưa chúng vào `PATH` của Bash và các tiến trình con. Khi bạn chạy Git từ terminal đã bật auto, wrapper của Git giữ nguyên tính tương tác và đưa `PATH` chuyển tiếp vào hook. Một hook đang gọi `npm test`, `pytest`, `pre-commit run` hoặc lệnh được nhận diện sẽ tự chờ lượt; lỗi của lệnh vẫn được truyền về Git.
 
-Ví dụ, giữ lệnh test thật ở script `test:raw`, rồi cho script `test` gọi:
-
-```json
-{
-  "scripts": {
-    "test:raw": "node --test",
-    "test": "devq run -- npm run test:raw"
-  }
-}
-```
-
-Thay `node --test` bằng lệnh test hiện có của project. Giữ nguyên những scripts khác. Cần tách lệnh thật ra khỏi script bọc để tránh một script tự gọi lại chính nó.
-
-Đối với commit, có thể cho bước lint/test trong hook hiện có gọi:
-
-```bash
-devq run -- npm run checks:raw || exit "$?"
-```
-
-Không cần đưa mọi lệnh Git vào hàng đợi. Đưa các bước kiểm tra tiêu tốn tài nguyên vào hàng đợi và giữ nguyên cách Git xử lý kết quả thành công/thất bại. DevQueue không ghi đè Git hook sẵn có. Xem [ví dụ tích hợp](examples/integration.md) và [tài liệu Git hooks](https://git-scm.com/docs/githooks).
+Không cần sửa `package.json`, hook hoặc `core.hooksPath` để dùng các lệnh hỗ trợ mặc định. Cách này không bắt được một hook gọi thẳng `/usr/bin/tool`, tự thay toàn bộ `PATH`, hoặc chạy kiểm tra ở dịch vụ ngoài WSL. Những trường hợp đó có thể dùng wrapper rõ ràng hoặc đăng ký thêm lệnh. Xem [auto mode](docs/AUTO_MODE.md), [ví dụ tích hợp riêng](examples/integration.md) và [tài liệu Git hooks](https://git-scm.com/docs/githooks).
 
 ## 7. Theo dõi và điều khiển
 
@@ -251,16 +250,18 @@ Lệnh này hủy yêu cầu đang chờ, dừng tác vụ đang chạy và đư
 devq service-uninstall
 ```
 
+Auto mode có thể khởi động lại dịch vụ đã cài khi terminal hoặc tác vụ nặng cần dùng. Muốn tạm dừng cả tự động đăng ký, chạy `devq auto disable` rồi mở terminal mới trước khi dừng dịch vụ. Gỡ dịch vụ cũng tắt tích hợp Bash do DevQueue quản lý.
+
 Khi tiến trình điều phối khởi động lại sau lỗi, các yêu cầu đang chờ trước đó được đánh dấu gián đoạn và **không tự chạy lại**. Các nhóm tác vụ cũ được kiểm tra và dọn trước khi cấp lượt mới. Cách này tránh vô tình chạy lại thao tác có tác dụng phụ hoặc cấp trùng lượt. Xem trạng thái/log rồi chủ động gửi lại tác vụ cần thiết.
 
 Khi cập nhật mã ứng dụng, dừng hoặc gỡ dịch vụ trước, chạy lại trình cài từ gói mới, sau đó khởi động dịch vụ lại. Trình cài giữ lại trạng thái và cấu hình của người dùng.
 
 Trạng thái và log mặc định nằm trong `~/.local/state/devqueue` (hoặc thư mục tương ứng dưới `XDG_STATE_HOME`). Cấu hình nằm tại `~/.config/devqueue/config.json` (hoặc dưới `XDG_CONFIG_HOME`). Mã ứng dụng được cập nhật tách biệt với hai vị trí này.
 
-## Giới hạn của bản đầu
+## Phạm vi quản lý
 
 - Một tài khoản Linux, một distro WSL, một tác vụ nặng đồng thời.
-- Tự động đăng ký thông qua wrapper/scripts/hooks; không đoán rồi bắt dừng mọi tiến trình bất kỳ sau khi chúng đã chạy.
+- Bash mở mới và các lệnh đã hỗ trợ tự đăng ký trước lúc chạy. Shell khác, lệnh gọi bằng đường dẫn tuyệt đối, alias/function riêng ghi đè, hoặc tiến trình IDE/agent đã chạy trước đó cần tích hợp riêng.
 - Tác vụ chạy trong Docker, Docker Desktop, distro khác hoặc máy chủ từ xa cần tích hợp thêm ở nơi thực thi. Giới hạn một lệnh CLI gọi chúng không tự giới hạn các tác vụ ở phía dịch vụ đó.
 - Các chương trình Windows được gọi từ WSL không chịu hạn mức Linux này.
 - Nhóm chung chỉ bao gồm các phiên đã được khởi chạy qua DevQueue. Muốn quản lý cả dịch vụ hệ thống hoặc nhiều tài khoản cần mở rộng phần quản trị.

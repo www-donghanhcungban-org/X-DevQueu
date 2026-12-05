@@ -51,6 +51,8 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("service-uninstall", help="Stop/remove only the DevQueue user service.")
     dashboard = sub.add_parser("dashboard", help="Serve a read-only dashboard on 127.0.0.1.")
     dashboard.add_argument("--port", type=int, default=8765)
+    from .auto_cli import add_parser
+    add_parser(sub)
     return result
 
 
@@ -203,12 +205,15 @@ def _service(state: Path, install: bool) -> int:
         subprocess.run([tool, "--user", "enable", "--now", "devqueue.service"], check=True)
         print("DevQueue user service installed. Check: devq status")
     else:
+        from .integration import disable
         if not unit.exists():
+            disable()
             print("No DevQueue user service is installed.")
             return 0
         subprocess.run([tool, "--user", "disable", "--now", "devqueue.service"], check=True)
         unit.unlink()
         subprocess.run([tool, "--user", "daemon-reload"], check=True)
+        disable()
         print("DevQueue user service removed; saved job metadata/logs retained.")
     return 0
 
@@ -217,6 +222,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     state = state_directory(args.state_dir)
     try:
+        if args.action == "auto":
+            from .auto_cli import handle
+            return handle(state, args, _run)
         if args.action == "doctor":
             result = diagnose()
             print(json.dumps(result, ensure_ascii=False, indent=2))

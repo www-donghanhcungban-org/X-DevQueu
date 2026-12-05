@@ -57,6 +57,21 @@ collect_diagnostics() {
             fi
         done
     done
+    if [[ -d "$checks_dir/auto" ]]; then
+        mkdir -p -- "$diagnostics/auto"
+        for report in auto-report.json enable.log disable.log existing.bashrc; do
+            if [[ -f "$checks_dir/auto/$report" ]]; then
+                cp -- "$checks_dir/auto/$report" "$diagnostics/auto/$report"
+            fi
+        done
+        for session in a b git-success git-failure disabled; do
+            for report in shell.log common.json hook-common.json started.json finished.json nested.json nested-exit.json shell-exit.json; do
+                if [[ -f "$checks_dir/auto/$session/$report" ]]; then
+                    cp -- "$checks_dir/auto/$session/$report" "$diagnostics/auto/$session-$report"
+                fi
+            done
+        done
+    fi
 }
 
 cleanup() {
@@ -121,13 +136,13 @@ owned_service=1
 # readiness check, and verify_wsl.py kernel checks. A repeat setup must reuse
 # the idle deployment without restarting the daemon.
 "$python_bin" "$project_dir/scripts/setup_wsl.py" --prefix "$work_dir/install" \
-    --state-dir "$state_dir" --wait-seconds 30 | tee "$diagnostics/setup-first.txt"
+    --state-dir "$state_dir" --wait-seconds 30 --no-auto | tee "$diagnostics/setup-first.txt"
 "$devq" --state-dir "$state_dir" doctor | tee "$diagnostics/doctor.json"
 "$devq" --state-dir "$state_dir" status --json > "$diagnostics/startup-status.json"
 first_pid="$(systemctl --user show --property=MainPID --value -- devqueue.service)"
 [[ "$first_pid" =~ ^[1-9][0-9]*$ ]] || { echo "The service has no main PID." >&2; exit 1; }
 "$python_bin" "$project_dir/scripts/setup_wsl.py" --prefix "$work_dir/install" \
-    --state-dir "$state_dir" --wait-seconds 30 | tee "$diagnostics/setup-repeat.txt"
+    --state-dir "$state_dir" --wait-seconds 30 --no-auto | tee "$diagnostics/setup-repeat.txt"
 repeat_pid="$(systemctl --user show --property=MainPID --value -- devqueue.service)"
 [[ "$repeat_pid" == "$first_pid" ]] || { echo "Repeat setup restarted the daemon." >&2; exit 1; }
 printf 'First setup PID: %s\nRepeat setup PID: %s\n' "$first_pid" "$repeat_pid" \
@@ -145,4 +160,10 @@ systemd-run --user --quiet --wait --pipe --collect --unit="$harness_unit" \
     -- "$python_bin" "$project_dir/scripts/verify_systemd.py" \
     --devq "$devq" --state-dir "$state_dir" --work-dir "$checks_dir"
 
-echo "Real systemd/cgroup checks passed; no fallback backend or skipped enforcement checks."
+# Exercise actual Bash startup and ordinary tool commands directly from the
+# caller, with a private rc file/config. The runner's real .bashrc is untouched.
+timeout --signal=TERM --kill-after=10 180 \
+    "$python_bin" "$project_dir/scripts/verify_auto.py" \
+    --devq "$devq" --state-dir "$state_dir" --work-dir "$checks_dir/auto"
+
+echo "Real systemd/cgroup and automatic-routing checks passed; no fallback backend or skipped checks."

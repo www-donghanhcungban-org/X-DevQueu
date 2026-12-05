@@ -38,7 +38,9 @@ def verify(directory: Path) -> dict:
             archive.extractall(source)
         app_source = source / f"X-DevQueu-{manifest['version']}"
         required = ["install.py", "scripts/setup_wsl.py", "scripts/verify_wsl.py",
-                    "devqueue/dashboard.html", "README.md", "docs/WSL_DEPLOYMENT.md"]
+                    "devqueue/dashboard.html", "README.md", "docs/WSL_DEPLOYMENT.md",
+                    "docs/AUTO_MODE.md", "devqueue/auto_cli.py", "devqueue/integration.py",
+                    "devqueue/autorun.py", "scripts/verify_auto.py"]
         for name in required:
             if not (app_source / name).is_file():
                 raise RuntimeError(f"Release is missing {name}")
@@ -54,6 +56,8 @@ def verify(directory: Path) -> dict:
         if version != f"DevQueue {manifest['version']}":
             raise RuntimeError(f"Installed version differs from the release manifest: {version}")
         subprocess.run([str(launcher), "--help"], cwd=temporary, env=env,
+                       check=True, capture_output=True, text=True, timeout=10)
+        subprocess.run([str(launcher), "auto", "--help"], cwd=temporary, env=env,
                        check=True, capture_output=True, text=True, timeout=10)
         if not (prefix / "share/devqueue/app/devqueue/dashboard.html").is_file():
             raise RuntimeError("The installed dashboard asset is missing.")

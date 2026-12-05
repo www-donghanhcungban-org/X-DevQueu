@@ -1,0 +1,121 @@
+# Chế độ tự động: cài một lần, dùng lệnh bình thường
+
+Từ phiên bản 0.3.0, `python3 scripts/setup_wsl.py` mặc định bật auto mode sau khi cài và xác nhận dịch vụ. Mở **terminal Bash mới trong Ubuntu WSL** rồi làm việc như trước:
+
+```bash
+cd ~/code/project
+npm test
+npm run build
+git commit
+```
+
+Mỗi terminal tự vào nhóm chung và nhận tên phiên riêng. Các lệnh nặng được nhận diện tự gửi vào hàng đợi, giữ nguyên thư mục chạy, các đối số và môi trường công cụ. Nhiều terminal gửi cùng lúc sẽ luân phiên lượt nặng theo chính sách của bộ điều phối. Thời gian chạy mặc định của một lượt là 1.800 giây, không tính thời gian chờ.
+
+## Điều gì tự động, điều gì vẫn là cấu hình một lần?
+
+| Việc | Cách thực hiện |
+| --- | --- |
+| Cài ứng dụng, dịch vụ và tích hợp Bash | Chạy setup một lần trong Ubuntu |
+| Đưa terminal mới vào nhóm chung | Tự động khi Bash đọc rc đã cấu hình |
+| Đăng ký lệnh test/build được hỗ trợ | Tự động trước khi lệnh bắt đầu |
+| Test/lint trong Git hook đang có | Tự động nếu lệnh được hỗ trợ được tìm qua PATH của terminal đã bật auto |
+| Khởi động lại dịch vụ đã cài khi cần | Tự động, nếu dịch vụ chưa chạy và không có lỗi phục hồi |
+| Bật systemd của WSL khi chưa có | Theo hướng dẫn cài đặt; không tự sửa cấu hình Windows/WSL |
+| Chương trình đang chạy từ trước, shell khác, IDE server có sẵn | Khởi chạy lại trong phạm vi quản lý hoặc tích hợp riêng |
+| Lệnh riêng của project chưa có trong danh sách | Đăng ký literal rule hoặc dùng `devq run` |
+
+Không cần sửa `package.json` hay Git hook cho các lệnh được hỗ trợ. DevQueue chỉ thêm một khối có dấu nhận diện vào đầu rc của Bash, tạo các lệnh chuyển tiếp riêng cho tài khoản và giữ bản sao cấu hình trước khi thay đổi.
+
+## Lệnh được nhận diện mặc định
+
+| Công cụ | Các dạng chính |
+| --- | --- |
+| npm | `test`, `t`; `run`/`run-script` với `test`, `build`, `lint`, `check`, `typecheck`, `ci` và biến thể `test:unit`… |
+| pnpm, Yarn | Các task cùng nhóm; hỗ trợ một số tùy chọn workspace/directory thông dụng và `yarn workspace NAME …` |
+| pytest | `pytest`, `py.test`, `python -m pytest`, `python3 -m pytest` |
+| Cargo | `build`, `test`, `check`, `clippy`, `bench` và các alias ngắn thông dụng |
+| Go | `test`, `build`, `vet` |
+| Make | Target mặc định hoặc nhóm target `all`, `build`, `test`, `check`, `lint`, `typecheck`, `ci`; có thể kèm `clean`/`distclean` |
+| CMake/CTest | `cmake --build …`, `ctest …` |
+| JavaScript/TypeScript | `jest`, `vitest run`/`vitest --run`, `tsc`, `eslint`, `lint-staged` |
+| Python kiểm tra mã | `ruff check`, `mypy`, `pre-commit run` |
+| Git | Giữ Git ở phiên thường và truyền PATH tích hợp cho những bước nặng bên trong hook |
+
+Các dạng watch/dev/server, debugger tương tác, lệnh đọc stdin được khai báo rõ, `--help`, `--version`, và tùy chọn đầu lệnh không xác định được giữ ở nhóm chung. Bộ nhận diện không phân tích nội dung script của project: một script tên `test` vẫn có thể tự mở watch mode. Hãy dùng chế độ chạy một lần của test runner cho tác vụ cần xếp hàng.
+
+Auto mode dùng PATH hiện tại để tìm bản công cụ thật, nên tiếp tục chọn đúng bản đang kích hoạt qua nvm hoặc virtualenv. Các hàm Bash giữ đường chuyển tiếp sau khi công cụ quản lý môi trường thay PATH; các hook/tiến trình con dùng shim trong PATH. Alias/function do bạn định nghĩa có thể ưu tiên hơn tích hợp và không bị DevQueue cố ghi đè.
+
+## Git commit và tác vụ lồng nhau
+
+Bạn vẫn gõ `git commit` bình thường, nhập thông điệp hoặc dùng editor. Toàn bộ Git không bị chuyển vào executor không tương tác. Nếu hook hiện có chạy `npm test`, `pytest` hoặc lệnh hỗ trợ khác, bước đó xin lượt và chờ; mã thoát thất bại tiếp tục được trả cho Git. DevQueue không tạo test hoặc hook nếu project chưa có chúng.
+
+Nếu một test gọi tiếp lệnh test/build bên trong, lệnh con dùng **cùng lượt, cùng MemoryMax và cùng thời hạn** của tác vụ cha. Nó không tạo yêu cầu mới rồi chờ chính mình. Tất cả worker con trong lượt cùng chịu ngân sách đã cấp.
+
+## Kiểm tra, bật và tắt
+
+```bash
+devq auto status
+devq auto status --json
+devq status --watch
+```
+
+Nếu đã cài ứng dụng/dịch vụ theo cách riêng:
+
+```bash
+devq auto enable
+```
+
+Sau đó mở terminal Bash mới. Terminal đang chạy không bị di chuyển đột ngột. `auto enable` chạy lại an toàn khi cấu hình đang có đúng dấu nhận diện; nó giữ các rule tùy chỉnh.
+
+Để tắt:
+
+```bash
+devq auto disable
+```
+
+Lệnh tắt bỏ đúng khối Bash do DevQueue tạo và đặt cấu hình thành disabled. Nó giữ nội dung rc khác, Git hooks và tệp project. Các shim còn nằm trong PATH của terminal cũ chuyển thành gọi thẳng công cụ thật; shell cũ vẫn ở cgroup hiện có cho đến khi đóng. Mở terminal mới để làm việc ngoài phiên auto. `devq run` vẫn dùng được khi chủ động gọi.
+
+Muốn cài dịch vụ nhưng không bật tích hợp shell, dùng `python3 scripts/setup_wsl.py --no-auto`. Tùy chọn này bỏ qua việc thay đổi auto config đang có, không tự tắt cấu hình đã bật ở lần trước; dùng `devq auto disable` nếu cần tắt.
+
+## Đăng ký lệnh riêng
+
+Cấu hình mặc định là `~/.config/devqueue/auto.json` hoặc `devqueue/auto.json` dưới `XDG_CONFIG_HOME`. Giữ các khóa ứng dụng đang có và thêm vào danh sách `rules`, ví dụ:
+
+```json
+"rules": [
+  {"tool": "npm", "args": ["run", "verify:all"]},
+  {"tool": "just", "args": ["test"]}
+]
+```
+
+Mỗi rule khớp phần đầu danh sách đối số theo đúng chuỗi literal. Không có wildcard, shell expansion hoặc `eval`. Rule `just` ở trên khớp `just test` và `just test unit`; không khớp `just --verbose test`. `args: []` chủ động đăng ký mọi lần gọi công cụ đó. Rule riêng được ưu tiên hơn bộ lọc mặc định, vì vậy chỉ đăng ký lệnh hữu hạn, không cần nhập liệu.
+
+Chạy lại `devq auto enable`, rồi mở terminal mới để tạo hàm/shim cho công cụ vừa thêm. Nếu đang dùng `--state-dir` hoặc rc riêng, truyền lại đúng cấu hình. Đường dẫn config, state và rc hiện tại được hiển thị bằng `devq auto status --json`.
+
+Để đặt RAM hoặc timeout cho một lần chạy cụ thể:
+
+```bash
+devq run --memory 4G --timeout 900 -- npm test
+```
+
+## Khi dịch vụ không sẵn sàng
+
+Nếu dịch vụ đã cài nhưng chưa chạy, auto mode yêu cầu systemd khởi động lại rồi chờ một khoảng thời gian hữu hạn. Nếu không vào được nhóm chung, terminal hiển thị cảnh báo và mở một shell dự phòng để bạn có thể chẩn đoán. **Shell dự phòng chưa được quản lý**; tác vụ nặng được nhận diện vẫn báo lỗi nếu chưa có hàng đợi, không tự chạy ngoài chính sách.
+
+```bash
+devq doctor
+devq auto status
+systemctl --user status devqueue.service --no-pager
+```
+
+Không coi một terminal có biến môi trường `DEVQUEUE_SESSION` là bằng chứng đã được quản lý: chương trình kiểm tra cgroup thật. Quota CPU/RAM do cùng backend đã có đảm nhận; auto mode bổ sung đường đăng ký và tạo phiên.
+
+## Phạm vi và giới hạn
+
+Auto mode hiện hỗ trợ Bash tương tác nạp rc đã cấu hình. Login Bash cần cấu hình profile của bạn nạp `.bashrc` như Ubuntu mặc định; `bash --norc`, shell khác hoặc startup riêng cần tích hợp phù hợp. Các lệnh gọi bằng đường dẫn tuyệt đối, alias/function thay thế, công cụ tự bỏ PATH, và IDE/agent server đã chạy trước khi bật auto có thể không đi qua wrapper. Terminal tích hợp của IDE được quản lý nếu nó mở Bash mới và đọc rc này; điều đó không tự chuyển toàn bộ IDE server đang chạy vào nhóm chung.
+
+Chính sách vẫn là một lượt nặng, CPU 70/30 khi hoạt động, chung 100% khi rảnh. RAM được xét đồng thời khi cấp lượt với dự phòng và trần cho tác vụ nặng mới. RAM của phiên đang chạy không bị hạ để cưỡng ép tỷ lệ thực dùng. Windows, distro khác, Docker Desktop hoặc máy chủ từ xa nằm ngoài phạm vi các cgroup này.
+
+Kiểm chứng tự động có hai lớp: unit test cho phân loại/lookup/tích hợp và `scripts/verify_auto.py` trên systemd thật trong CI. Lớp CI mở hai Bash tương tác, chạy lệnh test thông thường, xác nhận tuần tự/cgroup/lượt lồng, chạy Git hook thành công rồi thất bại, và xác nhận tắt auto hoàn nguyên rc. CI trên Ubuntu không thay thế bước xác nhận kernel trên máy WSL của người dùng.
+
+Nguồn nền tảng: [Bash startup files](https://www.gnu.org/software/bash/manual/html_node/Bash-Startup-Files.html), [Git hooks](https://git-scm.com/docs/githooks), [systemd-run](https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html).
