@@ -234,6 +234,18 @@ devq dashboard --port 8765
 
 Mở đúng địa chỉ `http://localhost:8765/#<token>` mà lệnh in ra; token ngẫu nhiên theo từng lần chạy và bắt buộc để đọc `/api/status`, nên người dùng cục bộ khác không xem được lệnh của bạn. Dashboard chỉ bind vào địa chỉ loopback, không mở ra mạng LAN. Đóng terminal dashboard không làm dừng bộ điều phối.
 
+### Widget trên taskbar Windows
+
+Ba ô nhỏ cạnh khay hệ thống: **CPU** (kèm GHz) và **RAM** của Windows, và ô hàng đợi chia ba cột **RUN | WAIT | OUT**: việc đang chạy, việc đang chờ, và tiến trình đang chạy *ngoài* hàng đợi (việc lọt khỏi devq, lấy từ `devq outside`). Chạy lệnh từ Ubuntu, widget tự cài sang Windows (cần Python cho Windows trong `PATH`, thường là `python.exe`):
+
+```bash
+devq widget install --start     # chép sang %LOCALAPPDATA%\DevqWidget, tự chạy khi đăng nhập Windows, chạy ngay
+devq widget status
+devq widget uninstall [--purge] # thoát widget, tắt tự khởi động; --purge xoá luôn thư mục cài
+```
+
+Chạy lại `install` sau khi cập nhật devq để cập nhật widget; `config.json` đã chỉnh được giữ nguyên (trừ khi có `--reset-config`). Widget không đánh thức WSL khi WSL đang tắt. Chuột phải vào widget để làm mới hoặc thoát. Chi tiết và giới hạn: [docs/specs/taskbar-widget.md](docs/specs/taskbar-widget.md).
+
 Hủy tác vụ đang chạy sẽ dừng nhóm tiến trình của tác vụ đó. Chỉ khi việc dọn nhóm hoàn tất, bộ điều phối mới trả lượt và khôi phục ngân sách CPU của nhóm chung. Nếu không xác nhận được việc dọn nhóm, hàng đợi dừng cấp lượt mới và báo trạng thái cần xử lý.
 
 ### Truy lỗi
