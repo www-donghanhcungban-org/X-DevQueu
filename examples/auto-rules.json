@@ -1,0 +1,163 @@
+{
+  "rules": [
+    {
+      "args": [
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "tool": "node"
+    },
+    {
+      "args": [
+        "-m",
+        "unittest"
+      ],
+      "tool": "python3"
+    },
+    {
+      "args": [
+        "-m",
+        "coverage"
+      ],
+      "tool": "python3"
+    },
+    {
+      "args": [
+        "-m",
+        "unittest"
+      ],
+      "tool": "python"
+    },
+    {
+      "args": [
+        "-m",
+        "coverage"
+      ],
+      "tool": "python"
+    },
+    {
+      "args": [
+        "-m",
+        "mypy"
+      ],
+      "tool": "python3"
+    },
+    {
+      "args": [
+        "-m",
+        "ruff"
+      ],
+      "tool": "python3"
+    },
+    {
+      "args": [
+        "-m",
+        "mypy"
+      ],
+      "tool": "python"
+    },
+    {
+      "args": [
+        "-m",
+        "ruff"
+      ],
+      "tool": "python"
+    },
+    {
+      "args": [
+        "run",
+        "type-check"
+      ],
+      "tool": "npm"
+    },
+    {
+      "args": [
+        "run",
+        "format:check"
+      ],
+      "tool": "npm"
+    },
+    {
+      "args": [
+        "run",
+        "e2e"
+      ],
+      "tool": "npm"
+    },
+    {
+      "args": [
+        "run",
+        "audit:deps"
+      ],
+      "tool": "npm"
+    },
+    {
+      "args": [
+        "run",
+        "test:coverage"
+      ],
+      "tool": "npm"
+    },
+    {
+      "args": [
+        "build"
+      ],
+      "tool": "next"
+    },
+    {
+      "args": [
+        "--check"
+      ],
+      "tool": "prettier"
+    },
+    {
+      "args": [
+        "test"
+      ],
+      "tool": "playwright"
+    },
+    {
+      "args": [
+        "build"
+      ],
+      "tool": "docker"
+    },
+    {
+      "args": [
+        "compose",
+        "build"
+      ],
+      "tool": "docker"
+    },
+    {
+      "args": [
+        "fs"
+      ],
+      "tool": "trivy"
+    },
+    {
+      "args": [
+        "image"
+      ],
+      "tool": "trivy"
+    },
+    {
+      "args": [
+        "detect"
+      ],
+      "tool": "gitleaks"
+    },
+    {
+      "args": [
+        "dir"
+      ],
+      "tool": "gitleaks"
+    },
+    {
+      "args": [
+        "git"
+      ],
+      "tool": "gitleaks"
+    }
+  ]
+}

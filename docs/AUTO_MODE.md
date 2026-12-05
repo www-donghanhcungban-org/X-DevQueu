@@ -98,6 +98,28 @@ Chạy lại `devq auto enable`, rồi mở terminal mới để tạo hàm/shim
 devq run --memory 4G --timeout 900 -- npm test
 ```
 
+## Bộ rule cho lệnh nặng khi lập trình
+
+[`examples/auto-rules.json`](../examples/auto-rules.json) là một bộ rule literal đã dùng thực tế, bổ sung cho danh sách mặc định. Gộp mảng `rules` của nó vào `auto.json`, chạy `devq auto enable` **từ ngoài thư mục repo** để tạo shim cho công cụ mới, rồi mở terminal mới.
+
+| Nhóm | Rule |
+| --- | --- |
+| Python | `python[3] -m unittest`, `-m coverage`, `-m mypy`, `-m ruff` |
+| npm | `run type-check`, `run format:check`, `run e2e`, `run audit:deps`, `run test:coverage` |
+| Gọi trực tiếp | `next build`, `prettier --check`, `playwright test` |
+| Container, bảo mật | `docker build`, `docker compose build`, `trivy fs|image`, `gitleaks detect|dir|git` |
+| Vitest | `node node_modules/vitest/vitest.mjs run` |
+
+Cố ý không đăng ký lệnh chạy lâu hoặc tương tác (`dev`, `start`), lệnh ghi file (`prettier --write`) và lệnh thao tác dữ liệu (`drizzle-kit migrate`). `docker build` chỉ xếp hàng ở bước gọi; phần build chạy trong daemon Docker nên CPU của nó không nằm trong cgroup của devq.
+
+Tiến trình khởi chạy không qua terminal đã bật auto (cron, IDE, daemon chạy từ trước, shell không tương tác) không đi qua shim. Để biết số đo của một job có bị lẫn tải ngoài hàng đợi hay không, chạy song song:
+
+```bash
+python3 scripts/outside_monitor.py SESSION 30
+```
+
+Script in một dòng mỗi khi có nhóm tiến trình ngoài devq vượt ngưỡng CPU, và dòng tổng kết (số giây lẫn tải, đỉnh CPU ngoài devq) khi job kết thúc. Log đầy đủ ở `<state-dir>/outside-monitor.log`.
+
 ## Khi dịch vụ không sẵn sàng
 
 Nếu dịch vụ đã cài nhưng chưa chạy, auto mode yêu cầu systemd khởi động lại rồi chờ một khoảng thời gian hữu hạn. Nếu không vào được nhóm chung, terminal hiển thị cảnh báo và mở một shell dự phòng để bạn có thể chẩn đoán. **Shell dự phòng chưa được quản lý**; tác vụ nặng được nhận diện vẫn báo lỗi nếu chưa có hàng đợi, không tự chạy ngoài chính sách.
