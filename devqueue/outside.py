@@ -37,7 +37,22 @@ def _snapshot() -> dict[int, tuple[int, str, str, str, int]]:
     return result
 
 
-def sample(seconds: float = 2.0, threshold: float = 30.0) -> dict[str, Any]:
+MIN_AGE = 5.0
+
+
+def _age(pid: int) -> float | None:
+    """Seconds since the process started, or None when it cannot be read."""
+    try:
+        with open(f"/proc/{pid}/stat") as stream:
+            stat = stream.read()
+        started = int(stat[stat.rindex(")") + 2:].split()[19]) / HZ
+        with open("/proc/uptime") as stream:
+            return float(stream.read().split()[0]) - started
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def sample(seconds: float = 2.0, threshold: float = 50.0) -> dict[str, Any]:
     """CPU use of processes outside DevQueue over a short window, grouped by program name."""
     before, started = _snapshot(), time.monotonic()
     time.sleep(seconds)
@@ -52,6 +67,9 @@ def sample(seconds: float = 2.0, threshold: float = 30.0) -> dict[str, Any]:
             inside += percent
             continue
         if percent <= 0:
+            continue
+        age = _age(pid)
+        if age is not None and age < MIN_AGE:
             continue
         group = groups.setdefault(name, {"name": name, "cpu_percent": 0.0, "processes": 0, "rss_bytes": 0,
                                          "example": cmdline, "cgroup": cgroup.rsplit("/", 1)[-1] or "/",
