@@ -1,4 +1,4 @@
-"""Widget taskbar Windows 11 của DevQueue: ba ô CPU, RAM và hàng đợi devq (RUN | WAIT | OUT).
+"""Widget taskbar Windows 11 của DevQueue: hai ô CPU và RAM của Windows.
 
 Module này chỉ dùng thư viện chuẩn và độc lập với phần còn lại của gói `devqueue`, nên chạy được bằng
 Python của Windows (bản cài được chép ra `%LOCALAPPDATA%\\DevqWidget`) lẫn từ WSL qua `python3 -m devqueue`.
@@ -8,12 +8,10 @@ Python của Windows (bản cài được chép ra `%LOCALAPPDATA%\\DevqWidget`)
     python devqueue/widget.py [run [config.json]]    # (Windows) chạy widget trực tiếp
 
 CPU: % toàn máy Windows kèm xung nhịp (GHz). RAM: đã dùng/tổng RAM Windows. Hai ô này không phụ thuộc WSL.
-Ô 3 lấy từ WSL qua `wsl.exe -d <distro> -- bash -lc "devq ..."` mỗi `intervalSeconds` giây:
-RUN = việc đang chạy trong hàng đợi, WAIT = việc đang chờ, OUT = tiến trình chạy ngoài hàng đợi
-(`devq outside`). Cột 0 việc màu xám, `!` đỏ khi không đọc được WSL. Nền và viền theo taskbar.
+Nền và viền theo taskbar.
 Cả taskbar thành một cảnh thiên nhiên động (`widget_nature.py`): cá bơi, chim bay, thú chạy nhảy luồn qua các
 biểu tượng ứng dụng; đổi cảnh mỗi `natureMinutes` phút (dưới nước, bờ biển, rừng, bầu trời, đồng cỏ, thảo
-nguyên). Khi cảnh đang phủ, ba ô trong suốt không viền, nhãn xanh đậm theo màu nền taskbar.
+nguyên). Khi cảnh đang phủ, hai ô trong suốt không viền, nhãn xanh đậm theo màu nền taskbar.
 Chuột phải: Làm mới, Đổi cảnh, Bật/tắt cảnh thiên nhiên, Thoát. Cấu hình tuỳ chọn: `config.json` cạnh file
 widget (xem DEFAULTS).
 """
@@ -22,15 +20,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-DEFAULTS = {"distro": "Ubuntu", "command": "devq", "intervalSeconds": 1, "size": 32, "offsetX": 0, "offsetY": 0,
+DEFAULTS = {"intervalSeconds": 1, "size": 32, "offsetX": 0, "offsetY": 0,
             "nature": True, "natureMinutes": 5, "natureFps": 20}
-ACTIVE = {"running", "blocked"}
 GIB = 1024 ** 3
 
 # Bảng màu theo giao diện taskbar. Khoá "bg" khớp màu taskbar Windows 11 (tối #202020, sáng #F3F3F3).
@@ -46,16 +42,6 @@ THEMES = {
 }
 
 
-def _safe_distro(value: str) -> bool:
-    """Tên distro hợp lệ, không thể bị `wsl.exe` hiểu thành một tuỳ chọn (bắt đầu bằng `-`)."""
-    return re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._ -]{0,63}", value) is not None
-
-
-def _safe_command(value: str) -> bool:
-    """Lệnh devq chỉ gồm từ thường, không ký tự điều khiển của shell (nó được nhúng vào `bash -lc`)."""
-    return re.fullmatch(r"[A-Za-z0-9_./~@%+=:,-]+( [A-Za-z0-9_./~@%+=:,-]+)*", value) is not None
-
-
 def load_config(path: Path | None) -> dict:
     config = dict(DEFAULTS)
     if path and path.is_file():
@@ -65,10 +51,6 @@ def load_config(path: Path | None) -> dict:
             return config
         if isinstance(data, dict):
             config.update({k: data[k] for k in DEFAULTS if type(data.get(k)) is type(DEFAULTS[k])})
-    if not _safe_distro(config["distro"]):
-        config["distro"] = DEFAULTS["distro"]
-    if not _safe_command(config["command"]):
-        config["command"] = DEFAULTS["command"]
     config["intervalSeconds"] = max(1, config["intervalSeconds"])
     config["size"] = min(max(24, config["size"]), 44)
     config["natureMinutes"] = min(max(1, config["natureMinutes"]), 120)
@@ -90,29 +72,6 @@ def load_nature(folder: Path | None = None):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-def summarize(data: object) -> dict:
-    """Đếm việc và đọc tài nguyên từ `devq status --json`; dữ liệu lạ thì coi là lỗi."""
-    jobs = data.get("jobs") if isinstance(data, dict) else None
-    if not isinstance(jobs, list):
-        return {"ok": False, "running": 0, "queued": 0, "count": 0}
-    states = [j.get("state") for j in jobs if isinstance(j, dict)]
-    running, queued = sum(s in ACTIVE for s in states), sum(s == "queued" for s in states)
-    policy = data.get("policy") if isinstance(data.get("policy"), dict) else {}
-    capacity = policy.get("cpu_capacity")
-    capacity = float(capacity) if type(capacity) in (int, float) and capacity > 0 else None
-    return {"ok": True, "running": running, "queued": queued, "count": running + queued, "capacity": capacity}
-
-
-def summarize_outside(data: object) -> dict:
-    """Đọc `devq outside --json`: số tiến trình và CPU % (100% = một lõi) đang chạy ngoài hàng đợi."""
-    groups = data.get("groups") if isinstance(data, dict) else None
-    cpu = data.get("outside_cpu_percent") if isinstance(data, dict) else None
-    if not isinstance(groups, list) or type(cpu) not in (int, float):
-        return {"ok": False, "processes": 0, "cpu": 0.0}
-    processes = sum(g["processes"] for g in groups if isinstance(g, dict) and type(g.get("processes")) is int)
-    return {"ok": True, "processes": processes, "cpu": float(cpu)}
 
 
 def cpu_busy(previous: tuple[int, int, int] | None, current: tuple[int, int, int] | None) -> float | None:
@@ -142,14 +101,11 @@ def load_color(fraction: float | None, theme: dict) -> tuple[int, int, int]:
     return theme["green"] if fraction < 0.6 else theme["amber"] if fraction < 0.85 else theme["red"]
 
 
-def boxes(summary: dict, cpu: float | None, light: bool = False, mhz: float | None = None,
-          mem: tuple[float, float] | None = None,
-          outside: dict | None = None) -> list[list[tuple[str, str, tuple[int, int, int], float | None]]]:
-    """Ba ô, mỗi ô là danh sách cột (tiêu đề, giá trị, màu, tỉ lệ thanh tải 0..1 hoặc None).
+def boxes(cpu: float | None, light: bool = False, mhz: float | None = None,
+          mem: tuple[float, float] | None = None) -> list[list[tuple[str, str, tuple[int, int, int], float | None]]]:
+    """Hai ô, mỗi ô là danh sách cột (tiêu đề, giá trị, màu, tỉ lệ thanh tải 0..1 hoặc None).
 
     Ô 1 CPU và ô 2 RAM có một cột, của Windows (`mem` = (tổng, còn trống) tính bằng byte).
-    Ô 3 theo dõi WSL, chia ba cột: RUN (đang chạy trong hàng đợi devq), WAIT (đang chờ trong hàng đợi)
-    và OUT (tiến trình chạy ngoài hàng đợi, từ `devq outside`).
     """
     theme = THEMES[light]
     cpu_fraction = None if cpu is None else min(max(cpu / 100, 0.0), 1.0)
@@ -161,130 +117,7 @@ def boxes(summary: dict, cpu: float | None, light: bool = False, mhz: float | No
     else:
         used = min(max((total - available) / total, 0.0), 1.0)
         ram_box = ("RAM", f"{(total - available) / GIB:.1f}/{total / GIB:.0f}G", load_color(used, theme), used)
-    if not summary["ok"]:
-        queue = [("RUN", "!", theme["red"], None), ("WAIT", "!", theme["red"], None)]
-    else:
-        queue = [_count_column("RUN", summary["running"], theme["blue"], theme),
-                 _count_column("WAIT", summary["queued"], theme["amber"], theme)]
-    return [[cpu_box], [ram_box], queue + [_outside_column(outside, summary.get("capacity"), theme)]]
-
-
-def _outside_column(outside: dict | None, capacity: float | None, theme: dict):
-    """Cột NGOÀI: số tiến trình ngoài hàng đợi; thanh = CPU của chúng so với tổng lõi WSL."""
-    if not outside or not outside["ok"]:
-        return ("OUT", "--", theme["grey"], None)
-    count = outside["processes"]
-    if not count:
-        return ("OUT", "0", theme["grey"], None)
-    fraction = min(outside["cpu"] / (capacity * 100), 1.0) if capacity else 1.0
-    return ("OUT", str(count) if count < 100 else "99+",
-            theme["red"] if fraction >= 0.5 else theme["amber"], fraction)
-
-
-def _count_column(title: str, count: int, color: tuple[int, int, int], theme: dict):
-    """Cột số việc: xám khi 0; thanh tải đầy dần tới 10 việc."""
-    return (title, str(count) if count < 100 else "99+", color if count else theme["grey"],
-            min(count / 10, 1.0) if count else None)
-
-
-def parse_running(raw: bytes) -> set[str]:
-    """Tên các distro đang chạy từ đầu ra `wsl.exe -l -q --running` (UTF-16LE)."""
-    text = raw.decode("utf-16-le", "replace").replace("﻿", "")
-    return {line.strip().casefold() for line in text.splitlines() if line.strip()}
-
-
-def distro_running(distro: str) -> bool:
-    """Distro có đang chạy không. Chỉ liệt kê, không đánh thức WSL."""
-    try:
-        out = subprocess.run(["wsl.exe", "-l", "-q", "--running"], capture_output=True,
-                             stdin=subprocess.DEVNULL, timeout=10, creationflags=0x08000000)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return distro.casefold() in parse_running(out.stdout)
-
-
-def fetch(config: dict) -> dict:
-    """RUN/WAIT từ hàng đợi devq. Không gọi vào distro đang tắt để widget không tự bật WSL."""
-    argv = ["wsl.exe", "-d", config["distro"], "--", "bash", "-lc", f"{config['command']} status --json"]
-    try:
-        if not distro_running(config["distro"]):
-            return summarize(None)
-        out = subprocess.run(argv, capture_output=True, stdin=subprocess.DEVNULL, timeout=10,
-                             creationflags=0x08000000)
-        return summarize(json.loads(out.stdout.decode("utf-8", "replace")))
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return summarize(None)
-
-
-def fetch_outside(config: dict) -> dict:
-    """Việc đang chạy ngoài hàng đợi devq (lấy mẫu CPU khoảng 1 giây nên chạy ở luồng riêng)."""
-    argv = ["wsl.exe", "-d", config["distro"], "--", "bash", "-lc",
-            f"{config['command']} outside --json --seconds 1 --threshold 10"]
-    try:
-        if not distro_running(config["distro"]):
-            return summarize_outside(None)
-        out = subprocess.run(argv, capture_output=True, stdin=subprocess.DEVNULL, timeout=15,
-                             creationflags=0x08000000)
-        return summarize_outside(json.loads(out.stdout.decode("utf-8", "replace")))
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return summarize_outside(None)
-
-
-def system_is_light() -> bool:  # pragma: no cover - chỉ có trên Windows
-    """True nếu taskbar đang dùng giao diện sáng."""
-    try:
-        import winreg
-        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER,
-                             r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
-        return bool(winreg.QueryValueEx(key, "SystemUsesLightTheme")[0])
-    except (ImportError, OSError):
-        return False
-
-
-def system_cpu_times() -> tuple[int, int, int] | None:  # pragma: no cover - chỉ có trên Windows
-    """(idle, kernel, user) của toàn máy Windows, đơn vị 100 ns."""
-    import ctypes
-    from ctypes import wintypes as w
-
-    idle, kernel, user = w.FILETIME(), w.FILETIME(), w.FILETIME()
-    if not ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
-        return None
-    return tuple(t.dwHighDateTime << 32 | t.dwLowDateTime for t in (idle, kernel, user))
-
-
-def system_memory() -> tuple[float, float] | None:  # pragma: no cover - chỉ có trên Windows
-    """(tổng, còn trống) RAM vật lý của Windows, đơn vị byte."""
-    import ctypes
-
-    class MemoryStatus(ctypes.Structure):
-        _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32), ("total", ctypes.c_uint64),
-                    ("available", ctypes.c_uint64), ("page_total", ctypes.c_uint64),
-                    ("page_available", ctypes.c_uint64), ("virtual_total", ctypes.c_uint64),
-                    ("virtual_available", ctypes.c_uint64), ("extended", ctypes.c_uint64)]
-
-    status = MemoryStatus(ctypes.sizeof(MemoryStatus))
-    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-        return None
-    return float(status.total), float(status.available)
-
-
-def cpu_mhz() -> float | None:  # pragma: no cover - chỉ có trên Windows
-    """Xung nhịp hiện tại cao nhất trong các luồng CPU của Windows (MHz)."""
-    import ctypes
-    import os
-    from ctypes import wintypes as w
-
-    class Info(ctypes.Structure):
-        _fields_ = [(n, ctypes.c_uint32) for n in
-                    ("number", "max_mhz", "current_mhz", "mhz_limit", "max_idle", "current_idle")]
-
-    count = os.cpu_count() or 1
-    buffer = (Info * count)()
-    call = ctypes.windll.powrprof.CallNtPowerInformation
-    call.argtypes = [ctypes.c_int, ctypes.c_void_p, w.ULONG, ctypes.c_void_p, w.ULONG]
-    if call(11, None, 0, ctypes.byref(buffer), ctypes.sizeof(buffer)) != 0:  # ProcessorInformation
-        return None
-    return float(max(item.current_mhz for item in buffer)) or None
+    return [[cpu_box], [ram_box]]
 
 
 def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
@@ -354,9 +187,9 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
         return max(1, round(value * scale))
 
     height, gap = px(config["size"]), px(4)
-    widths = [px(62), px(82), px(100)]  # CPU, RAM, hàng đợi (ba cột: RUN | WAIT | OUT); vừa "CPU 4.8GHz", "31.9/32G"
-    width = sum(widths) + gap * 2
-    state = {"s": summarize(None), "outside": None, "cpu": None, "times": None, "mem": None, "pos": (0, 0),
+    widths = [px(62), px(82)]  # CPU, RAM; vừa "CPU 4.8GHz", "31.9/32G"
+    width = sum(widths) + gap
+    state = {"cpu": None, "times": None, "mem": None, "pos": (0, 0),
              "mhz": None,
              "light": False, "bg": None}
 
@@ -441,8 +274,7 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
         theme = THEMES[light]
         gp.GdipGraphicsClear(gfx, 0)
         x, radius, pad = 0.0, height * 0.10, height * 0.22
-        for columns, cell in zip(boxes(state["s"], state["cpu"], light, state["mhz"], state["mem"],
-                                       state["outside"]), widths):
+        for columns, cell in zip(boxes(state["cpu"], light, state["mhz"], state["mem"]), widths):
             card = rounded(x + 0.5, 0.5, cell - 1, height - 1, radius)
             if clear:
                 fill(card, solid((0, 0, 0), 1))  # alpha 1: nhìn trong suốt nhưng vẫn nhận chuột (menu chuột phải)
@@ -509,7 +341,6 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
         """Luồng nền: lấy dữ liệu mỗi `intervalSeconds` giây rồi báo luồng giao diện vẽ lại."""
         while not stop.is_set():
             started = time.monotonic()
-            state["s"] = fetch(config)  # RUN và WAIT lấy từ hàng đợi devq trong WSL
             times = system_cpu_times()  # CPU, RAM, GHz là của Windows
             state["cpu"], state["times"] = cpu_busy(state["times"], times), times
             state["mem"] = system_memory()
@@ -519,13 +350,6 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
             u.PostMessageW(hwnd, 0x8001, 0, 0)  # WM_APP + 1
             wake.wait(max(0.0, config["intervalSeconds"] - (time.monotonic() - started)))
             wake.clear()
-
-    def outside_worker():
-        """Luồng nền thứ hai: `devq outside` lấy mẫu CPU nên chậm hơn, không được chặn các ô khác."""
-        while not stop.is_set():
-            state["outside"] = fetch_outside(config)
-            u.PostMessageW(hwnd, 0x8001, 0, 0)
-            stop.wait(config["intervalSeconds"])
 
     g.GetPixel.argtypes = [P, I, I]
     g.GetPixel.restype = w.DWORD
@@ -610,14 +434,13 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
         return 1
     panel = None
     if config["nature"]:
-        try:  # cảnh thiên nhiên là phần trang trí: lỗi ở đó không được làm hỏng ba ô số liệu
+        try:  # cảnh thiên nhiên là phần trang trí: lỗi ở đó không được làm hỏng hai ô số liệu
             nature = load_nature()
             panel = nature.Panel(config, scale, hwnd) if nature else None
         except Exception:
             panel = None
     refresh()
     threading.Thread(target=worker, daemon=True).start()
-    threading.Thread(target=outside_worker, daemon=True).start()
     msg = w.MSG()
     while u.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
         u.TranslateMessage(ctypes.byref(msg))
@@ -744,7 +567,7 @@ def status(dest: Path, registry) -> dict:
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="python -m devqueue", description="Widget taskbar Windows: CPU, RAM, hàng đợi devq.")
+    parser = argparse.ArgumentParser(prog="python -m devqueue", description="Widget taskbar Windows: CPU và RAM.")
     sub = parser.add_subparsers(dest="action")
     add = sub.add_parser("install", help="chép widget sang %%LOCALAPPDATA%% và bật tự khởi động")
     add.add_argument("--start", action="store_true", help="chạy widget ngay sau khi cài")
