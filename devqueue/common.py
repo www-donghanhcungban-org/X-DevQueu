@@ -20,6 +20,24 @@ def config_path() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "devqueue/config.json"
 
 
+def bypass_path(state_dir: Path) -> Path:
+    return state_dir / "bypass"
+
+
+def bypass_enabled(state_dir: Path | str | None) -> bool:
+    """True while coordination is switched off: commands run directly instead of through the queue."""
+    return bool(state_dir) and bypass_path(Path(state_dir)).exists()
+
+
+def set_bypass(state_dir: Path, on: bool) -> None:
+    path = bypass_path(state_dir)
+    if on:
+        state_dir.mkdir(parents=True, exist_ok=True)
+        path.touch(mode=0o600)
+    else:
+        path.unlink(missing_ok=True)
+
+
 def load_config() -> dict[str, Any]:
     path = config_path()
     if not path.exists():
