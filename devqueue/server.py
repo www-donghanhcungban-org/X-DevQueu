@@ -78,6 +78,7 @@ class Daemon:
         self.active_procs: dict[str, Any] = {}
         self.executions: set[threading.Thread] = set()
         self.in_flight: set[str] = set()
+        self.held: set[str] = set()  # jobs that took a heavy hold and have not released it
         self.http_server = None
         self.server = None
         self.backend.ensure_ready()
@@ -228,8 +229,8 @@ class Daemon:
             job = self.store.get_job(data["id"])
             try:
                 self.backend.recover_job(job)
-                if not self.in_flight:  # a live job's hold must not be released on its behalf
-                    self.backend.leave_heavy()
+                if job.id in self.held or not self.held:  # never release a hold that belongs to another job
+                    self._leave(job.id)
                 self.store.update_job(job.id, state="cancelled", finished_at=time.time(), exit_code=130,
                                       error="Cancelled after reconciling the previous scope.")
                 self.fatal_error = ""
@@ -281,6 +282,10 @@ class Daemon:
                 if job["state"] in ACTIVE_STATES and job["id"] != exclude
             )
 
+    def _leave(self, job_id: str) -> None:
+        self.backend.leave_heavy()
+        self.held.discard(job_id)
+
     def memory_slots(self) -> int:
         """How many ways to split the heavy RAM budget: only jobs that are or will soon be running count,
         so a lone job without --memory may use the whole budget instead of a fixed half."""
@@ -294,8 +299,13 @@ class Daemon:
         except Exception as exc:
             # Never let a worker thread die silently while it holds a heavy slot.
             self.fatal_error = f"Execution thread failed: {exc}"
+            owns_resources = job.id in self.held or job.id in self.active_procs
             try:
-                self.store.update_job(job.id, state="blocked", error=self.fatal_error)
+                if owns_resources:  # keep the slot until cleanup is verified
+                    self.store.update_job(job.id, state="blocked", error=self.fatal_error)
+                else:  # nothing was acquired, so nothing needs reconciling
+                    self.store.update_job(job.id, state="failed", exit_code=125, error=self.fatal_error,
+                                          finished_at=time.time())
             except Exception:  # persistence is what failed; the slot stays held until restart reconciliation
                 pass
         finally:
@@ -315,6 +325,7 @@ class Daemon:
                 return
             self.backend.enter_heavy()
             entered = True
+            self.held.add(job.id)
             # CPU transitions can take time. Measure RAM again immediately
             # before the command starts; a queued estimate is not a reservation.
             fresh_memory, reason = self.memory.admit(
@@ -322,7 +333,7 @@ class Daemon:
                 committed=self.committed_memory(exclude=job.id), slots=self.memory_slots(),
             )
             if fresh_memory is None:
-                self.backend.leave_heavy()
+                self._leave(job.id)
                 entered = False
                 self.waiting_reason = reason
                 with self.store.condition:
@@ -337,7 +348,7 @@ class Daemon:
             memory = memory // os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PAGE_SIZE")
             self.store.update_job(job.id, allocated_memory_bytes=memory, started_at=time.time())
             if self.stopping.is_set() or job.id in self.cancel_ids:
-                self.backend.leave_heavy()
+                self._leave(job.id)
                 entered = False
                 self.store.update_job(job.id, state="cancelled", exit_code=130,
                                       finished_at=time.time(), error="Cancelled before launch.")
@@ -372,7 +383,7 @@ class Daemon:
         # Restore the common CPU allowance only after every scoped child has stopped.
         try:
             if entered:
-                self.backend.leave_heavy()
+                self._leave(job.id)
             self.store.update_job(
                 job.id, state=final_state, exit_code=code, error=error, finished_at=time.time()
             )

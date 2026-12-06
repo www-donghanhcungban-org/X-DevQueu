@@ -48,6 +48,7 @@ class ServerGuardTests(unittest.TestCase):
         daemon.active_procs = {}
         daemon.executions = set()
         daemon.in_flight = set()
+        daemon.held = set()
         daemon.max_heavy = 1
         return daemon
 
@@ -138,8 +139,14 @@ class ServerGuardTests(unittest.TestCase):
         with mock.patch.object(daemon, "execute", side_effect=OSError("disk full")):
             daemon._run_execution(job, 512 * MIB)
         self.assertIn("disk full", daemon.fatal_error)
-        self.assertEqual(job.state, "blocked")
+        self.assertEqual((job.state, job.exit_code), ("failed", 125))  # nothing acquired: nothing to reconcile
         self.assertNotIn(job.id, daemon.in_flight)
+        job2 = daemon.store.add_job("B", ["true"], str(self.root), {}, 512 * MIB)
+        daemon.store.next_job()
+        daemon.held.add(job2.id)  # it holds a heavy slot, so cleanup must be verified before it is freed
+        with mock.patch.object(daemon, "execute", side_effect=OSError("disk full")):
+            daemon._run_execution(job2, 512 * MIB)
+        self.assertEqual(job2.state, "blocked")
         # Even persistence failing while recording must not escape the thread.
         daemon.fatal_error = ""
         with mock.patch.object(daemon, "execute", side_effect=OSError("disk full")), \

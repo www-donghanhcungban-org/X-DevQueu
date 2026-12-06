@@ -212,12 +212,22 @@ class SchedulingTests(Base):
         job = self.job()
         self.daemon.store.update_job(job.id, state="blocked")
         self.daemon.cancel_ids.add(job.id)
-        self.daemon.in_flight.add("another-job")
+        self.daemon.held.add("another-job")
         self.backend.leave_heavy.reset_mock()  # Daemon.__init__ restores the idle policy once
         self.daemon._recover_cancelled_blocked()
         self.backend.recover_job.assert_called_once()
         self.backend.leave_heavy.assert_not_called()
         self.assertEqual(self.state_of(job), "cancelled")
+
+    def test_recovery_releases_the_cancelled_jobs_own_hold_even_while_another_job_runs(self):
+        job = self.job()
+        self.daemon.store.update_job(job.id, state="blocked")
+        self.daemon.cancel_ids.add(job.id)
+        self.daemon.held.update({job.id, "another-job"})
+        self.backend.leave_heavy.reset_mock()
+        self.daemon._recover_cancelled_blocked()
+        self.backend.leave_heavy.assert_called_once_with()
+        self.assertEqual(self.daemon.held, {"another-job"})
 
     def test_worker_survives_scheduling_errors(self):
         self.daemon.store.peek_next_job = mock.Mock(side_effect=RuntimeError("disk"))
