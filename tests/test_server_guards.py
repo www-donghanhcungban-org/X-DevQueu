@@ -129,6 +129,7 @@ class ServerGuardTests(unittest.TestCase):
         daemon.execute(job, 512 * MIB)
         daemon.backend.leave_heavy.assert_not_called()
         self.assertEqual(job.state, "failed")
+        self.assertNotIn(job.id, daemon.held)
 
     def test_execution_thread_failure_is_recorded_and_keeps_the_slot_blocked(self) -> None:
         daemon = self.bare_daemon()

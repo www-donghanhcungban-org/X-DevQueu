@@ -229,6 +229,17 @@ class SchedulingTests(Base):
         self.backend.leave_heavy.assert_called_once_with()
         self.assertEqual(self.daemon.held, {"another-job"})
 
+    def test_thread_start_failure_hands_the_job_back_and_frees_its_slot(self):
+        self.daemon.store.add_job("s", ["true"], str(self.root), {}, None, timeout_seconds=5)
+        with mock.patch("devqueue.server.threading.Thread") as thread:
+            thread.return_value.start.side_effect = RuntimeError("can't start new thread")
+            self.daemon.stopping = mock.Mock()
+            self.daemon.stopping.is_set.side_effect = [False, True]
+            self.daemon.worker()
+        self.assertIn("can't start new thread", self.daemon.fatal_error)
+        self.assertEqual((self.daemon.in_flight, self.daemon.executions), (set(), set()))
+        self.assertEqual(self.daemon.store.list_jobs()[0]["state"], "queued")
+
     def test_worker_survives_scheduling_errors(self):
         self.daemon.store.peek_next_job = mock.Mock(side_effect=RuntimeError("disk"))
         self.daemon.stopping = mock.Mock()

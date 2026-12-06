@@ -267,7 +267,15 @@ class Daemon:
                 self.in_flight.add(job.id)
                 thread = threading.Thread(target=self._run_execution, args=(job, memory), daemon=True)
                 self.executions.add(thread)
-                thread.start()
+                try:
+                    thread.start()
+                except BaseException:
+                    # No thread owns this job, so hand it back instead of stranding the slot.
+                    self.in_flight.discard(job.id)
+                    self.executions.discard(thread)
+                    self.store.update_job(job.id, state="queued", started_at=None,
+                                          allocated_memory_bytes=None, error=None)
+                    raise
             except Exception as exc:
                 self.fatal_error = f"Scheduling stopped: {exc}"
                 # A failed persistence or resource transition must never open a second slot.
@@ -323,9 +331,14 @@ class Daemon:
                 self.store.update_job(job.id, state="cancelled", exit_code=130,
                                       finished_at=time.time(), error="Cancelled before launch.")
                 return
-            self.backend.enter_heavy()
-            entered = True
+            # Claim before entering so recovery of another job never sees this live job as holdless.
             self.held.add(job.id)
+            try:
+                self.backend.enter_heavy()
+            except BaseException:
+                self.held.discard(job.id)
+                raise
+            entered = True
             # CPU transitions can take time. Measure RAM again immediately
             # before the command starts; a queued estimate is not a reservation.
             fresh_memory, reason = self.memory.admit(

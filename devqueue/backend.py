@@ -555,7 +555,7 @@ class SystemdBackend:
         common = 1.0 - heavy
         try:
             self._set(HEAVY_SLICE, f"CPUQuota={self._quota_cores(lane_cores)}")
-            self._set(COMMON_SLICE, f"CPUQuota={self._quota_cores(self.cpu_capacity - lane_cores)}")
+            self._set(COMMON_SLICE, f"CPUQuota={self._quota_cores(Decimal(str(self.cpu_capacity)) - Decimal(str(lane_cores)))}")
             self._verify_quota(HEAVY_SLICE, heavy)
             self._verify_quota(COMMON_SLICE, common)
         except BackendError as exc:
