@@ -79,6 +79,8 @@ class Daemon:
         self.executions: set[threading.Thread] = set()
         self.in_flight: set[str] = set()
         self.outcomes: dict[str, tuple[str, int, str | None]] = {}
+        self.blocked_since: dict[str, float] = {}
+        self.backfill_patience = float(config.get("backfill_patience_seconds", 300))
         self.slot_lock = threading.RLock()  # makes "who holds a slot" and enter/leave one atomic step
         self.held: set[str] = set()  # jobs that took a heavy hold and have not released it
         self.http_server = None
@@ -248,26 +250,17 @@ class Daemon:
             self._recover_cancelled_blocked()
             try:
                 with self.store.condition:
-                    candidate = self.store.peek_next_job()
-                    if candidate is None:
-                        self.waiting_reason = ""
+                    chosen = self._choose_candidate()
+                    if chosen is None:
                         self.store.condition.wait(timeout=0.5)
                         continue
-                    memory, reason = self.memory.admit(
-                        candidate.requested_memory_bytes, common_usage=self.backend.common_memory_bytes(),
-                        committed=self.committed_memory(), slots=self.max_heavy,
-                    )
-                    if memory is None:
-                        self.waiting_reason = reason
-                        self.store.condition.wait(timeout=0.5)
-                        continue
+                    candidate, memory = chosen
                     page = os.sysconf("SC_PAGE_SIZE")
                     memory = memory // page * page
                     # An allocation write must not leave a phantom active grant
                     # if persistence fails before a process can be launched.
                     self.store.update_job(candidate.id, allocated_memory_bytes=memory)
-                    job = self.store.next_job()
-                    self.waiting_reason = ""
+                    job = self.store.next_job(candidate.id)
                 self.in_flight.add(job.id)
                 thread = threading.Thread(target=self._run_execution, args=(job, memory), daemon=True)
                 self.executions.add(thread)
@@ -287,6 +280,35 @@ class Daemon:
                 self.fatal_error = f"Scheduling stopped: {exc}"
                 # A failed persistence or resource transition must never open a second slot.
                 self.stopping.wait(0.5)
+
+    def _choose_candidate(self):
+        """Pick the job to start now, letting a smaller job pass one that RAM cannot fit yet.
+
+        Walks the queue in start order and takes the first job memory admits. A job that was
+        passed over for ``backfill_patience`` seconds is never overtaken again, so it cannot be
+        starved: the queue then waits for memory to free up for it.
+        """
+        candidates = self.store.queued_candidates()
+        queued_ids = {candidate.id for candidate in candidates}
+        for stale in set(self.blocked_since) - queued_ids:
+            del self.blocked_since[stale]
+        head_reason = ""
+        for index, candidate in enumerate(candidates):
+            memory, reason = self.memory.admit(
+                candidate.requested_memory_bytes, common_usage=self.backend.common_memory_bytes(),
+                committed=self.committed_memory(), slots=self.max_heavy,
+            )
+            if memory is not None:
+                self.blocked_since.pop(candidate.id, None)
+                self.waiting_reason = head_reason  # still names the job that was passed over, if any
+                return candidate, memory
+            if index == 0:
+                head_reason = reason
+            waited = time.monotonic() - self.blocked_since.setdefault(candidate.id, time.monotonic())
+            if waited >= self.backfill_patience:
+                break
+        self.waiting_reason = head_reason
+        return None
 
     def committed_memory(self, exclude: str | None = None) -> int:
         """Bytes already granted to active heavy jobs other than ``exclude``."""

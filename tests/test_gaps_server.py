@@ -5,6 +5,7 @@ from pathlib import Path
 import socket
 import tempfile
 import threading
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -275,8 +276,59 @@ class SchedulingTests(Base):
         self.assertIn("can't start new thread", self.daemon.fatal_error)
         self.assertTrue(any("still full" in str(call) for call in record.call_args_list))
 
+    def queue(self, *requests):
+        return [self.daemon.store.add_job("s", ["true"], str(self.root), {}, request, timeout_seconds=5)
+                for request in requests]
+
+    def admit_by_request(self, limit):
+        self.daemon.memory.admit.side_effect = lambda requested, **_: (
+            (requested or 1, "") if (requested or 1) <= limit else (None, f"Waiting: needs {requested}"))
+
+    def test_a_small_job_passes_a_big_one_that_memory_cannot_fit_yet(self):
+        big, small = self.queue(10 * MIB, 1 * MIB)
+        self.admit_by_request(5 * MIB)
+        candidate, memory = self.daemon._choose_candidate()
+        self.assertEqual((candidate.id, memory), (small.id, 1 * MIB))
+        self.assertIn("needs", self.daemon.waiting_reason)  # status still names the job that was passed over
+        self.assertIn(big.id, self.daemon.blocked_since)
+
+    def test_several_big_jobs_are_all_passed_and_the_first_one_names_the_wait(self):
+        first, second, small = self.queue(10 * MIB, 8 * MIB, 1 * MIB)
+        self.admit_by_request(5 * MIB)
+        candidate, _ = self.daemon._choose_candidate()
+        self.assertEqual(candidate.id, small.id)
+        self.assertIn("10485760", self.daemon.waiting_reason)  # the head's request, not the second job's
+        self.assertEqual(set(self.daemon.blocked_since), {first.id, second.id})
+
+    def test_the_head_goes_first_when_it_fits(self):
+        head, other = self.queue(1 * MIB, 1 * MIB)
+        self.admit_by_request(5 * MIB)
+        self.assertEqual(self.daemon._choose_candidate()[0].id, head.id)
+        self.assertEqual(self.daemon.waiting_reason, "")
+
+    def test_a_job_passed_over_too_long_is_not_overtaken_again(self):
+        big, small = self.queue(10 * MIB, 1 * MIB)
+        self.admit_by_request(5 * MIB)
+        self.daemon.blocked_since[big.id] = time.monotonic() - self.daemon.backfill_patience - 1
+        self.assertIsNone(self.daemon._choose_candidate())  # the queue waits for memory to free up for it
+        self.assertIn("needs", self.daemon.waiting_reason)
+
+    def test_nothing_queued_means_nothing_to_choose_and_stale_waits_are_forgotten(self):
+        self.daemon.blocked_since["gone"] = 1.0
+        self.assertIsNone(self.daemon._choose_candidate())
+        self.assertEqual((self.daemon.blocked_since, self.daemon.waiting_reason), ({}, ""))
+
+    def test_worker_starts_the_small_job_while_the_big_one_keeps_its_place(self):
+        big, small = self.queue(10 * MIB, 1 * MIB)
+        self.admit_by_request(5 * MIB)
+        self.daemon.stopping = mock.Mock()
+        self.daemon.stopping.is_set.side_effect = [False, True]
+        with mock.patch("devqueue.server.threading.Thread"):
+            self.daemon.worker()
+        self.assertEqual((self.state_of(small), self.state_of(big)), ("running", "queued"))
+
     def test_worker_survives_scheduling_errors(self):
-        self.daemon.store.peek_next_job = mock.Mock(side_effect=RuntimeError("disk"))
+        self.daemon.store.queued_candidates = mock.Mock(side_effect=RuntimeError("disk"))
         self.daemon.stopping = mock.Mock()
         self.daemon.stopping.is_set.side_effect = [False, True]
         self.daemon.worker()

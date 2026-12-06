@@ -265,6 +265,20 @@ class QueueStore:
                 self._last_served.setdefault(session, self._served_sequence)
             return job
 
+    def queued_candidates(self) -> list[Job]:
+        """Queued jobs in the order they should start, or none while every slot is taken.
+
+        Sessions take turns (the one served longest ago first) and a session's own jobs
+        keep their submission order, so the first entry is the job ``peek_next_job`` names.
+        The daemon walks the rest only to let a smaller job pass one that cannot be admitted.
+        """
+        with self.condition:
+            if self.active_count() >= self.max_active:
+                return []
+            queued = [job for job in self._jobs.values() if job.state == "queued"]
+            position = {job.id: index for index, job in enumerate(queued)}
+            return sorted(queued, key=lambda job: (self._last_served.get(job.session, 0), position[job.id]))
+
     def peek_next_job(self) -> Job | None:
         """Inspect the next eligible job without granting a slot or timestamp.
 
@@ -272,25 +286,14 @@ class QueueStore:
         ``next_job`` call to keep this selection stable.
         """
         with self.condition:
-            if self.active_count() >= self.max_active:
-                return None
-            front_by_session: dict[str, Job] = {}
-            for job in self._jobs.values():
-                if job.state == "queued":
-                    front_by_session.setdefault(job.session, job)
-            if not front_by_session:
-                return None
-            # min() preserves insertion order for equal keys, retaining FIFO
-            # submission order both within sessions and for their first turns.
-            return min(
-                front_by_session.values(),
-                key=lambda candidate: self._last_served.get(candidate.session, 0),
-            )
+            candidates = self.queued_candidates()
+            return candidates[0] if candidates else None
 
-    def next_job(self) -> Job | None:
+    def next_job(self, job_id: str | None = None) -> Job | None:
+        """Start the head job, or the named queued job when the daemon lets it pass the head."""
         with self.condition:
-            job = self.peek_next_job()
-            if job is None:
+            job = self.peek_next_job() if job_id is None else self._jobs.get(job_id)
+            if job is None or job.state != "queued" or self.active_count() >= self.max_active:
                 return None
             with self._mutation():
                 job.state = "running"

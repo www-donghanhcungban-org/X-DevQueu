@@ -13,6 +13,32 @@ from unittest import mock
 from devqueue.queueing import QueueStore
 
 
+class CandidateOrderTests(unittest.TestCase):
+    def test_sessions_take_turns_and_each_session_keeps_its_own_order(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = QueueStore(Path(directory), max_active=2)
+            a1 = store.add_job("A", ["true"], directory, {}, None)
+            a2 = store.add_job("A", ["true"], directory, {}, None)
+            b1 = store.add_job("B", ["true"], directory, {}, None)
+            self.assertEqual([j.id for j in store.queued_candidates()], [a1.id, a2.id, b1.id])
+            self.assertEqual(store.peek_next_job().id, a1.id)
+            store.next_job()  # A has just been served, so B is next, then A's remaining job
+            self.assertEqual([j.id for j in store.queued_candidates()], [b1.id, a2.id])
+
+    def test_a_named_job_can_start_ahead_of_the_head_but_only_if_queued_and_a_slot_is_free(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = QueueStore(Path(directory), max_active=1)
+            head = store.add_job("A", ["true"], directory, {}, None)
+            second = store.add_job("A", ["true"], directory, {}, None)
+            self.assertIsNone(store.next_job("missing"))
+            started = store.next_job(second.id)
+            self.assertEqual((started.id, started.state, head.state), (second.id, "running", "queued"))
+            self.assertIsNone(store.next_job(head.id))  # the only slot is taken
+            self.assertEqual(store.queued_candidates(), [])
+            store.update_job(second.id, state="succeeded")
+            self.assertIsNone(store.next_job(second.id))  # no longer queued
+
+
 class MaxActiveTests(unittest.TestCase):
     def test_max_active_must_be_a_positive_integer(self) -> None:
         for bad in (0, -1, True, 1.5, "2"):
