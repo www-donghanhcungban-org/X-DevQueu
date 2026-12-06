@@ -14,6 +14,7 @@ import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from devqueue.backend import heavy_lane_cores
 from devqueue.common import rpc, state_directory
 from devqueue.queueing import TERMINAL_STATES
 
@@ -118,13 +119,14 @@ def main() -> int:
                 try:
                     group = cgroup_of(job["unit"])
                     cap = int((group / "memory.max").read_text())
-                    capacity = rpc(state, {"action": "status"})["policy"]["cpu_capacity"]
+                    policy = rpc(state, {"action": "status"})["policy"]
+                    capacity, slots = policy["cpu_capacity"], policy["max_heavy_jobs"]
                     heavy = cpu_quota(cgroup_of("devqueue-heavy.slice"))
                     common = cpu_quota(cgroup_of("devqueue-common.slice"))
-                    if not math.isclose(heavy, capacity * 0.7, rel_tol=0.01, abs_tol=0.001):
-                        raise RuntimeError("Trần CPU của nhóm nặng không khớp 70%.")
-                    if not math.isclose(common, capacity * 0.3, rel_tol=0.01, abs_tol=0.001):
-                        raise RuntimeError("Trần CPU của nhóm chung không khớp 30%.")
+                    if not math.isclose(heavy, heavy_lane_cores(capacity, slots), rel_tol=0.01, abs_tol=0.001):
+                        raise RuntimeError("Trần CPU của nhóm nặng không khớp slot × (n/2-1) nhân.")
+                    if not math.isclose(common, capacity - heavy_lane_cores(capacity, slots), rel_tol=0.01, abs_tol=0.001):
+                        raise RuntimeError("Trần CPU của nhóm chung không khớp phần còn lại.")
                     if cap != 64 * 1024**2:
                         raise RuntimeError("MemoryMax không khớp ngân sách đã xin.")
                     measured = {"cpu_capacity": capacity, "heavy_cpu_quota": heavy,
@@ -147,7 +149,7 @@ def main() -> int:
         if not math.isclose(idle, measured["cpu_capacity"], rel_tol=0.01, abs_tol=0.001):
             raise RuntimeError("Nhóm chung chưa trở lại 100%.")
         measured["idle_common_cpu_quota"] = idle
-        print("ĐẠT: kernel đã áp CPU 70/30, khôi phục chung 100%, và MemoryMax đúng ngân sách.")
+        print("ĐẠT: kernel đã áp CPU nặng n/2-1, khôi phục chung 100%, và MemoryMax đúng ngân sách.")
         print(json.dumps(measured, ensure_ascii=False, indent=2))
         return 0
     except Exception as exc:

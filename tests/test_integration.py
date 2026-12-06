@@ -53,7 +53,7 @@ class DaemonCliIntegrationTests(unittest.TestCase):
         self.config = self.root / "config"
         (self.config / "devqueue").mkdir(parents=True)
         (self.config / "devqueue" / "config.json").write_text(
-            json.dumps({"cleanup_timeout": 0.1}), encoding="utf-8"
+            json.dumps({"cleanup_timeout": 0.1, "max_heavy_jobs": 1}), encoding="utf-8"
         )
 
         fixture = self.root / "fixture"
@@ -346,7 +346,7 @@ class DaemonWorkerIntegrationTests(unittest.TestCase):
         (cgroup / "cgroup.controllers").write_text("cpu memory pids io\n")
         policy = MemoryPolicy(proc_dir=self.proc, cgroup_root=cgroup)
         with patch("devqueue.server.MemoryPolicy", return_value=policy):
-            self.daemon = Daemon(self.state, "plain-test", {"cleanup_timeout": 0.1})
+            self.daemon = Daemon(self.state, "plain-test", {"cleanup_timeout": 0.1, "max_heavy_jobs": 1})
         self.worker = threading.Thread(target=self.daemon.worker, daemon=True)
         self.worker.start()
         self.addCleanup(self._cleanup)
@@ -355,13 +355,15 @@ class DaemonWorkerIntegrationTests(unittest.TestCase):
         self.daemon.handle({"action": "stop"})
         self.worker.join(timeout=8)
         if self.worker.is_alive():
-            proc = self.daemon.active_proc
-            if proc is not None and proc.poll() is None:
-                try:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+            for proc in list(self.daemon.active_procs.values()):
+                if proc.poll() is None:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
             self.worker.join(timeout=3)
+        for thread in list(self.daemon.executions):
+            thread.join(timeout=5)
         self.daemon.lock_file.close()
         self.temporary.cleanup()
         self.assertFalse(self.worker.is_alive(), "Daemon worker did not stop during test cleanup")
@@ -420,6 +422,32 @@ class DaemonWorkerIntegrationTests(unittest.TestCase):
         self.assertEqual(len(records), 6)
         self.assertEqual([record[1] for record in records], ["start", "end"] * 3)
         self.assertEqual({record[0] for record in records}, {"A", "B", "C"})
+        self.assertFalse(self.daemon.status()["policy"]["active"])
+
+    def test_two_heavy_jobs_run_in_parallel_and_the_third_waits(self) -> None:
+        self.daemon.max_heavy = 2
+        self.daemon.store.max_active = 2
+        events = self.root / "events.jsonl"
+        code = textwrap.dedent("""
+            import json, pathlib, sys, time
+            path = pathlib.Path(sys.argv[1])
+            def record(kind):
+                with path.open('a') as stream:
+                    stream.write(json.dumps([sys.argv[2], kind, time.monotonic_ns()]) + '\\n')
+            record('start')
+            time.sleep(.4)
+            record('end')
+        """)
+        jobs = [self.submit([sys.executable, "-c", code, str(events), label], label)
+                for label in ("A", "B", "C")]
+        for job in jobs:
+            self.assertEqual(self.wait_terminal(job["id"])["exit_code"], 0)
+        spans: dict[str, dict[str, int]] = {}
+        for label, kind, instant in (json.loads(line) for line in events.read_text().splitlines()):
+            spans.setdefault(label, {})[kind] = instant
+        first, second, third = sorted(spans.values(), key=lambda item: item["start"])
+        self.assertLess(second["start"], first["end"])  # the first two overlap
+        self.assertGreaterEqual(third["start"], min(first["end"], second["end"]))  # the cap is two
         self.assertFalse(self.daemon.status()["policy"]["active"])
 
     def test_failed_job_preserves_exit_code_and_next_job_runs(self) -> None:

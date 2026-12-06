@@ -115,10 +115,10 @@ def verify(args) -> int:
         'export DEVQUEUE_AUTO_RC_COUNT="$(( ${DEVQUEUE_AUTO_RC_COUNT:-0} + 1 ))"\n'
     ).encode()
     rc_file.write_bytes(original_rc)
-    folders = {name: work / name for name in ("a", "b", "git-success", "git-failure", "disabled")}
+    folders = {name: work / name for name in ("a", "b", "c", "git-success", "git-failure", "disabled")}
     for folder in folders.values():
         folder.mkdir()
-    projects = {name: work / f"project {name} with spaces" for name in ("a", "b")}
+    projects = {name: work / f"project {name} with spaces" for name in ("a", "b", "c")}
     for project in projects.values():
         project.mkdir()
     git_repo = work / "git fixture with spaces"
@@ -163,6 +163,8 @@ def verify(args) -> int:
             "The dedicated acceptance queue must start idle.")
     initial_ids = {j["id"] for j in before["jobs"]}
     capacity = before["policy"]["cpu_capacity"]
+    slots = before["policy"]["max_heavy_jobs"]
+    require(slots == 2, "The acceptance daemon must use the default of two heavy slots.")
     processes, logs = [], []
     attempted_enable, disabled = False, False
 
@@ -236,7 +238,7 @@ def verify(args) -> int:
 
         arguments = {
             name: ["test", "--", f"scenario-{name}", "argument with spaces", "$literal", "$(literal-command)", "semi;colon", "Đồng hành"]
-            for name in ("a", "b")
+            for name in ("a", "b", "c")
         }
         process_a = start_shell("a", projects["a"], ["npm", *arguments["a"]], hold=True, nested=True)
         common_a = wait_for("automatic common Bash A", lambda: marker(folders["a"], "common.json", process_a))
@@ -250,28 +252,40 @@ def verify(args) -> int:
         wait_for("nested npm to finish", lambda: read_json(folders["a"] / "nested-exit.json"))
         require(read_json(folders["a"] / "nested-exit.json")["exit_code"] == 0, "Nested npm failed.")
         require(len(new_jobs()) == 1, "Nested npm consumed a second grant instead of reusing its parent.")
-        check_policy(capacity, 0.3)
+        check_policy(capacity, slots, True)
 
         process_b = start_shell("b", projects["b"], ["npm", *arguments["b"]], hold=True)
         common_b = wait_for("automatic common Bash B", lambda: marker(folders["b"], "common.json", process_b))
         check_common(common_b)
         require(common_a["unit"] != common_b["unit"] and common_a["session"] != common_b["session"],
                 "Separate automatic terminals did not get distinct common sessions.")
-        job_b = wait_for("normal npm test B to queue", lambda: job_for(arguments["b"]))
-        require(job_b["state"] == "queued" and not (folders["b"] / "started.json").exists(),
-                "Two normal npm test commands ran heavily at the same time.")
-        require(len(new_jobs()) == 2, "Automatic terminals created unexpected queue entries.")
-        check_policy(capacity, 0.3)
+        started_b = wait_for("normal npm test B in the second slot", lambda: marker(folders["b"], "started.json", process_b))
+        job_b = job_for(arguments["b"])
+        require(job_b["state"] == "running" and job_for(arguments["a"])["state"] == "running",
+                "The second heavy slot did not run B alongside A.")
+        check_tool(started_b, arguments["b"], projects["b"], job_b)
+        check_policy(capacity, slots, True)
+
+        process_c = start_shell("c", projects["c"], ["npm", *arguments["c"]], hold=True)
+        common_c = wait_for("automatic common Bash C", lambda: marker(folders["c"], "common.json", process_c))
+        check_common(common_c)
+        job_c = wait_for("normal npm test C to queue", lambda: job_for(arguments["c"]))
+        require(job_c["state"] == "queued" and not (folders["c"] / "started.json").exists(),
+                "Three normal npm test commands ran heavily at the same time.")
+        require(len(new_jobs()) == 3, "Automatic terminals created unexpected queue entries.")
+        check_policy(capacity, slots, True)
         (folders["a"] / "release").touch()
         require(process_a.wait(timeout=20) == 0, "Normal npm test A did not preserve a successful exit.")
         finished_a = read_json(folders["a"] / "finished.json")
-        started_b = wait_for("normal npm test B after A", lambda: marker(folders["b"], "started.json", process_b))
-        job_b = job_for(arguments["b"])
-        check_tool(started_b, arguments["b"], projects["b"], job_b)
-        require(started_b["monotonic_ns"] >= finished_a["monotonic_ns"], "Automatic heavy execution windows overlap.")
-        require(job_for(arguments["a"])["state"] == "succeeded", "B began before A's queue grant closed.")
+        started_c = wait_for("normal npm test C after A", lambda: marker(folders["c"], "started.json", process_c))
+        job_c = job_for(arguments["c"])
+        check_tool(started_c, arguments["c"], projects["c"], job_c)
+        require(started_c["monotonic_ns"] >= finished_a["monotonic_ns"], "C started before a heavy slot was free.")
+        require(job_for(arguments["a"])["state"] == "succeeded", "C began before A's queue grant closed.")
         (folders["b"] / "release").touch()
+        (folders["c"] / "release").touch()
         require(process_b.wait(timeout=20) == 0, "Normal npm test B failed.")
+        require(process_c.wait(timeout=20) == 0, "Normal npm test C failed.")
 
         commit = ["git", "commit", "--quiet", "-m", "automatic hook fixture"]
         success = start_shell("git-success", git_repo, commit)
@@ -295,11 +309,11 @@ def verify(args) -> int:
         check_tool(read_json(folders["git-failure"] / "started.json"), hook_args, git_repo, failure_job)
         require(git_command("rev-parse", "HEAD").stdout.strip() == first_commit, "A failing hook changed the Git HEAD.")
         jobs = new_jobs()
-        require(len(jobs) == 4 and all(j["command"][0] == str(npm) for j in jobs),
-                "Expected four heavy npm entries; Git itself or a nested invocation was queued.")
+        require(len(jobs) == 5 and all(j["command"][0] == str(npm) for j in jobs),
+                "Expected five heavy npm entries; Git itself or a nested invocation was queued.")
         require(hook.read_bytes() == hook_bytes, "Auto mode modified the existing pre-commit hook.")
         wait_for("automatic queue to return idle", lambda: not rpc(state, {"action": "status"})["policy"]["active"])
-        check_policy(capacity, 1.0)
+        check_policy(capacity, slots, False)
 
         off = auto_command("disable")
         (work / "disable.log").write_text(off.stdout + off.stderr)
@@ -313,7 +327,7 @@ def verify(args) -> int:
         passthrough = subprocess.run([str(shim_dir / "npm"), "test", "--", "after-disable"],
                                      cwd=projects["a"], env=disabled_env, text=True, capture_output=True, timeout=15)
         require(passthrough.returncode == 0, "A shim remaining on PATH stopped working after disable.")
-        require(read_json(folders["disabled"] / "started.json")["job_id"] is None and len(new_jobs()) == 4,
+        require(read_json(folders["disabled"] / "started.json")["job_id"] is None and len(new_jobs()) == 5,
                 "Disabled integration still queued a command.")
         report = {
             "backend": "systemd", "automatic_bash_common_scopes": [common_a["unit"], common_b["unit"]],

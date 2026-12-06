@@ -45,7 +45,9 @@ class ServerGuardTests(unittest.TestCase):
         daemon.cancel_ids = set()
         daemon.waiting_reason = ""
         daemon.fatal_error = ""
-        daemon.active_proc = None
+        daemon.active_procs = {}
+        daemon.executions = set()
+        daemon.max_heavy = 1
         return daemon
 
     def test_global_production_lock_covers_different_state_directories(self) -> None:
@@ -126,7 +128,7 @@ class ServerGuardTests(unittest.TestCase):
             nonlocal transitioned
             transitioned = True
 
-        def admit(requested, common_usage=0):
+        def admit(requested, common_usage=0, **_):
             self.assertEqual(common_usage, 100 * MIB)
             return (None, "Waiting: memory was consumed during the CPU transition.") if transitioned else (512 * MIB, "")
 

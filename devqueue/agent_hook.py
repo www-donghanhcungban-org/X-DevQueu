@@ -181,7 +181,7 @@ def _reason(command: str, verdict: Verdict) -> str:
     return (
         f"Lệnh nặng chưa vào hàng đợi devq ({verdict.why}): {verdict.segment}. "
         f"Chạy lại bằng: {suggestion} "
-        "(thêm --memory 4G --timeout 900 nếu cần). Hàng đợi chỉ cho một tác vụ nặng mỗi lúc để các phiên khác "
+        "(thêm --memory 4G --timeout 900 nếu cần). Hàng đợi chỉ cho tối đa hai tác vụ nặng mỗi lúc để các phiên khác "
         "không tranh CPU/RAM; đây là chặn có chủ đích, đừng lách bằng cách đổi cách gọi."
     )
 

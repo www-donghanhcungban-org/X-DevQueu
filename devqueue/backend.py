@@ -17,6 +17,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 from typing import Any
@@ -224,14 +225,31 @@ def _job_unit(job: Any) -> str:
     return expected
 
 
+MAX_HEAVY_JOBS = 2
+
+
+def heavy_cpu_cores(capacity: float) -> float:
+    """CPU cores for ONE heavy job: n/2 - 1, at least 1, never above half of n."""
+    return min(max(capacity / 2 - 1, 1.0), capacity / 2)
+
+
+def heavy_lane_cores(capacity: float, slots: int = MAX_HEAVY_JOBS) -> float:
+    """Cores for the whole heavy lane: one job's share per slot, always leaving common work some CPU."""
+    return min(slots * heavy_cpu_cores(capacity), max(capacity / 2, capacity - 1))
+
+
+def heavy_cpu_fraction(capacity: float, slots: int = MAX_HEAVY_JOBS) -> float:
+    return heavy_lane_cores(capacity, slots) / capacity
+
+
 def _job_environment(job: Any, state_dir: Path, capacity: float) -> dict[str, str]:
     env = dict(job.env)
     env.update({
         "DEVQUEUE_JOB_ID": str(job.id),
         "DEVQUEUE_SESSION": str(job.session),
         "DEVQUEUE_STATE_DIR": str(state_dir),
-        "DEVQUEUE_CPU_BUDGET": f"{capacity * 0.7:g}",
-        "DEVQUEUE_WORKERS": str(max(1, math.floor(capacity * 0.7))),
+        "DEVQUEUE_CPU_BUDGET": f"{heavy_cpu_cores(capacity):g}",
+        "DEVQUEUE_WORKERS": str(max(1, math.floor(heavy_cpu_cores(capacity)))),
     })
     return env
 
@@ -312,6 +330,9 @@ class SystemdBackend:
         self.cpu_capacity = effective_cpu_capacity()
         self._ready = False
         self._active = False
+        self._holders = 0
+        self._slot_lock = threading.Lock()
+        self.slots = int(self.config.get("max_heavy_jobs", MAX_HEAVY_JOBS))
         self.warnings: list[str] = []
         self._user_root: Path | None = None
         self._launchers: dict[str, subprocess.Popen] = {}
@@ -513,29 +534,44 @@ class SystemdBackend:
         self._ready = True
 
     def enter_heavy(self) -> None:
+        with self._slot_lock:
+            self._enter_heavy_locked()
+
+    def _enter_heavy_locked(self) -> None:
+        if self._holders:
+            self._holders += 1
+            return
         if not self._ready:
             self.ensure_ready()
         self.assert_idle()
+        heavy = heavy_cpu_fraction(self.cpu_capacity, self.slots)
+        common = 1.0 - heavy
         try:
-            self._set(HEAVY_SLICE, f"CPUQuota={self._quota(0.7)}")
-            self._set(COMMON_SLICE, f"CPUQuota={self._quota(0.3)}")
-            self._verify_quota(HEAVY_SLICE, 0.7)
-            self._verify_quota(COMMON_SLICE, 0.3)
+            self._set(HEAVY_SLICE, f"CPUQuota={self._quota(heavy)}")
+            self._set(COMMON_SLICE, f"CPUQuota={self._quota(common)}")
+            self._verify_quota(HEAVY_SLICE, heavy)
+            self._verify_quota(COMMON_SLICE, common)
         except BackendError as exc:
             try:
                 self._set(COMMON_SLICE, f"CPUQuota={self._quota(1.0)}")
             except BackendError as restore_exc:
                 raise BackendError(f"{exc}; restoring common CPU also failed: {restore_exc}") from exc
             raise
+        self._holders = 1
         self._active = True
 
     def leave_heavy(self) -> None:
-        if not self._ready:
-            self.ensure_ready()
-        self.assert_idle()
-        self._set(COMMON_SLICE, f"CPUQuota={self._quota(1.0)}")
-        self._verify_quota(COMMON_SLICE, 1.0)
-        self._active = False
+        with self._slot_lock:
+            if self._holders > 1:
+                self._holders -= 1
+                return
+            if not self._ready:
+                self.ensure_ready()
+            self.assert_idle()
+            self._set(COMMON_SLICE, f"CPUQuota={self._quota(1.0)}")
+            self._verify_quota(COMMON_SLICE, 1.0)
+            self._holders = 0
+            self._active = False
 
     def start_job(self, job: Any, memory_bytes: int) -> subprocess.Popen:
         if not self._active:
@@ -548,6 +584,7 @@ class SystemdBackend:
         command = [self.systemd_run, "--user", "--scope", "--quiet", "--collect",
                    f"--unit={unit}", f"--slice={HEAVY_SLICE}",
                    f"--property=MemoryMax={int(memory_bytes)}",
+                   f"--property=CPUQuota={self._quota(heavy_cpu_cores(self.cpu_capacity) / self.cpu_capacity)}",
                    f"--property=TasksMax={int(self.config.get('tasks_max', 4096))}",
                    "--", sys.executable, "-I", "-c", _EXEC_HELPER]
         env = _job_environment(job, self.state_dir, self.cpu_capacity)
@@ -715,7 +752,8 @@ class SystemdBackend:
             return {}
 
     def status(self) -> dict[str, Any]:
-        expected = {"heavy": 70, "common": 30 if self._active else 100}
+        heavy_percent = round(heavy_cpu_fraction(self.cpu_capacity, self.slots) * 100, 3)
+        expected = {"heavy": heavy_percent, "common": round(100 - heavy_percent, 3) if self._active else 100}
         actual: dict[str, float | None] = {"heavy": None, "common": None}
         if self._ready:
             for name, unit in (("heavy", HEAVY_SLICE), ("common", COMMON_SLICE)):
@@ -737,6 +775,8 @@ class SystemdBackend:
         )
         return {"backend": self.name, "enforcement": True, "cpu_capacity": self.cpu_capacity,
                 "heavy_cpu_percent": expected["heavy"], "common_cpu_percent": expected["common"],
+                "max_heavy_jobs": self.slots,
+                "heavy_job_cpu_cores": heavy_cpu_cores(self.cpu_capacity),
                 "expected_cpu_percent": expected, "actual_cpu_percent": actual,
                 "quota_verified": verified, "quota_verified_groups": verified_groups,
                 "active": self._active,
@@ -777,6 +817,8 @@ class PlainBackend:
         self.config = config or {}
         self.cpu_capacity = effective_cpu_capacity()
         self._active = False
+        self._holders = 0
+        self._slot_lock = threading.Lock()
         self._children: dict[str, subprocess.Popen] = {}
         self._never_launched: set[str] = set()
 
@@ -785,12 +827,20 @@ class PlainBackend:
             raise BackendError("plain-test backend requires Linux /proc")
 
     def enter_heavy(self) -> None:
-        self.assert_idle()
-        self._active = True
+        with self._slot_lock:
+            if self._holders == 0:
+                self.assert_idle()
+            self._holders += 1
+            self._active = True
 
     def leave_heavy(self) -> None:
-        self.assert_idle()
-        self._active = False
+        with self._slot_lock:
+            if self._holders > 1:
+                self._holders -= 1
+                return
+            self.assert_idle()
+            self._holders = 0
+            self._active = False
 
     def start_job(self, job: Any, memory_bytes: int) -> subprocess.Popen:
         if not self._active:
@@ -872,4 +922,4 @@ class PlainBackend:
                 "actual_cpu_percent": {"heavy": None, "common": None},
                 "quota_verified": False, "quota_verified_groups": [],
                 "active": self._active, "scope": "test harness; no CPU or memory enforcement",
-                "warnings": ["plain-test verifies queue behavior only. Use systemd for the 70/30 CPU policy."]}
+                "warnings": ["plain-test verifies queue behavior only. Use systemd for the CPU policy."]}

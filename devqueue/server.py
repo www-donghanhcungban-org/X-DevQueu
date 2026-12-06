@@ -16,9 +16,9 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .backend import PlainBackend, SystemdBackend
+from .backend import MAX_HEAVY_JOBS, PlainBackend, SystemdBackend
 from .common import MAX_MESSAGE
-from .queueing import QueueStore, TERMINAL_STATES
+from .queueing import ACTIVE_STATES, QueueStore, TERMINAL_STATES
 from .resources import MemoryPolicy
 from . import __version__, diag
 
@@ -67,14 +67,16 @@ class Daemon:
                         f"Unresolved launcher records exist in {previous_state}. "
                         "Restart using that --state-dir and reconcile it before switching queues."
                     )
-        self.store = QueueStore(state_dir)
+        self.max_heavy = int(config.get("max_heavy_jobs", MAX_HEAVY_JOBS))
+        self.store = QueueStore(state_dir, max_active=self.max_heavy)
         self.backend = (SystemdBackend if backend_name == "systemd" else PlainBackend)(state_dir, config)
         self.memory = MemoryPolicy(reserve_bytes=config.get("reserve_memory_bytes"))
         self.stopping = threading.Event()
         self.cancel_ids: set[str] = set()
         self.waiting_reason = ""
         self.fatal_error = ""
-        self.active_proc = None
+        self.active_procs: dict[str, Any] = {}
+        self.executions: set[threading.Thread] = set()
         self.http_server = None
         self.server = None
         self.backend.ensure_ready()
@@ -220,7 +222,7 @@ class Daemon:
         for data in self.store.list_jobs():
             if data["state"] not in ("blocked", "running") or data["id"] not in self.cancel_ids:
                 continue
-            if self.active_proc is not None:
+            if data["id"] in self.active_procs:
                 continue
             job = self.store.get_job(data["id"])
             try:
@@ -245,7 +247,8 @@ class Daemon:
                         self.store.condition.wait(timeout=0.5)
                         continue
                     memory, reason = self.memory.admit(
-                        candidate.requested_memory_bytes, common_usage=self.backend.common_memory_bytes()
+                        candidate.requested_memory_bytes, common_usage=self.backend.common_memory_bytes(),
+                        committed=self.committed_memory(), slots=self.max_heavy,
                     )
                     if memory is None:
                         self.waiting_reason = reason
@@ -258,11 +261,30 @@ class Daemon:
                     self.store.update_job(candidate.id, allocated_memory_bytes=memory)
                     job = self.store.next_job()
                     self.waiting_reason = ""
-                self.execute(job, memory)
+                thread = threading.Thread(target=self._run_execution, args=(job, memory), daemon=True)
+                self.executions.add(thread)
+                thread.start()
             except Exception as exc:
                 self.fatal_error = f"Scheduling stopped: {exc}"
                 # A failed persistence or resource transition must never open a second slot.
                 self.stopping.wait(0.5)
+
+    def committed_memory(self, exclude: str | None = None) -> int:
+        """Bytes already granted to active heavy jobs other than ``exclude``."""
+        with self.store.condition:
+            return sum(
+                job["allocated_memory_bytes"] or 0
+                for job in self.store.list_jobs()
+                if job["state"] in ACTIVE_STATES and job["id"] != exclude
+            )
+
+    def _run_execution(self, job, memory: int) -> None:
+        try:
+            self.execute(job, memory)
+        finally:
+            with self.store.condition:
+                self.executions.discard(threading.current_thread())
+                self.store.condition.notify_all()
 
     def execute(self, job, memory: int) -> None:
         proc = None
@@ -276,7 +298,8 @@ class Daemon:
             # CPU transitions can take time. Measure RAM again immediately
             # before the command starts; a queued estimate is not a reservation.
             fresh_memory, reason = self.memory.admit(
-                job.requested_memory_bytes, common_usage=self.backend.common_memory_bytes()
+                job.requested_memory_bytes, common_usage=self.backend.common_memory_bytes(),
+                committed=self.committed_memory(exclude=job.id), slots=self.max_heavy,
             )
             if fresh_memory is None:
                 self.backend.leave_heavy()
@@ -299,7 +322,7 @@ class Daemon:
                 return
             began = time.monotonic()
             proc = self.backend.start_job(job, memory)
-            self.active_proc = proc
+            self.active_procs[job.id] = proc
             while proc.poll() is None:
                 if self.stopping.is_set() or job.id in self.cancel_ids:
                     final_state, code, error = "cancelled", 130, "Cancelled by the user or daemon shutdown."
@@ -322,7 +345,7 @@ class Daemon:
                 self.fatal_error = str(cleanup)
                 return
         finally:
-            self.active_proc = None
+            self.active_procs.pop(job.id, None)
             self.cancel_ids.discard(job.id)
         # Restore the common CPU allowance only after every scoped child has stopped.
         try:
@@ -387,6 +410,7 @@ class Daemon:
             # Never release the policy lock while a cleanup worker can still
             # own live processes. A service-manager kill is reconciled on restart.
             worker_thread.join()
+            list(map(threading.Thread.join, list(self.executions)))
             self.server.shutdown()
             self.server.server_close()
             address.unlink(missing_ok=True)

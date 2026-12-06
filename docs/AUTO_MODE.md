@@ -180,7 +180,7 @@ Không coi một terminal có biến môi trường `DEVQUEUE_SESSION` là bằn
 
 Auto mode hiện hỗ trợ Bash tương tác nạp rc đã cấu hình. Login Bash cần cấu hình profile của bạn nạp `.bashrc` như Ubuntu mặc định; `bash --norc`, shell khác hoặc startup riêng cần tích hợp phù hợp. Các lệnh gọi bằng đường dẫn tuyệt đối, alias/function thay thế, công cụ tự bỏ PATH, và IDE/agent server đã chạy trước khi bật auto có thể không đi qua wrapper. Terminal tích hợp của IDE được quản lý nếu nó mở Bash mới và đọc rc này; điều đó không tự chuyển toàn bộ IDE server đang chạy vào nhóm chung.
 
-Chính sách vẫn là một lượt nặng, CPU 70/30 khi hoạt động, chung 100% khi rảnh. RAM được xét đồng thời khi cấp lượt với dự phòng và trần cho tác vụ nặng mới. RAM của phiên đang chạy không bị hạ để cưỡng ép tỷ lệ thực dùng. Windows, distro khác, Docker Desktop hoặc máy chủ từ xa nằm ngoài phạm vi các cgroup này.
+Chính sách vẫn là tối đa hai lượt nặng song song, mỗi lượt n/2−1 CPU khi hoạt động, chung 100% khi rảnh. RAM được xét đồng thời khi cấp lượt với dự phòng và trần cho tác vụ nặng mới. RAM của phiên đang chạy không bị hạ để cưỡng ép tỷ lệ thực dùng. Windows, distro khác, Docker Desktop hoặc máy chủ từ xa nằm ngoài phạm vi các cgroup này.
 
 Kiểm chứng tự động có hai lớp: unit test cho phân loại/lookup/tích hợp và `scripts/verify_auto.py` trên systemd thật trong CI. Lớp CI mở hai Bash tương tác, chạy lệnh test thông thường, xác nhận tuần tự/cgroup/lượt lồng, chạy Git hook thành công rồi thất bại, và xác nhận tắt auto hoàn nguyên rc. CI trên Ubuntu không thay thế bước xác nhận kernel trên máy WSL của người dùng.
 
