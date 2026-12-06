@@ -1,20 +1,15 @@
-# Widget taskbar: CPU, RAM và hàng đợi devq
+# Widget taskbar: CPU và RAM
 
-Một module duy nhất, `devqueue/widget.py`, chỉ dùng thư viện chuẩn (và `ctypes` trên Windows) và không import phần còn lại của gói `devqueue`. Vì vậy cùng một file chạy được bằng Python của Windows lẫn từ WSL. Lệnh người dùng: `python3 -m devqueue install|status|uninstall` (xem README). Repo này chỉ còn widget: daemon và hàng đợi `devq` đã bị gỡ, nên các cột RUN/WAIT/OUT chỉ có số liệu nếu máy vẫn cài một bản `devq` riêng; nếu không, chúng hiện `!` / `--` còn CPU và RAM vẫn chạy.
+Một module duy nhất, `devqueue/widget.py`, chỉ dùng thư viện chuẩn (và `ctypes` trên Windows) và không import phần còn lại của gói `devqueue`. Vì vậy cùng một file chạy được bằng Python của Windows lẫn từ WSL. Lệnh người dùng: `python3 -m devqueue install|status|uninstall` (xem README). Repo này chỉ còn widget; ô hàng đợi RUN | WAIT | OUT đã bị gỡ cùng daemon `devq`, nên widget không còn gọi WSL.
 
 ## Giao diện
 
-- Ba ô chữ nhật bo góc nhỏ, có viền, cao 32 px (theo DPI), luôn nổi trên cùng, không chiếm focus. Chuột phải mở menu **Làm mới / Thoát**.
-- Khi cảnh thiên nhiên đang phủ taskbar, ba ô **trong suốt, không viền, không kẻ ngăn** (nền alpha 1 để vẫn nhận chuột): nhãn (CPU, RAM, RUN, WAIT, OUT) và số xám ("0", "--") tô **xanh đậm theo màu nền taskbar** (`Panel.ink`), số liệu dùng bảng màu đậm của nền sáng (xanh lá, cam, đỏ, xanh dương), mọi chữ có quầng sáng mờ để đọc được trên cả cảnh tối; rãnh thanh tải sáng. Tắt cảnh (hay khi toàn màn hình) thì ô trở lại nền màu taskbar có viền.
+- Hai ô chữ nhật bo góc nhỏ, có viền, cao 32 px (theo DPI), luôn nổi trên cùng, không chiếm focus. Chuột phải mở menu **Làm mới / Đổi cảnh / Bật-tắt cảnh / Thoát**.
+- Khi cảnh thiên nhiên đang phủ taskbar, hai ô **trong suốt, không viền, không kẻ ngăn** (nền alpha 1 để vẫn nhận chuột): nhãn (CPU, RAM) và số xám ("0", "--") tô **xanh đậm theo màu nền taskbar** (`Panel.ink`), số liệu dùng bảng màu đậm của nền sáng (xanh lá, cam, đỏ), mọi chữ có quầng sáng mờ để đọc được trên cả cảnh tối; rãnh thanh tải sáng. Tắt cảnh (hay khi toàn màn hình) thì ô trở lại nền màu taskbar có viền.
 - Vẽ bằng GDI+ trên cửa sổ trong suốt từng điểm ảnh, khai báo DPI từng màn hình nên chữ và cạnh sắc nét. Tiêu đề, số và thanh trong mọi cột đều căn giữa.
 - Nền ô lấy mẫu màu taskbar thật ở mép trên taskbar, bên trái widget (không trúng biểu tượng ứng dụng); sáng/tối suy ra từ độ sáng của màu đó (dự phòng: giao diện hệ thống).
 - Widget tự neo sát mép trái khay (`TrayNotifyWnd`); `offsetX` là khoảng hở thêm.
-- Ô **CPU** và **RAM** theo dõi **Windows**, không phải WSL: CPU % toàn máy (`GetSystemTimes`), tiêu đề kèm xung nhịp hiện tại cao nhất của CPU (GHz, `CallNtPowerInformation`), RAM đã dùng/tổng G (`GlobalMemoryStatusEx`). Thanh dưới mỗi ô là mức tải; màu xanh lá < 60%, vàng < 85%, đỏ từ 85%. Hai ô này vẫn chạy khi WSL không phản hồi.
-- Ô **hàng đợi** lấy từ WSL (devq), chia ba cột có đường kẻ ngăn, nhãn tiếng Anh cho ngắn:
-  - **RUN**: số việc đang chạy trong hàng đợi (xanh dương).
-  - **WAIT**: số việc đang chờ trong hàng đợi (cam).
-  - **OUT**: số tiến trình đang chạy **ngoài** hàng đợi, từ `devq outside` (việc lọt khỏi devq, ví dụ chạy test trực tiếp). Cam nếu CPU của chúng dưới nửa tổng lõi WSL, đỏ từ nửa trở lên; thanh = CPU của chúng so với tổng lõi.
-  - Cột 0 việc màu xám; thanh RUN/WAIT đầy dần tới 10 việc. Khi không đọc được WSL: RUN/WAIT hiện đỏ `!`, OUT hiện `--`.
+- Ô **CPU** và **RAM** theo dõi **Windows**, không phải WSL: CPU % toàn máy (`GetSystemTimes`), tiêu đề kèm xung nhịp hiện tại cao nhất của CPU (GHz, `CallNtPowerInformation`), RAM đã dùng/tổng G (`GlobalMemoryStatusEx`). Thanh dưới mỗi ô là mức tải; màu xanh lá < 60%, vàng < 85%, đỏ từ 85%.
 
 ## Cảnh thiên nhiên
 
@@ -41,10 +36,9 @@ Cả taskbar thành một cảnh thiên nhiên tràn viền: cá bơi, chim bay,
 
 ## Dữ liệu và hành vi
 
-- RUN, WAIT: `wsl.exe -d <distro> -- bash -lc "devq status --json"`. OUT: `devq outside --json --seconds 1 --threshold 10` (mất khoảng 1–2 giây nên chạy ở luồng nền riêng). Mọi nguồn lấy ở luồng nền mỗi `intervalSeconds` giây (mặc định 1) để giao diện không bị giật. `bash -lc` để có `devq` trong PATH.
-- Widget **không đánh thức WSL**: trước mỗi lần lấy dữ liệu nó kiểm tra bằng `wsl.exe -l -q --running` và bỏ qua nếu distro đang tắt. Nhờ vậy `wsl --shutdown` và việc WSL tự tắt khi rảnh vẫn có tác dụng.
+- Mọi số liệu lấy ở luồng nền mỗi `intervalSeconds` giây (mặc định 1) để giao diện không bị giật; widget không gọi WSL.
 - Chỉ một bản widget chạy mỗi phiên đăng nhập (khoá `Local\DevqWidget`); bản thứ hai tự thoát.
-- Cấu hình tuỳ chọn `config.json` cạnh file widget: `distro`, `command`, `intervalSeconds`, `size` (24–44), `offsetX`, `offsetY`, `nature` (bật cảnh thiên nhiên, mặc định `true`), `natureMinutes` (1–120, mặc định 5), `natureFps` (5–60, mặc định 20). Thiếu file thì dùng mặc định.
+- Cấu hình tuỳ chọn `config.json` cạnh file widget: `intervalSeconds`, `size` (24–44), `offsetX`, `offsetY`, `nature` (bật cảnh thiên nhiên, mặc định `true`), `natureMinutes` (1–120, mặc định 5), `natureFps` (5–60, mặc định 20). Thiếu file thì dùng mặc định.
 
 ## Cài đặt
 
@@ -54,7 +48,7 @@ Từ WSL, lệnh được chuyển cho `python.exe` của Windows (qua `wslpath 
 
 ## Kiểm thử
 
-- `tests/test_widget.py`: đếm việc, màu, GHz, CPU/RAM, cột RUN/WAIT/OUT, cấu hình, gọi WSL và việc không đánh thức WSL.
+- `tests/test_widget.py`: màu, GHz, CPU/RAM, cấu hình và nạp module cảnh.
 - `tests/test_widget_nature.py`: lịch đổi cảnh, đo chỗ trống taskbar, hình học (Bézier, dải, động học chân), mô phỏng 60 giây mọi cảnh vẽ vào `Recorder` (lưu/khôi phục cân bằng, màu hợp lệ, khoá ảnh đệm băm được), hành vi từng loài, mọi loài thú × mọi dáng đi, mọi loài chim, và tách biểu tượng trên ảnh chụp tổng hợp (khoét lõi, mép mờ, bỏ ô sáng, chữ trắng thành xanh có quầng).
 - `tests/test_widget_install.py`: cài/gỡ, lối vào `python -m devqueue` và chuyển lệnh sang Windows.
 - Độ phủ nhánh 100% của gói `devqueue` vẫn giữ; phần cần Windows thật (cửa sổ GDI+, registry, `ctypes`) đánh dấu `# pragma: no cover` và chỉ kiểm bằng tay.
