@@ -315,6 +315,7 @@ def main(argv: list[str] | None = None) -> int:
                         raise
                     # Daemon down: the widget still needs to know whether coordination is off.
                     print(json.dumps({"error": str(exc), "bypass": bypass_enabled(state)}, ensure_ascii=False))
+                    print(f"devq: {exc}", file=sys.stderr)  # scripts/setup_wsl.py matches this text
                     return 1
                 data["bypass"] = bypass_enabled(state)
                 outside_data = None
