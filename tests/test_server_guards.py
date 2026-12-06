@@ -49,6 +49,7 @@ class ServerGuardTests(unittest.TestCase):
         daemon.executions = set()
         daemon.in_flight = set()
         daemon.held = set()
+        daemon.slot_lock = threading.RLock()
         daemon.outcomes = {}
         daemon.max_heavy = 1
         return daemon

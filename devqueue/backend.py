@@ -488,7 +488,7 @@ class SystemdBackend:
         return f"{percent.quantize(Decimal('0.01'), rounding=ROUND_FLOOR):.2f}%"
 
     @staticmethod
-    def _quota_cores(cores: float) -> str:
+    def _quota_cores(cores: float | Decimal) -> str:
         # Exact decimal cores, floored: a float fraction multiplied back by capacity can land just under the target.
         percent = Decimal(str(cores)) * 100
         return f"{percent.quantize(Decimal('0.01'), rounding=ROUND_FLOOR):.2f}%"
@@ -553,9 +553,10 @@ class SystemdBackend:
         lane_cores = heavy_lane_cores(self.cpu_capacity, self.slots)
         heavy = lane_cores / self.cpu_capacity
         common = 1.0 - heavy
+        common_cores = Decimal(str(self.cpu_capacity)) - Decimal(str(lane_cores))
         try:
             self._set(HEAVY_SLICE, f"CPUQuota={self._quota_cores(lane_cores)}")
-            self._set(COMMON_SLICE, f"CPUQuota={self._quota_cores(Decimal(str(self.cpu_capacity)) - Decimal(str(lane_cores)))}")
+            self._set(COMMON_SLICE, f"CPUQuota={self._quota_cores(common_cores)}")
             self._verify_quota(HEAVY_SLICE, heavy)
             self._verify_quota(COMMON_SLICE, common)
         except BackendError as exc:

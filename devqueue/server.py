@@ -79,6 +79,7 @@ class Daemon:
         self.executions: set[threading.Thread] = set()
         self.in_flight: set[str] = set()
         self.outcomes: dict[str, tuple[str, int, str | None]] = {}
+        self.slot_lock = threading.RLock()  # makes "who holds a slot" and enter/leave one atomic step
         self.held: set[str] = set()  # jobs that took a heavy hold and have not released it
         self.http_server = None
         self.server = None
@@ -230,8 +231,9 @@ class Daemon:
             job = self.store.get_job(data["id"])
             try:
                 self.backend.recover_job(job)
-                if job.id in self.held or not self.held:  # never release a hold that belongs to another job
-                    self._leave(job.id)
+                with self.slot_lock:
+                    if job.id in self.held or not self.held:  # never release a hold that belongs to another job
+                        self._leave(job.id)
                 self.store.update_job(job.id, state="cancelled", finished_at=time.time(), exit_code=130,
                                       error="Cancelled after reconciling the previous scope.")
                 if not any(item["state"] == "blocked" for item in self.store.list_jobs()):
@@ -275,8 +277,11 @@ class Daemon:
                     # No thread owns this job, so hand it back instead of stranding the slot.
                     self.in_flight.discard(job.id)
                     self.executions.discard(thread)
-                    self.store.update_job(job.id, state="queued", started_at=None,
-                                          allocated_memory_bytes=None, error=None)
+                    try:
+                        self.store.update_job(job.id, state="queued", started_at=None,
+                                              allocated_memory_bytes=None, error=None)
+                    except Exception as requeue:  # keep the original start error as the one reported
+                        diag.record(self.state_dir, "daemon_error", error=f"Could not requeue job {job.id}: {requeue}")
                     raise
             except Exception as exc:
                 self.fatal_error = f"Scheduling stopped: {exc}"
@@ -293,8 +298,9 @@ class Daemon:
             )
 
     def _leave(self, job_id: str) -> None:
-        self.backend.leave_heavy()
-        self.held.discard(job_id)
+        with self.slot_lock:
+            self.backend.leave_heavy()
+            self.held.discard(job_id)
 
     def _run_execution(self, job, memory: int) -> None:
         try:
@@ -309,8 +315,8 @@ class Daemon:
                 else:  # nothing is held: record the real result if execute already had one
                     state, code, error = self.outcomes.get(job.id, ("failed", 125, self.fatal_error))
                     self.store.update_job(job.id, state=state, exit_code=code, error=error, finished_at=time.time())
-            except Exception:  # persistence is what failed; the slot stays held until restart reconciliation
-                pass
+            except Exception as persist:  # the slot stays held until restart reconciliation; leave a trace
+                diag.record(self.state_dir, "daemon_error", error=f"Could not record job {job.id}: {persist}")
         finally:
             self.outcomes.pop(job.id, None)
             self.in_flight.discard(job.id)
@@ -328,12 +334,13 @@ class Daemon:
                                       finished_at=time.time(), error="Cancelled before launch.")
                 return
             # Claim before entering so recovery of another job never sees this live job as holdless.
-            self.held.add(job.id)
-            try:
-                self.backend.enter_heavy()
-            except BaseException:
-                self.held.discard(job.id)
-                raise
+            with self.slot_lock:
+                self.held.add(job.id)
+                try:
+                    self.backend.enter_heavy()
+                except BaseException:
+                    self.held.discard(job.id)
+                    raise
             entered = True
             # CPU transitions can take time. Measure RAM again immediately
             # before the command starts; a queued estimate is not a reservation.

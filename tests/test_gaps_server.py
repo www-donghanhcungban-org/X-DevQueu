@@ -258,6 +258,23 @@ class SchedulingTests(Base):
         self.assertEqual((self.daemon.in_flight, self.daemon.executions), (set(), set()))
         self.assertEqual(self.daemon.store.list_jobs()[0]["state"], "queued")
 
+    def test_requeue_failure_after_thread_start_failure_is_traced_not_raised_over_the_cause(self):
+        self.daemon.store.add_job("s", ["true"], str(self.root), {}, None, timeout_seconds=5)
+        self.daemon.stopping = mock.Mock()
+        self.daemon.stopping.is_set.side_effect = [False, True]
+        real_update = self.daemon.store.update_job
+        def update(job_id, **changes):
+            if changes.get("state") == "queued":
+                raise OSError("still full")
+            return real_update(job_id, **changes)
+        with mock.patch("devqueue.server.threading.Thread") as thread, \
+                mock.patch.object(self.daemon.store, "update_job", side_effect=update), \
+                mock.patch("devqueue.server.diag.record") as record:
+            thread.return_value.start.side_effect = RuntimeError("can't start new thread")
+            self.daemon.worker()
+        self.assertIn("can't start new thread", self.daemon.fatal_error)
+        self.assertTrue(any("still full" in str(call) for call in record.call_args_list))
+
     def test_worker_survives_scheduling_errors(self):
         self.daemon.store.peek_next_job = mock.Mock(side_effect=RuntimeError("disk"))
         self.daemon.stopping = mock.Mock()
