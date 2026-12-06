@@ -278,8 +278,14 @@ class SchedulingTests(Base):
         self.assertTrue(any("still full" in str(call) for call in record.call_args_list))
 
     def queue(self, *requests):
-        return [self.daemon.store.add_job("s", ["true"], str(self.root), {}, request, timeout_seconds=5)
-                for request in requests]
+        # One session per job: only another session's job may pass a blocked one.
+        self.sessions = getattr(self, "sessions", 0)
+        jobs = []
+        for request in requests:
+            self.sessions += 1
+            jobs.append(self.daemon.store.add_job(
+                f"s{self.sessions}", ["true"], str(self.root), {}, request, timeout_seconds=5))
+        return jobs
 
     def admit_by_request(self, limit):
         self.daemon.memory.admit.side_effect = lambda requested, **_: (
@@ -328,13 +334,15 @@ class SchedulingTests(Base):
             self.daemon.worker()
         self.assertEqual((self.state_of(small), self.state_of(big)), ("running", "queued"))
 
-    def test_a_blocked_front_job_lets_another_sessions_front_job_go_before_its_own_later_job(self):
+    def test_a_blocked_front_job_lets_another_sessions_front_job_go_but_never_its_own_later_job(self):
         a1 = self.daemon.store.add_job("A", ["true"], str(self.root), {}, 10 * MIB, timeout_seconds=5)
         self.daemon.store.add_job("A", ["true"], str(self.root), {}, 1 * MIB, timeout_seconds=5)
         b1 = self.daemon.store.add_job("B", ["true"], str(self.root), {}, 1 * MIB, timeout_seconds=5)
         self.admit_by_request(5 * MIB)
         self.assertEqual(self.daemon._choose_candidate()[0].id, b1.id)
         self.assertIn(a1.id, self.daemon.blocked_since)
+        self.daemon.store.update_job(b1.id, state="succeeded")
+        self.assertIsNone(self.daemon._choose_candidate())  # only A's own later job is left: it must wait
 
     def test_a_full_house_keeps_the_starvation_clock_running(self):
         big, _ = self.queue(10 * MIB, 1 * MIB)

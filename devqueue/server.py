@@ -80,10 +80,11 @@ class Daemon:
         self.in_flight: set[str] = set()
         self.outcomes: dict[str, tuple[str, int, str | None]] = {}
         self.blocked_since: dict[str, float] = {}
-        self.backfill_patience = float(config.get("backfill_patience_seconds", 300))
-        if isinstance(config.get("backfill_patience_seconds", 300), bool) or not math.isfinite(self.backfill_patience) \
-                or self.backfill_patience < 0:
+        patience = config.get("backfill_patience_seconds", 300)
+        if isinstance(patience, bool) or not isinstance(patience, (int, float)) \
+                or not math.isfinite(patience) or patience < 0:
             raise ValueError("backfill_patience_seconds must be a finite number of seconds, zero or more")
+        self.backfill_patience = float(patience)
         self.slot_lock = threading.RLock()  # makes "who holds a slot" and enter/leave one atomic step
         self.held: set[str] = set()  # jobs that took a heavy hold and have not released it
         self.http_server = None

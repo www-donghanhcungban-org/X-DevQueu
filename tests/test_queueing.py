@@ -20,8 +20,8 @@ class CandidateOrderTests(unittest.TestCase):
             a1 = store.add_job("A", ["true"], directory, {}, None)
             a2 = store.add_job("A", ["true"], directory, {}, None)
             b1 = store.add_job("B", ["true"], directory, {}, None)
-            # Every session's front job comes before any session's later job.
-            self.assertEqual([j.id for j in store.queued_candidates()], [a1.id, b1.id, a2.id])
+            # Only each session's front job is a candidate: later jobs never overtake it.
+            self.assertEqual([j.id for j in store.queued_candidates()], [a1.id, b1.id])
             self.assertEqual(store.peek_next_job().id, a1.id)
             store.next_job()  # A has just been served, so B is next, then A's remaining job
             self.assertEqual([j.id for j in store.queued_candidates()], [b1.id, a2.id])
@@ -41,11 +41,11 @@ class CandidateOrderTests(unittest.TestCase):
             self.assertIsNone(store.next_job(second.id))  # no longer queued
 
 
-    def test_later_jobs_keep_submission_order_across_sessions(self) -> None:
+    def test_later_jobs_are_never_candidates_ahead_of_their_sessions_front(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             store = QueueStore(Path(directory), max_active=2)
             a1, a2, b1, b2, a3 = (store.add_job(s, ["true"], directory, {}, None) for s in "AABBA")
-            self.assertEqual([j.id for j in store.queued_candidates()], [a1.id, b1.id, a2.id, b2.id, a3.id])
+            self.assertEqual([j.id for j in store.queued_candidates()], [a1.id, b1.id])
             self.assertEqual([j.id for j in store.queued_jobs()], [a1.id, a2.id, b1.id, b2.id, a3.id])
 
 
