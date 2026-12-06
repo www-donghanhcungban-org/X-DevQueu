@@ -27,13 +27,13 @@ gh api --method PATCH "repos/$repo" \
   -f squash_merge_commit_title=PR_TITLE
 ```
 
-Khi cả ba check đã xanh trên một PR, xem ruleset hiện có bằng `gh api "repos/$repo/rulesets"`. Nếu nhánh mặc định chưa có ruleset tương đương, nhập qua Settings → Rules → Rulesets hoặc chạy:
+Khi các check `quality`, `pr-title` và `gitleaks` đã xanh trên một PR, xem ruleset hiện có bằng `gh api "repos/$repo/rulesets"`. Nếu nhánh mặc định chưa có ruleset tương đương, nhập qua Settings → Rules → Rulesets hoặc chạy:
 
 ```bash
 gh api --method POST "repos/$repo/rulesets" --input .github/rulesets/main.json
 ```
 
-Với repo đã có ruleset, gộp các check còn thiếu vào ruleset hiện có và giữ các yêu cầu review của dự án. Repo riêng cần gói GitHub hỗ trợ ruleset. Bản mẫu yêu cầu giải quyết các luồng review đang mở và cho phép squash khi các check đạt mà không bắt buộc cập nhật nhánh PR sau mỗi lần `main` đổi.
+Với repo đã có ruleset, gộp các check còn thiếu vào ruleset hiện có và giữ các yêu cầu review của dự án. Repo riêng cần gói GitHub hỗ trợ ruleset. Bản mẫu (`.github/rulesets/main.json`, đồng bộ với ruleset `protect-main` đang dùng) bắt buộc 10 check: `quality`, `gitleaks`, `pr-title`, `Coverage (100% branch)` và `Python 3.10` đến `Python 3.15`. Với dự án đích, giữ lại các check tương ứng với workflow của dự án. Bản mẫu cũng yêu cầu giải quyết các luồng review đang mở và không bắt buộc cập nhật nhánh PR sau mỗi lần `main` đổi. Ruleset không giới hạn kiểu merge (cho phép cả merge và rebase) và không gắn check vào `integration_id` nào; việc chỉ cho squash do cài đặt repo ở bước PATCH phía trên (`allow_merge_commit=false`, `allow_rebase_merge=false`). Muốn ruleset tự chặn, đặt `allowed_merge_methods` thành `["squash"]` trước khi nhập.
 
 [GitHub Actions concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency) · [REST repositories](https://docs.github.com/en/rest/repos/repos#update-a-repository) · [REST rulesets](https://docs.github.com/en/rest/repos/rules#create-a-repository-ruleset) · [Gitleaks và khoảng commit](https://github.com/gitleaks/gitleaks#git)
 
