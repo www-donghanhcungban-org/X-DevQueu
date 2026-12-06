@@ -309,8 +309,8 @@ def verify(args) -> int:
         check_tool(read_json(folders["git-failure"] / "started.json"), hook_args, git_repo, failure_job)
         require(git_command("rev-parse", "HEAD").stdout.strip() == first_commit, "A failing hook changed the Git HEAD.")
         jobs = new_jobs()
-        require(len(jobs) == 4 and all(j["command"][0] == str(npm) for j in jobs),
-                "Expected four heavy npm entries; Git itself or a nested invocation was queued.")
+        require(len(jobs) == 5 and all(j["command"][0] == str(npm) for j in jobs),
+                "Expected five heavy npm entries; Git itself or a nested invocation was queued.")
         require(hook.read_bytes() == hook_bytes, "Auto mode modified the existing pre-commit hook.")
         wait_for("automatic queue to return idle", lambda: not rpc(state, {"action": "status"})["policy"]["active"])
         check_policy(capacity, slots, False)
@@ -327,7 +327,7 @@ def verify(args) -> int:
         passthrough = subprocess.run([str(shim_dir / "npm"), "test", "--", "after-disable"],
                                      cwd=projects["a"], env=disabled_env, text=True, capture_output=True, timeout=15)
         require(passthrough.returncode == 0, "A shim remaining on PATH stopped working after disable.")
-        require(read_json(folders["disabled"] / "started.json")["job_id"] is None and len(new_jobs()) == 4,
+        require(read_json(folders["disabled"] / "started.json")["job_id"] is None and len(new_jobs()) == 5,
                 "Disabled integration still queued a command.")
         report = {
             "backend": "systemd", "automatic_bash_common_scopes": [common_a["unit"], common_b["unit"]],
