@@ -1,22 +1,38 @@
 {
-  "name": "main — bảo vệ nhánh chính",
+  "name": "protect-main",
   "target": "branch",
   "enforcement": "active",
   "bypass_actors": [],
-  "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
+  "conditions": {
+    "ref_name": {
+      "exclude": [],
+      "include": [
+        "~DEFAULT_BRANCH"
+      ]
+    }
+  },
   "rules": [
-    { "type": "deletion" },
-    { "type": "non_fast_forward" },
+    {
+      "type": "deletion"
+    },
+    {
+      "type": "non_fast_forward"
+    },
     {
       "type": "pull_request",
       "parameters": {
         "required_approving_review_count": 0,
-        "dismiss_stale_reviews_on_push": true,
+        "dismiss_stale_reviews_on_push": false,
         "required_reviewers": [],
         "require_code_owner_review": false,
         "require_last_push_approval": false,
         "required_review_thread_resolution": true,
-        "allowed_merge_methods": ["squash"]
+        "require_extra_approval_for_unattributed_changes": true,
+        "allowed_merge_methods": [
+          "merge",
+          "squash",
+          "rebase"
+        ]
       }
     },
     {
@@ -25,9 +41,36 @@
         "strict_required_status_checks_policy": false,
         "do_not_enforce_on_create": false,
         "required_status_checks": [
-          { "context": "quality", "integration_id": 15368 },
-          { "context": "pr-title", "integration_id": 15368 },
-          { "context": "gitleaks", "integration_id": 15368 }
+          {
+            "context": "quality"
+          },
+          {
+            "context": "gitleaks"
+          },
+          {
+            "context": "pr-title"
+          },
+          {
+            "context": "Coverage (100% branch)"
+          },
+          {
+            "context": "Python 3.10"
+          },
+          {
+            "context": "Python 3.11"
+          },
+          {
+            "context": "Python 3.12"
+          },
+          {
+            "context": "Python 3.13"
+          },
+          {
+            "context": "Python 3.14"
+          },
+          {
+            "context": "Python 3.15"
+          }
         ]
       }
     }
