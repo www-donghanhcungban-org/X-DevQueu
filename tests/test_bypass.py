@@ -10,6 +10,11 @@ from devqueue import agent_hook, auto_cli, cli
 from devqueue.common import bypass_enabled, set_bypass
 
 
+def cli_status_fixture():
+    return {"version": "x", "policy": {"backend": "plain-test", "heavy_cpu_percent": 90, "common_cpu_percent": 10},
+            "memory": {"available": 1, "heavy_cap": 1, "common_cap": 1, "reserve": 1}, "jobs": []}
+
+
 class BypassTests(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -38,6 +43,13 @@ class BypassTests(unittest.TestCase):
         with mock.patch("os.execvpe") as execute, mock.patch("sys.stderr", io.StringIO()):
             cli._run(self.state, args)
         self.assertEqual(execute.call_args[0][:2], ("echo", ["echo", "hi"]))
+
+    def test_status_text_mentions_off(self):
+        status = dict(cli_status_fixture())
+        status["bypass"] = True
+        with mock.patch("sys.stdout", io.StringIO()) as out:
+            cli._print_status(status)
+        self.assertIn("COORDINATION OFF", out.getvalue())
 
     def test_hook_allows_when_off(self):
         config = {"enabled": True, "state_dir": str(self.state)}
