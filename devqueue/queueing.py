@@ -77,7 +77,10 @@ class QueueStore:
     HISTORY_LIMIT = 200
     STATE_VERSION = 1
 
-    def __init__(self, state_dir: Path) -> None:
+    def __init__(self, state_dir: Path, max_active: int = 1) -> None:
+        if isinstance(max_active, bool) or not isinstance(max_active, int) or max_active < 1:
+            raise ValueError("max_active must be a positive integer")
+        self.max_active = max_active
         self.state_dir = Path(state_dir).expanduser().absolute()
         self.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.state_dir.chmod(0o700)
@@ -269,7 +272,7 @@ class QueueStore:
         ``next_job`` call to keep this selection stable.
         """
         with self.condition:
-            if self.has_running():
+            if self.active_count() >= self.max_active:
                 return None
             front_by_session: dict[str, Job] = {}
             for job in self._jobs.values():
@@ -317,7 +320,7 @@ class QueueStore:
             job = self._jobs[job_id]
             target_state = changes.get("state", job.state)
             if target_state in ACTIVE_STATES and job.state not in ACTIVE_STATES:
-                if self.has_running():
+                if self.active_count() >= self.max_active:
                     raise RuntimeError("Another job already holds the exclusive slot")
             with self._mutation():
                 for name, value in changes.items():
@@ -336,10 +339,13 @@ class QueueStore:
             self.update_job(job_id, state="cancelled", finished_at=time.time())
             return True
 
-    def has_running(self) -> bool:
+    def active_count(self) -> int:
         """A blocked job retains its slot until backend cleanup is verified."""
         with self.condition:
-            return any(job.state in ACTIVE_STATES for job in self._jobs.values())
+            return sum(job.state in ACTIVE_STATES for job in self._jobs.values())
+
+    def has_running(self) -> bool:
+        return self.active_count() > 0
 
     @property
     def recovery_jobs(self) -> list[Job]:

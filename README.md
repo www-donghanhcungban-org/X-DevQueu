@@ -1,4 +1,4 @@
-# X-DevQueu — hàng đợi test/build cho Ubuntu WSL theo nguyên tắc 70/30
+# X-DevQueu — hàng đợi test/build cho Ubuntu WSL: tối đa 2 tác vụ nặng, CPU n/2−1
 
 [![Tests](https://github.com/www-donghanhcungban-org/X-DevQueu/actions/workflows/tests.yml/badge.svg)](https://github.com/www-donghanhcungban-org/X-DevQueu/actions/workflows/tests.yml)
 
@@ -32,24 +32,24 @@ Xem [chế độ tự động, danh sách lệnh và giới hạn tích hợp](d
 
 DevQueue dành cho các phiên lập trình chạy trong **cùng một tài khoản Ubuntu trên WSL 2**. Các tác vụ nặng đăng ký trước khi chạy, đợi đến lượt, rồi chạy trong một nhóm tiến trình riêng. Editor, terminal và agent của những phiên khác vẫn hoạt động trong nhóm chung.
 
-## Chính sách 70/30 theo CPU và RAM
+## Chính sách tài nguyên: CPU n/2−1, tối đa 2 tác vụ nặng, RAM 70/30
 
 | Trạng thái | CPU của tác vụ nặng | CPU của tổng nhóm chung | Xét cấp RAM |
 | --- | --- | --- | --- |
-| Có tác vụ nặng đang chạy | Tối đa **70%** | Dùng chung tối đa **30%** | Ngân sách **70% nặng / 30% chung** sau dự phòng |
+| Có tác vụ nặng đang chạy | Cả nhóm nặng tối đa **n/2 − 1** nhân (n là số CPU logic) | Phần còn lại, tối đa **n − (n/2 − 1)** nhân | Ngân sách **70% nặng / 30% chung** sau dự phòng |
 | Không có tác vụ nặng đang chạy | Không chiếm lượt | Tối đa **100%** | Nhóm chung dùng ngân sách khả dụng **100%** |
 
-Mỗi thời điểm có **một tác vụ nặng**. Lượt tiếp theo được chọn công bằng giữa các phiên; trong một phiên, tác vụ giữ thứ tự gửi. Tác vụ đang chạy tiếp tục đến khi xong, lỗi, bị hủy hoặc hết thời gian cho phép. DevQueue không chia nhỏ một lượt thành các khoảng dừng/chạy liên tục.
+Mỗi thời điểm có **tối đa 2 tác vụ nặng chạy song song** (cấu hình `max_heavy_jobs` trong `config.json`, mặc định 2; đặt 1 để chạy tuần tự). Hai tác vụ dùng chung trần CPU của nhóm nặng. Lượt tiếp theo được chọn công bằng giữa các phiên; trong một phiên, tác vụ giữ thứ tự gửi. Tác vụ đang chạy tiếp tục đến khi xong, lỗi, bị hủy hoặc hết thời gian cho phép. DevQueue không chia nhỏ một lượt thành các khoảng dừng/chạy liên tục.
 
 Quy tắc được xét theo **cả hai tài nguyên**: chỉ cấp lượt khi có lượt CPU và đủ ngân sách RAM. Điều kiện nào chặn trước thì tác vụ chờ điều kiện đó. RAM của các phiên đang chạy không bị cắt để ép nhường cho một yêu cầu mới.
 
-Với CPU, đây là **trần thời gian CPU**, tính trên năng lực CPU mà tiến trình điều phối thấy trong WSL. Ví dụ, với 8 CPU logic khả dụng, nhóm nặng có trần tương đương 5,6 CPU và nhóm chung có trần tương đương 2,4 CPU. Một chương trình chỉ dùng được một luồng vẫn chỉ có thể sử dụng năng lực mà chương trình đó khai thác được.
+Với CPU, đây là **trần thời gian CPU**, tính trên năng lực CPU mà tiến trình điều phối thấy trong WSL. Công thức nhân cho nhóm nặng là `n/2 − 1`, tối thiểu 1 và không quá `n/2`. Ví dụ, với 20 CPU logic, nhóm nặng có trần 9 CPU và nhóm chung 11 CPU; với 8 CPU, nhóm nặng 3 CPU và nhóm chung 5 CPU. Mỗi tác vụ nhận biến `DEVQUEUE_WORKERS` bằng một nửa trần nhóm nặng (tối thiểu 1). Một chương trình chỉ dùng được một luồng vẫn chỉ có thể sử dụng năng lực mà chương trình đó khai thác được.
 
-Trong lúc có tác vụ nặng, trần CPU 70% vẫn được giữ ngay cả khi nhóm chung đang rảnh. Khi lượt nặng kết thúc và nhóm tiến trình của nó đã được dọn, nhóm chung trở lại 100%.
+Trong lúc có tác vụ nặng, trần CPU của nhóm nặng vẫn được giữ ngay cả khi nhóm chung đang rảnh. Khi lượt nặng kết thúc và nhóm tiến trình của nó đã được dọn, nhóm chung trở lại 100%.
 
-Với RAM, tỷ lệ 70/30 là **ngân sách khi xét cấp lượt**, kèm trần bộ nhớ cho tác vụ nặng mới. Nhóm chung đang dùng quá phần 30% thì tác vụ nặng phải chờ. DevQueue không hạ trần RAM của các tiến trình chung đang chạy. Vì các tiến trình đó vẫn có thể tăng bộ nhớ sau khi cấp lượt, bản đầu không cam kết tỷ lệ sử dụng RAM thực tế luôn giữ đúng 70/30 từng thời điểm; phần này được theo dõi và hiển thị để quyết định lượt kế tiếp. Chi tiết nằm ở mục bộ nhớ bên dưới.
+Với RAM, tỷ lệ 70/30 là **ngân sách khi xét cấp lượt**, kèm trần bộ nhớ cho tác vụ nặng mới. Phần RAM đã cấp cho tác vụ nặng đang chạy được trừ khỏi ngân sách 70%, và tác vụ không đặt `--memory` chỉ nhận tối đa một nửa ngân sách nặng để tác vụ thứ hai còn chỗ. Nhóm chung đang dùng quá phần 30% thì tác vụ nặng phải chờ. DevQueue không hạ trần RAM của các tiến trình chung đang chạy. Vì các tiến trình đó vẫn có thể tăng bộ nhớ sau khi cấp lượt, bản đầu không cam kết tỷ lệ sử dụng RAM thực tế luôn giữ đúng 70/30 từng thời điểm; phần này được theo dõi và hiển thị để quyết định lượt kế tiếp. Chi tiết nằm ở mục bộ nhớ bên dưới.
 
-**Phạm vi áp dụng:** các phiên mở bằng `devq session` và tác vụ gửi bằng `devq run`. Tiến trình Windows, dịch vụ WSL ngoài các nhóm này, tài khoản Linux khác và distro WSL khác không tự nằm trong hạn mức. Chúng vẫn có thể tranh chấp tài nguyên vật lý với DevQueue. Hai tỷ lệ trên là giới hạn trong phạm vi quản lý, không phải cam kết độc quyền 70%/30% CPU của cả máy Windows.
+**Phạm vi áp dụng:** các phiên mở bằng `devq session` và tác vụ gửi bằng `devq run`. Tiến trình Windows, dịch vụ WSL ngoài các nhóm này, tài khoản Linux khác và distro WSL khác không tự nằm trong hạn mức. Chúng vẫn có thể tranh chấp tài nguyên vật lý với DevQueue. Hai tỷ lệ trên là giới hạn trong phạm vi quản lý, không phải cam kết độc quyền CPU của cả máy Windows.
 
 ## 1. Kiểm tra WSL và Ubuntu
 
@@ -86,7 +86,7 @@ wsl --shutdown
 
 Lệnh này dừng toàn bộ phiên WSL đang chạy. Mở lại Ubuntu rồi kiểm tra systemd. Microsoft hướng dẫn thiết lập tại [Use systemd to manage Linux services with WSL](https://learn.microsoft.com/en-us/windows/wsl/systemd).
 
-Ngân sách CPU/RAM tổng mà Windows cấp cho WSL được cấu hình ở WSL Settings hoặc `.wslconfig`. DevQueue chia 70/30 bên trong ngân sách đó; DevQueue không tự thay đổi cấu hình WSL của Windows. Xem [Advanced settings configuration in WSL](https://learn.microsoft.com/en-us/windows/wsl/wsl-config).
+Ngân sách CPU/RAM tổng mà Windows cấp cho WSL được cấu hình ở WSL Settings hoặc `.wslconfig`. DevQueue chia CPU và RAM bên trong ngân sách đó; DevQueue không tự thay đổi cấu hình WSL của Windows. Xem [Advanced settings configuration in WSL](https://learn.microsoft.com/en-us/windows/wsl/wsl-config).
 
 ## 2. Cài từng bước khi cần tùy chỉnh
 
@@ -285,7 +285,7 @@ Trạng thái và log mặc định nằm trong `~/.local/state/devqueue` (hoặ
 
 ## Phạm vi quản lý
 
-- Một tài khoản Linux, một distro WSL, một tác vụ nặng đồng thời.
+- Một tài khoản Linux, một distro WSL, tối đa hai tác vụ nặng đồng thời.
 - Bash mở mới và các lệnh đã hỗ trợ tự đăng ký trước lúc chạy. Shell khác, lệnh gọi bằng đường dẫn tuyệt đối, alias/function riêng ghi đè, hoặc tiến trình IDE/agent đã chạy trước đó cần tích hợp riêng.
 - Tác vụ chạy trong Docker, Docker Desktop, distro khác hoặc máy chủ từ xa cần tích hợp thêm ở nơi thực thi. Giới hạn một lệnh CLI gọi chúng không tự giới hạn các tác vụ ở phía dịch vụ đó.
 - Các chương trình Windows được gọi từ WSL không chịu hạn mức Linux này.

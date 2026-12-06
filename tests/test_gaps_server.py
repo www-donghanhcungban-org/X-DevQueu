@@ -185,10 +185,10 @@ class SchedulingTests(Base):
         self.daemon._recover_cancelled_blocked()  # not marked for cancellation
         self.assertEqual(self.state_of(job), "blocked")
         self.daemon.cancel_ids.add(job.id)
-        self.daemon.active_proc = object()
+        self.daemon.active_procs[job.id] = object()
         self.daemon._recover_cancelled_blocked()  # still has an active process
         self.assertEqual(self.state_of(job), "blocked")
-        self.daemon.active_proc = None
+        self.daemon.active_procs.clear()
         self.backend.recover_job.side_effect = RuntimeError("busy")
         self.daemon._recover_cancelled_blocked()
         self.assertIn("Cleanup still blocked", self.daemon.fatal_error)

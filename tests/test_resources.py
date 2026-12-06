@@ -146,6 +146,18 @@ class LiveMemoryPolicyTests(unittest.TestCase):
         limit, headroom = memory_effective_limits(proc_dir=self.proc, cgroup_root=self.cgroups)
         self.assertEqual((limit, headroom), (8 * GIB, 6 * GIB))
 
+    def test_memory_already_granted_to_other_heavy_jobs_is_not_granted_again(self) -> None:
+        granted, reason = self.policy.admit(6 * GIB, committed=5 * GIB)
+        self.assertIsNone(granted)
+        self.assertIn("already granted to other heavy jobs", reason)
+        self.assertEqual(self.policy.admit(6 * GIB, committed=0), (6 * GIB, ""))
+
+    def test_job_without_a_request_gets_its_share_of_the_heavy_lane(self) -> None:
+        alone, _ = self.policy.admit(None, slots=1)
+        shared, _ = self.policy.admit(None, slots=2)
+        self.assertEqual(alone, 6 * GIB + GIB // 2)
+        self.assertEqual(shared, 5 * GIB + GIB // 4)
+
     def test_live_sampling_waits_then_admits_after_memory_is_released(self) -> None:
         self.meminfo(16 * GIB, 2 * GIB)
         granted, reason = self.policy.admit(GIB)

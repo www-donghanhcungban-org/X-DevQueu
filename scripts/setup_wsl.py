@@ -379,7 +379,7 @@ class Deployment:
         if self.options.skip_verify:
             self.emit("Đã bỏ qua verify_wsl theo --skip-verify; chưa xác nhận quota kernel trên máy này.")
             return False
-        self.emit("Đang xác nhận CPU 70/30, chung trở lại 100% và MemoryMax bằng một tác vụ thử...")
+        self.emit("Đang xác nhận CPU nặng n/2-1, chung trở lại 100% và MemoryMax bằng một tác vụ thử...")
         result = self.checked([
             sys.executable, str(self.options.source / "scripts/verify_wsl.py"),
             "--state-dir", str(self.options.state_dir),

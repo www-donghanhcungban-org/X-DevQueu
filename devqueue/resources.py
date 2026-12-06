@@ -271,7 +271,11 @@ class MemoryPolicy:
             result["reason"] = f"Waiting: live memory admission could not be checked: {exc}"
             return result
 
-    def admit(self, requested_bytes: int | None, common_usage: int = 0) -> tuple[int | None, str]:
+    def admit(
+        self, requested_bytes: int | None, common_usage: int = 0, committed: int = 0, slots: int = 1
+    ) -> tuple[int | None, str]:
+        """Admit one heavy job. ``committed`` is memory already granted to other heavy jobs;
+        a job without an explicit request gets at most ``heavy_cap // slots``."""
         if requested_bytes is not None:
             _nonnegative_integer("requested_bytes", requested_bytes)
             if requested_bytes == 0:
@@ -279,6 +283,12 @@ class MemoryPolicy:
         snapshot = self.snapshot(common_usage)
         if snapshot["error"]:
             return None, snapshot["reason"]
+        allocatable = max(0, min(snapshot["allocatable"], snapshot["heavy_cap"] - committed))
+        if allocatable < snapshot["allocatable"]:
+            snapshot["reason"] = snapshot["reason"] or (
+                f"Waiting: {committed} bytes are already granted to other heavy jobs."
+            )
+        snapshot["allocatable"] = allocatable
         if requested_bytes is not None:
             if requested_bytes > snapshot["heavy_cap"]:
                 return None, (
@@ -292,5 +302,5 @@ class MemoryPolicy:
                 f"{snapshot['allocatable']} bytes are currently allocatable."
             )
         if snapshot["allocatable"] >= self.min_job_bytes:
-            return snapshot["allocatable"], ""
+            return min(snapshot["allocatable"], max(self.min_job_bytes, snapshot["heavy_cap"] // slots)), ""
         return None, snapshot["reason"]

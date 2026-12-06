@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from devqueue.common import rpc
 from devqueue.queueing import TERMINAL_STATES
+from devqueue.backend import heavy_cpu_fraction
 from verify_systemd import check_policy, read_json, require, wait_for, write_json
 
 SCRIPT = Path(__file__).resolve()
@@ -250,7 +251,7 @@ def verify(args) -> int:
         wait_for("nested npm to finish", lambda: read_json(folders["a"] / "nested-exit.json"))
         require(read_json(folders["a"] / "nested-exit.json")["exit_code"] == 0, "Nested npm failed.")
         require(len(new_jobs()) == 1, "Nested npm consumed a second grant instead of reusing its parent.")
-        check_policy(capacity, 0.3)
+        check_policy(capacity, 1 - heavy_cpu_fraction(capacity))
 
         process_b = start_shell("b", projects["b"], ["npm", *arguments["b"]], hold=True)
         common_b = wait_for("automatic common Bash B", lambda: marker(folders["b"], "common.json", process_b))
@@ -261,7 +262,7 @@ def verify(args) -> int:
         require(job_b["state"] == "queued" and not (folders["b"] / "started.json").exists(),
                 "Two normal npm test commands ran heavily at the same time.")
         require(len(new_jobs()) == 2, "Automatic terminals created unexpected queue entries.")
-        check_policy(capacity, 0.3)
+        check_policy(capacity, 1 - heavy_cpu_fraction(capacity))
         (folders["a"] / "release").touch()
         require(process_a.wait(timeout=20) == 0, "Normal npm test A did not preserve a successful exit.")
         finished_a = read_json(folders["a"] / "finished.json")

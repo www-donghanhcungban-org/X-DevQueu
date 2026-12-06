@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from devqueue.common import rpc
+from devqueue.backend import heavy_cpu_cores, heavy_cpu_fraction
 from devqueue.queueing import TERMINAL_STATES
 
 SCRIPT = Path(__file__).resolve()
@@ -95,10 +96,10 @@ def check_policy(capacity: float, common_fraction: float) -> dict:
     require(math.isclose(common, capacity * common_fraction, rel_tol=0.01, abs_tol=0.001),
             f"Common CPU quota {common} does not equal {common_fraction:.0%} of {capacity}.")
     result = {"common_cpu_quota": common}
-    if common_fraction == 0.3:
+    if common_fraction < 1.0:
         heavy = quota(cgroup_of("devqueue-heavy.slice"))
-        require(math.isclose(heavy, capacity * 0.7, rel_tol=0.01, abs_tol=0.001),
-                f"Heavy CPU quota {heavy} does not equal 70% of {capacity}.")
+        require(math.isclose(heavy, heavy_cpu_cores(capacity), rel_tol=0.01, abs_tol=0.001),
+                f"Heavy CPU quota {heavy} does not equal n/2-1 of {capacity}.")
         result["heavy_cpu_quota"] = heavy
     return result
 
@@ -206,9 +207,9 @@ def verify_inside_common(args) -> int:
         job_a = find_job("a")
         require(job_a is not None and job_a["state"] == "running", "Heavy A has no running queue grant.")
         memory_a = check_heavy(started_a, job_a)
-        policy_a = check_policy(capacity, 0.3)
+        policy_a = check_policy(capacity, 1 - heavy_cpu_fraction(capacity))
 
-        # This call originates inside common A, while its CPU parent is at 30%.
+        # This call originates inside common A, while its CPU parent is capped below 100%.
         # Creating common B must keep the original machine capacity and quotas.
         process_b = launch("b", [args.devq, "--state-dir", str(state), "session", "--name", common_sessions["b"],
                                   "--", sys.executable, str(SCRIPT), "_submit", args.devq, str(state),
@@ -220,7 +221,7 @@ def verify_inside_common(args) -> int:
         require(job_b["state"] == "queued", "Heavy B started before heavy A released its slot.")
         require(not (folders["b"] / "started.json").exists(), "Two heavy commands overlap.")
         require(find_job("a")["state"] == "running", "Opening common B ended heavy A unexpectedly.")
-        policy_after_nested_common = check_policy(capacity, 0.3)
+        policy_after_nested_common = check_policy(capacity, 1 - heavy_cpu_fraction(capacity))
         common_memory_during = {name: (common_group / name).read_text().strip() for name in common_memory_before}
         require(common_memory_during == common_memory_before, "Heavy admission reduced existing common memory limits.")
         new_jobs = [j for j in rpc(state, {"action": "status"})["jobs"] if j["id"] not in initial_ids]
@@ -241,7 +242,7 @@ def verify_inside_common(args) -> int:
             events = {"populated": "0"}  # --collect has already removed this finished scope.
         require(events["populated"] == "0", "A's descendants remain alive after B starts.")
         memory_b = check_heavy(started_b, job_b)
-        check_policy(capacity, 0.3)
+        check_policy(capacity, 1 - heavy_cpu_fraction(capacity))
         (folders["b"] / "release").touch()
         require(process_b.wait(timeout=20) == 0, "Heavy B or its common session failed; see its CLI log.")
         after = wait_for("idle policy restoration", idle_status)

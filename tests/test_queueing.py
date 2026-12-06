@@ -13,6 +13,23 @@ from unittest import mock
 from devqueue.queueing import QueueStore
 
 
+class MaxActiveTests(unittest.TestCase):
+    def test_max_active_must_be_a_positive_integer(self) -> None:
+        for bad in (0, -1, True, 1.5, "2"):
+            with tempfile.TemporaryDirectory() as directory, self.assertRaises(ValueError):
+                QueueStore(Path(directory), max_active=bad)
+
+    def test_two_slots_admit_two_active_jobs_and_no_more(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = QueueStore(Path(directory), max_active=2)
+            for session in "ABC":
+                store.add_job(session, ["true"], directory, {}, None)
+            self.assertIsNotNone(store.next_job())
+            self.assertIsNotNone(store.next_job())
+            self.assertIsNone(store.next_job())
+            self.assertEqual(store.active_count(), 2)
+
+
 class QueueStoreTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()

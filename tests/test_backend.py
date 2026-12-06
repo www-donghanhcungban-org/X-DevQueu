@@ -92,7 +92,7 @@ class SystemdPolicyTests(unittest.TestCase):
         with patch.object(backend, "_read", side_effect=["700000 100000", "300000 100000"]):
             status = instance.status()
         self.assertEqual(status["common_cpu_percent"], 100)  # Existing API: expected mode.
-        self.assertEqual(status["expected_cpu_percent"], {"heavy": 70, "common": 100})
+        self.assertEqual(status["expected_cpu_percent"], {"heavy": 40.0, "common": 100})
         self.assertEqual(status["actual_cpu_percent"], {"heavy": 70.0, "common": 30.0})
         self.assertFalse(status["quota_verified"])
 
@@ -127,11 +127,11 @@ class SystemdPolicyTests(unittest.TestCase):
         instance._active = True
         instance.cpu_capacity = 10
         instance._group = Mock(return_value=Path("/not-read"))
-        with patch.object(backend, "_read", side_effect=["700000 100000", "300000 100000"]):
+        with patch.object(backend, "_read", side_effect=["400000 100000", "600000 100000"]):
             status = instance.status()
         self.assertTrue(status["quota_verified"])
         self.assertEqual(status["quota_verified_groups"], ["heavy", "common"])
-        with patch.object(backend, "_read", side_effect=["max 100000", "300000 100000"]):
+        with patch.object(backend, "_read", side_effect=["max 100000", "600000 100000"]):
             self.assertFalse(instance.status()["quota_verified"])
 
     def test_policy_is_aggregate_seventy_thirty_then_common_one_hundred(self):
@@ -144,9 +144,15 @@ class SystemdPolicyTests(unittest.TestCase):
         instance.enter_heavy()
         self.assertTrue(instance._active)
         self.assertEqual(instance._set.call_args_list[0].args,
-                         (backend.HEAVY_SLICE, "CPUQuota=1120.00%"))
+                         (backend.HEAVY_SLICE, "CPUQuota=700.00%"))
         self.assertEqual(instance._set.call_args_list[1].args,
-                         (backend.COMMON_SLICE, "CPUQuota=480.00%"))
+                         (backend.COMMON_SLICE, "CPUQuota=900.00%"))
+        calls = len(instance._set.call_args_list)
+        instance.enter_heavy()  # second heavy job shares the lane; no new quota writes
+        self.assertEqual(len(instance._set.call_args_list), calls)
+        instance.leave_heavy()
+        self.assertTrue(instance._active)
+        self.assertEqual(len(instance._set.call_args_list), calls)
         instance.leave_heavy()
         self.assertEqual(instance._set.call_args_list[-1].args,
                          (backend.COMMON_SLICE, "CPUQuota=1600.00%"))
@@ -269,10 +275,10 @@ class PlainExecutionTests(unittest.TestCase):
             instance.enter_heavy()
             process = instance.start_job(job, 1024**2)
             try:
+                instance.enter_heavy()  # a second job may share the lane
+                instance.leave_heavy()
                 with self.assertRaises(backend.BackendError):
-                    instance.enter_heavy()
-                with self.assertRaises(backend.BackendError):
-                    instance.leave_heavy()
+                    instance.leave_heavy()  # the last holder cannot leave while a process lives
             finally:
                 instance.cleanup_job(job, process, cancel=True)
             instance.leave_heavy()
