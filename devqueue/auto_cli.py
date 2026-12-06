@@ -15,7 +15,7 @@ import uuid
 from . import diag, integration
 from .autorun import classify, resolve_real_tool
 from .backend import SystemdBackend
-from .common import load_config, rpc, state_directory
+from .common import bypass_enabled, load_config, rpc, state_directory
 
 
 def add_parser(subparsers) -> None:
@@ -147,7 +147,7 @@ def dispatch(state: Path, args, run) -> int:
     # Restore shim precedence for child scripts/hooks after nvm/venv changed
     # the caller's PATH; the real executable was selected using that same PATH.
     env["PATH"] = str(shims) + os.pathsep + path if enabled else path
-    if not enabled or not classify(args.tool, command, config.get("rules", [])):
+    if not enabled or bypass_enabled(state) or not classify(args.tool, command, config.get("rules", [])):
         os.execvpe(real, [real, *command], env)
         return 0  # exec only returns in tests
     if Path(config["state_dir"]).resolve() != state.resolve():

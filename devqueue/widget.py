@@ -102,7 +102,8 @@ def summarize(data: object) -> dict:
     policy = data.get("policy") if isinstance(data.get("policy"), dict) else {}
     capacity = policy.get("cpu_capacity")
     capacity = float(capacity) if type(capacity) in (int, float) and capacity > 0 else None
-    return {"ok": True, "running": running, "queued": queued, "count": running + queued, "capacity": capacity}
+    return {"ok": True, "running": running, "queued": queued, "count": running + queued, "capacity": capacity,
+            "bypass": data.get("bypass") is True}
 
 
 def summarize_outside(data: object) -> dict:
@@ -214,6 +215,18 @@ def fetch(config: dict) -> dict:
         return summarize(json.loads(out.stdout.decode("utf-8", "replace")))
     except (OSError, subprocess.SubprocessError, ValueError):
         return summarize(None)
+
+
+def set_coordination(config: dict, on: bool) -> bool:
+    """Bật/tắt điều phối bằng `devq on|off` trong WSL (không gọi vào distro đang tắt)."""
+    argv = ["wsl.exe", "-d", config["distro"], "--", "bash", "-lc", f"{config['command']} {'on' if on else 'off'}"]
+    try:
+        if not distro_running(config["distro"]):
+            return False
+        return subprocess.run(argv, capture_output=True, stdin=subprocess.DEVNULL, timeout=10,
+                              creationflags=0x08000000).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def fetch_outside(config: dict) -> dict:
@@ -559,6 +572,8 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
     def menu():
         pop = u.CreatePopupMenu()
         u.AppendMenuW(pop, 0, 1, "Làm mới")
+        off = bool(state.get("s", {}).get("bypass"))
+        u.AppendMenuW(pop, 0, 5, "Bật điều phối (đang tắt)" if off else "Tắt điều phối")
         if panel:
             if panel.enabled:
                 u.AppendMenuW(pop, 0, 3, f"Đổi cảnh (đang: {panel.scene_title()})")
@@ -578,6 +593,8 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
         elif choice == 4:
             panel.toggle()
             refresh()
+        elif choice == 5:
+            threading.Thread(target=lambda: (set_coordination(config, off), wake.set()), daemon=True).start()
 
     wndproc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
 

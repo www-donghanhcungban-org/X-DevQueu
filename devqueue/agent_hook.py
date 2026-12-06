@@ -22,6 +22,7 @@ import sys
 from typing import Any, Mapping, Sequence
 
 from . import integration
+from .common import bypass_enabled
 from .autorun import classify
 
 # Gate/test entrypoints that fan out many heavy processes (script basename -> first-argument prefixes;
@@ -157,6 +158,8 @@ def _verdict_for_text(command: str, config: Mapping[str, Any], shim_dir: Path, p
 def evaluate(command: str, config: Mapping[str, Any] | None, env: Mapping[str, str] | None = None) -> Verdict | None:
     """Return the first heavy segment that would run outside the queue, or None to allow."""
     if not config or not config.get("enabled") or config.get("agent_hook") is False:
+        return None
+    if bypass_enabled(config.get("state_dir")):
         return None
     env = os.environ if env is None else env
     try:

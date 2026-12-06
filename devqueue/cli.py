@@ -13,7 +13,7 @@ from pathlib import Path
 
 from . import __version__
 from .backend import PlainBackend, SystemdBackend, diagnose
-from .common import human_bytes, load_config, rpc, state_directory
+from .common import bypass_enabled, human_bytes, load_config, rpc, set_bypass, state_directory
 from .queueing import TERMINAL_STATES
 from .resources import parse_size
 
@@ -50,6 +50,8 @@ def parser() -> argparse.ArgumentParser:
     logs.add_argument("--follow", action="store_true")
     cancel = sub.add_parser("cancel")
     cancel.add_argument("id")
+    sub.add_parser("off", help="Switch coordination off: devq run, auto shims and the agent hook run commands directly.")
+    sub.add_parser("on", help="Switch coordination back on.")
     sub.add_parser("stop", help="Cancel queued/active jobs, restore the common CPU budget, stop daemon.")
     sub.add_parser("service-install", help="Install and start a user systemd service.")
     sub.add_parser("service-uninstall", help="Stop/remove only the DevQueue user service.")
@@ -86,6 +88,8 @@ def _command(arguments: list[str]) -> list[str]:
 def _print_status(data: dict) -> None:
     policy, memory = data["policy"], data["memory"]
     print(f"DevQueue {data['version']} | {policy['backend']}")
+    if data.get("bypass"):
+        print("COORDINATION OFF: commands run directly (devq on to restore).")
     if policy.get("enforcement"):
         actual = policy.get("actual_cpu_percent", {})
         def percent(name: str) -> str:
@@ -158,6 +162,10 @@ def _follow(state: Path, job_id: str, wait: bool = True) -> int:
 
 def _run(state: Path, args) -> int:
     command = _command(args.command)
+    if bypass_enabled(state):
+        print("[devq] Coordination is off (devq on to restore); running directly.", file=sys.stderr)
+        os.execvpe(command[0], command, dict(os.environ))
+        return 0  # exec only returns in tests
     inherited = os.environ.get("DEVQUEUE_JOB_ID")
     if inherited:
         job = rpc(state, {"action": "get", "id": inherited})
@@ -259,6 +267,11 @@ def main(argv: list[str] | None = None) -> int:
         return hook_main()
     state = state_directory(args.state_dir)
     try:
+        if args.action in ("off", "on"):
+            set_bypass(state, args.action == "off")
+            print("Coordination OFF: commands run directly, nothing is queued." if args.action == "off"
+                  else "Coordination ON: heavy commands go through the queue again.")
+            return 0
         if args.action == "outside":
             from . import outside
             if args.summary:
@@ -295,6 +308,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.action == "status":
             while True:
                 data = rpc(state, {"action": "status"})
+                data["bypass"] = bypass_enabled(state)
                 outside_data = None
                 if args.outside:
                     from . import outside
