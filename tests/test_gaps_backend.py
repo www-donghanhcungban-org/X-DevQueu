@@ -598,6 +598,10 @@ class StartJobTests(Base):
                     self.start(seq(None), maximum=str(self.page), cpu=cpu)
                 self.instance.cleanup_job.assert_called_once()
 
+    def test_job_that_exits_before_its_cpu_limit_can_be_read_is_not_a_failure(self):
+        result, proc = self.start([None, 0], maximum=str(self.page), cpu=None)
+        self.assertIs(result, proc)
+
     def test_wrong_job_cpu_limit_cleans_up(self):
         with self.assertRaisesRegex(ERR, "differs from its n/2-1 share"):
             self.start(seq(None), maximum=str(self.page), cpu="12345 100000")

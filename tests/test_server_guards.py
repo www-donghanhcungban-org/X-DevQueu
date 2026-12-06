@@ -49,6 +49,7 @@ class ServerGuardTests(unittest.TestCase):
         daemon.executions = set()
         daemon.in_flight = set()
         daemon.held = set()
+        daemon.outcomes = {}
         daemon.max_heavy = 1
         return daemon
 
@@ -155,17 +156,16 @@ class ServerGuardTests(unittest.TestCase):
             daemon._run_execution(job, 512 * MIB)
         self.assertIn("disk full", daemon.fatal_error)
 
-    def test_memory_budget_is_split_only_among_jobs_that_are_or_will_be_running(self) -> None:
+    def test_finished_job_keeps_its_real_result_when_only_the_final_write_fails(self) -> None:
         daemon = self.bare_daemon()
-        daemon.max_heavy = 2
-        daemon.store.max_active = 2
-        self.assertEqual(daemon.memory_slots(), 1)  # nothing queued: never below one
-        daemon.store.add_job("A", ["true"], str(self.root), {}, None)
-        self.assertEqual(daemon.memory_slots(), 1)  # a lone job may use the whole budget
-        daemon.store.add_job("B", ["true"], str(self.root), {}, None)
-        self.assertEqual(daemon.memory_slots(), 2)
-        daemon.store.add_job("C", ["true"], str(self.root), {}, None)
-        self.assertEqual(daemon.memory_slots(), 2)  # capped at the number of slots
+        job = daemon.store.add_job("A", ["true"], str(self.root), {}, 512 * MIB)
+        daemon.store.next_job()
+        daemon.state_dir = self.root
+        daemon.outcomes[job.id] = ("succeeded", 0, None)
+        with mock.patch.object(daemon, "execute", side_effect=OSError("disk full")):
+            daemon._run_execution(job, 512 * MIB)
+        self.assertEqual((job.state, job.exit_code), ("succeeded", 0))
+        self.assertNotIn(job.id, daemon.outcomes)
 
     def test_new_memory_shortage_after_cpu_transition_requeues_without_launch(self) -> None:
         daemon = self.bare_daemon()

@@ -641,7 +641,7 @@ class SystemdBackend:
                         break
                     if maximum != str(int(memory_bytes)):
                         raise BackendError("The job's memory limit could not be verified")
-                    self._verify_job_cpu(group)
+                    self._verify_job_cpu(group, proc)
                     return proc
                 if time.monotonic() >= deadline:
                     raise BackendError("Timed out waiting for the heavy job's systemd scope")
@@ -651,9 +651,12 @@ class SystemdBackend:
             self.cleanup_job(job, proc, cancel=True)
             raise
 
-    def _verify_job_cpu(self, group: Path) -> None:
+    def _verify_job_cpu(self, group: Path, proc: subprocess.Popen) -> None:
+        value = _read(group / "cpu.max")
+        if value is None and proc.poll() is not None:
+            return  # a very short job already exited and took its cgroup with it
         try:
-            amount, period = (_read(group / "cpu.max") or "").split()
+            amount, period = (value or "").split()
             actual = int(amount) / int(period)
         except (ValueError, ZeroDivisionError) as exc:
             raise BackendError("The job's CPU limit could not be verified; check cgroup v2 CPU delegation") from exc

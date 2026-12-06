@@ -229,6 +229,24 @@ class SchedulingTests(Base):
         self.backend.leave_heavy.assert_called_once_with()
         self.assertEqual(self.daemon.held, {"another-job"})
 
+    def test_recovery_keeps_the_error_while_another_job_is_still_blocked(self):
+        job, other = self.job(), self.job()
+        self.daemon.store.update_job(job.id, state="blocked")
+        self.daemon.store.update_job(other.id, state="blocked")
+        self.daemon.fatal_error = "Execution thread failed: disk full"
+        self.daemon.cancel_ids.add(job.id)
+        self.daemon._recover_cancelled_blocked()
+        self.assertEqual(self.state_of(job), "cancelled")
+        self.assertIn("disk full", self.daemon.fatal_error)
+
+    def test_default_memory_share_is_fixed_by_the_slot_count_not_by_who_else_is_queued(self):
+        self.daemon.store.add_job("s", ["true"], str(self.root), {}, None, timeout_seconds=5)
+        self.daemon.stopping = mock.Mock()
+        self.daemon.stopping.is_set.side_effect = [False, True]
+        with mock.patch("devqueue.server.threading.Thread"):
+            self.daemon.worker()
+        self.assertEqual(self.daemon.memory.admit.call_args.kwargs["slots"], self.daemon.max_heavy)
+
     def test_thread_start_failure_hands_the_job_back_and_frees_its_slot(self):
         self.daemon.store.add_job("s", ["true"], str(self.root), {}, None, timeout_seconds=5)
         with mock.patch("devqueue.server.threading.Thread") as thread:

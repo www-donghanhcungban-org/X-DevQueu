@@ -78,6 +78,7 @@ class Daemon:
         self.active_procs: dict[str, Any] = {}
         self.executions: set[threading.Thread] = set()
         self.in_flight: set[str] = set()
+        self.outcomes: dict[str, tuple[str, int, str | None]] = {}
         self.held: set[str] = set()  # jobs that took a heavy hold and have not released it
         self.http_server = None
         self.server = None
@@ -233,7 +234,8 @@ class Daemon:
                     self._leave(job.id)
                 self.store.update_job(job.id, state="cancelled", finished_at=time.time(), exit_code=130,
                                       error="Cancelled after reconciling the previous scope.")
-                self.fatal_error = ""
+                if not any(item["state"] == "blocked" for item in self.store.list_jobs()):
+                    self.fatal_error = ""  # keep the message while another job is still blocked
             except Exception as exc:
                 self.fatal_error = f"Cleanup still blocked: {exc}"
             finally:
@@ -251,7 +253,7 @@ class Daemon:
                         continue
                     memory, reason = self.memory.admit(
                         candidate.requested_memory_bytes, common_usage=self.backend.common_memory_bytes(),
-                        committed=self.committed_memory(), slots=self.memory_slots(),
+                        committed=self.committed_memory(), slots=self.max_heavy,
                     )
                     if memory is None:
                         self.waiting_reason = reason
@@ -294,13 +296,6 @@ class Daemon:
         self.backend.leave_heavy()
         self.held.discard(job_id)
 
-    def memory_slots(self) -> int:
-        """How many ways to split the heavy RAM budget: only jobs that are or will soon be running count,
-        so a lone job without --memory may use the whole budget instead of a fixed half."""
-        with self.store.condition:
-            waiting = sum(1 for job in self.store.list_jobs() if job["state"] == "queued")
-            return max(1, min(self.max_heavy, self.store.active_count() + waiting))
-
     def _run_execution(self, job, memory: int) -> None:
         try:
             self.execute(job, memory)
@@ -311,12 +306,13 @@ class Daemon:
             try:
                 if owns_resources:  # keep the slot until cleanup is verified
                     self.store.update_job(job.id, state="blocked", error=self.fatal_error)
-                else:  # nothing was acquired, so nothing needs reconciling
-                    self.store.update_job(job.id, state="failed", exit_code=125, error=self.fatal_error,
-                                          finished_at=time.time())
+                else:  # nothing is held: record the real result if execute already had one
+                    state, code, error = self.outcomes.get(job.id, ("failed", 125, self.fatal_error))
+                    self.store.update_job(job.id, state=state, exit_code=code, error=error, finished_at=time.time())
             except Exception:  # persistence is what failed; the slot stays held until restart reconciliation
                 pass
         finally:
+            self.outcomes.pop(job.id, None)
             self.in_flight.discard(job.id)
             with self.store.condition:
                 self.executions.discard(threading.current_thread())
@@ -343,7 +339,7 @@ class Daemon:
             # before the command starts; a queued estimate is not a reservation.
             fresh_memory, reason = self.memory.admit(
                 job.requested_memory_bytes, common_usage=self.backend.common_memory_bytes(),
-                committed=self.committed_memory(exclude=job.id), slots=self.memory_slots(),
+                committed=self.committed_memory(exclude=job.id), slots=self.max_heavy,
             )
             if fresh_memory is None:
                 self._leave(job.id)
@@ -394,6 +390,7 @@ class Daemon:
             self.active_procs.pop(job.id, None)
             self.cancel_ids.discard(job.id)
         # Restore the common CPU allowance only after every scoped child has stopped.
+        self.outcomes[job.id] = (final_state, code, error)
         try:
             if entered:
                 self._leave(job.id)
