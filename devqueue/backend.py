@@ -487,6 +487,12 @@ class SystemdBackend:
         percent = Decimal(str(self.cpu_capacity)) * Decimal(str(fraction)) * 100
         return f"{percent.quantize(Decimal('0.01'), rounding=ROUND_FLOOR):.2f}%"
 
+    @staticmethod
+    def _quota_cores(cores: float | Decimal) -> str:
+        # Exact decimal cores, floored: a float fraction multiplied back by capacity can land just under the target.
+        percent = Decimal(str(cores)) * 100
+        return f"{percent.quantize(Decimal('0.01'), rounding=ROUND_FLOOR):.2f}%"
+
     def _verify_quota(self, unit: str, fraction: float) -> None:
         path = self._group(unit)
         value = _read(path / "cpu.max") if path else None
@@ -544,11 +550,13 @@ class SystemdBackend:
         if not self._ready:
             self.ensure_ready()
         self.assert_idle()
-        heavy = heavy_cpu_fraction(self.cpu_capacity, self.slots)
+        lane_cores = heavy_lane_cores(self.cpu_capacity, self.slots)
+        heavy = lane_cores / self.cpu_capacity
         common = 1.0 - heavy
+        common_cores = Decimal(str(self.cpu_capacity)) - Decimal(str(lane_cores))
         try:
-            self._set(HEAVY_SLICE, f"CPUQuota={self._quota(heavy)}")
-            self._set(COMMON_SLICE, f"CPUQuota={self._quota(common)}")
+            self._set(HEAVY_SLICE, f"CPUQuota={self._quota_cores(lane_cores)}")
+            self._set(COMMON_SLICE, f"CPUQuota={self._quota_cores(common_cores)}")
             self._verify_quota(HEAVY_SLICE, heavy)
             self._verify_quota(COMMON_SLICE, common)
         except BackendError as exc:
@@ -584,7 +592,7 @@ class SystemdBackend:
         command = [self.systemd_run, "--user", "--scope", "--quiet", "--collect",
                    f"--unit={unit}", f"--slice={HEAVY_SLICE}",
                    f"--property=MemoryMax={int(memory_bytes)}",
-                   f"--property=CPUQuota={self._quota(heavy_cpu_cores(self.cpu_capacity) / self.cpu_capacity)}",
+                   f"--property=CPUQuota={self._quota_cores(heavy_cpu_cores(self.cpu_capacity))}",
                    f"--property=TasksMax={int(self.config.get('tasks_max', 4096))}",
                    "--", sys.executable, "-I", "-c", _EXEC_HELPER]
         env = _job_environment(job, self.state_dir, self.cpu_capacity)
@@ -630,10 +638,11 @@ class SystemdBackend:
                 if value:
                     group = CGROUP_ROOT / value.lstrip("/")
                     maximum = _read(group / "memory.max")
-                    if maximum is None and proc.poll() is not None:
-                        break
+                    if maximum is None and (proc.poll() is not None or not group.exists()):
+                        break  # the job already finished and systemd removed its cgroup
                     if maximum != str(int(memory_bytes)):
                         raise BackendError("The job's memory limit could not be verified")
+                    self._verify_job_cpu(group, proc)
                     return proc
                 if time.monotonic() >= deadline:
                     raise BackendError("Timed out waiting for the heavy job's systemd scope")
@@ -642,6 +651,18 @@ class SystemdBackend:
         except BackendError:
             self.cleanup_job(job, proc, cancel=True)
             raise
+
+    def _verify_job_cpu(self, group: Path, proc: subprocess.Popen) -> None:
+        value = _read(group / "cpu.max")
+        if value is None and (proc.poll() is not None or not group.exists()):
+            return  # a very short job already finished; its cgroup can vanish before the launcher is reaped
+        try:
+            amount, period = (value or "").split()
+            actual = int(amount) / int(period)
+        except (ValueError, ZeroDivisionError) as exc:
+            raise BackendError("The job's CPU limit could not be verified; check cgroup v2 CPU delegation") from exc
+        if not math.isclose(actual, heavy_cpu_cores(self.cpu_capacity), rel_tol=0.01, abs_tol=0.001):
+            raise BackendError("The job's CPU limit differs from its n/2-1 share")
 
     def _is_empty(self, unit: str) -> bool:
         props = self._properties(unit)

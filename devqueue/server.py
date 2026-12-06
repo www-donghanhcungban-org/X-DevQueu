@@ -77,6 +77,16 @@ class Daemon:
         self.fatal_error = ""
         self.active_procs: dict[str, Any] = {}
         self.executions: set[threading.Thread] = set()
+        self.in_flight: set[str] = set()
+        self.outcomes: dict[str, tuple[str, int, str | None]] = {}
+        self.blocked_since: dict[str, float] = {}
+        patience = config.get("backfill_patience_seconds", 300)
+        if isinstance(patience, bool) or not isinstance(patience, (int, float)) \
+                or not math.isfinite(patience) or patience < 0:
+            raise ValueError("backfill_patience_seconds must be a finite number of seconds, zero or more")
+        self.backfill_patience = float(patience)
+        self.slot_lock = threading.RLock()  # makes "who holds a slot" and enter/leave one atomic step
+        self.held: set[str] = set()  # jobs that took a heavy hold and have not released it
         self.http_server = None
         self.server = None
         self.backend.ensure_ready()
@@ -222,15 +232,18 @@ class Daemon:
         for data in self.store.list_jobs():
             if data["state"] not in ("blocked", "running") or data["id"] not in self.cancel_ids:
                 continue
-            if data["id"] in self.active_procs:
-                continue
+            if data["id"] in self.in_flight or data["id"] in self.active_procs:
+                continue  # an execution thread owns this job and will clean it up itself
             job = self.store.get_job(data["id"])
             try:
                 self.backend.recover_job(job)
-                self.backend.leave_heavy()
+                with self.slot_lock:
+                    if job.id in self.held or not self.held:  # never release a hold that belongs to another job
+                        self._leave(job.id)
                 self.store.update_job(job.id, state="cancelled", finished_at=time.time(), exit_code=130,
                                       error="Cancelled after reconciling the previous scope.")
-                self.fatal_error = ""
+                if not any(item["state"] == "blocked" for item in self.store.list_jobs()):
+                    self.fatal_error = ""  # keep the message while another job is still blocked
             except Exception as exc:
                 self.fatal_error = f"Cleanup still blocked: {exc}"
             finally:
@@ -241,33 +254,80 @@ class Daemon:
             self._recover_cancelled_blocked()
             try:
                 with self.store.condition:
-                    candidate = self.store.peek_next_job()
-                    if candidate is None:
-                        self.waiting_reason = ""
+                    chosen = self._choose_candidate()
+                    if chosen is None:
                         self.store.condition.wait(timeout=0.5)
                         continue
-                    memory, reason = self.memory.admit(
-                        candidate.requested_memory_bytes, common_usage=self.backend.common_memory_bytes(),
-                        committed=self.committed_memory(), slots=self.max_heavy,
-                    )
-                    if memory is None:
-                        self.waiting_reason = reason
-                        self.store.condition.wait(timeout=0.5)
-                        continue
+                    candidate, memory = chosen
                     page = os.sysconf("SC_PAGE_SIZE")
                     memory = memory // page * page
                     # An allocation write must not leave a phantom active grant
                     # if persistence fails before a process can be launched.
                     self.store.update_job(candidate.id, allocated_memory_bytes=memory)
-                    job = self.store.next_job()
-                    self.waiting_reason = ""
+                    job = self.store.next_job(candidate.id)
+                self.in_flight.add(job.id)
                 thread = threading.Thread(target=self._run_execution, args=(job, memory), daemon=True)
                 self.executions.add(thread)
-                thread.start()
+                try:
+                    thread.start()
+                    if self.fatal_error.startswith("Scheduling stopped"):
+                        self.fatal_error = ""  # a transient scheduling failure has recovered
+                except BaseException:
+                    # No thread owns this job, so hand it back instead of stranding the slot.
+                    self.in_flight.discard(job.id)
+                    self.executions.discard(thread)
+                    try:
+                        self.store.update_job(job.id, state="queued", started_at=None,
+                                              allocated_memory_bytes=None, error=None)
+                    except Exception as requeue:  # keep the original start error as the one reported
+                        diag.record(self.state_dir, "daemon_error", error=f"Could not requeue job {job.id}: {requeue}")
+                    raise
             except Exception as exc:
                 self.fatal_error = f"Scheduling stopped: {exc}"
                 # A failed persistence or resource transition must never open a second slot.
                 self.stopping.wait(0.5)
+
+    def _choose_candidate(self):
+        """Pick the job to start now, letting a smaller job pass one that RAM cannot fit yet.
+
+        Walks the queue in start order and takes the first job memory admits. A job that was
+        passed over for ``backfill_patience`` seconds is never overtaken again, so it cannot be
+        starved: the queue then waits for memory to free up for it. A zero patience turns
+        backfill off. A request that can never fit is failed instead of blocking the queue.
+        """
+        # Forget waits only of jobs that left the queue: a full house must not reset the clocks.
+        queued_ids = {job.id for job in self.store.queued_jobs()}
+        for stale in set(self.blocked_since) - queued_ids:
+            del self.blocked_since[stale]
+        common_usage, committed = self.backend.common_memory_bytes(), self.committed_memory()
+        head_reason = ""
+        for candidate in self.store.queued_candidates():
+            memory, reason = self.memory.admit(
+                candidate.requested_memory_bytes, common_usage=common_usage,
+                committed=committed, slots=self.max_heavy,
+            )
+            if memory is not None:
+                self.blocked_since.pop(candidate.id, None)
+                self.waiting_reason = head_reason  # still names the job that was passed over, if any
+                return candidate, memory
+            if self._can_never_fit(candidate, common_usage):
+                self.store.update_job(candidate.id, state="failed", exit_code=125, error=reason,
+                                      finished_at=time.time())
+                continue
+            head_reason = head_reason or reason  # the first job still waiting names the wait
+            now = time.monotonic()  # one reading, so a first wait is exactly zero, not slightly negative
+            waited = now - self.blocked_since.setdefault(candidate.id, now)
+            if waited >= self.backfill_patience:
+                break
+        self.waiting_reason = head_reason
+        return None
+
+    def _can_never_fit(self, job, common_usage: int) -> bool:
+        requested = job.requested_memory_bytes
+        if not requested:
+            return False
+        snapshot = self.memory.snapshot(common_usage=common_usage)
+        return not snapshot.get("error") and requested > snapshot["heavy_cap"]
 
     def committed_memory(self, exclude: str | None = None) -> int:
         """Bytes already granted to active heavy jobs other than ``exclude``."""
@@ -278,23 +338,53 @@ class Daemon:
                 if job["state"] in ACTIVE_STATES and job["id"] != exclude
             )
 
+    def _leave(self, job_id: str) -> None:
+        with self.slot_lock:
+            self.backend.leave_heavy()
+            self.held.discard(job_id)
+
     def _run_execution(self, job, memory: int) -> None:
         try:
             self.execute(job, memory)
+        except Exception as exc:
+            # Never let a worker thread die silently while it holds a heavy slot.
+            message = f"Execution thread failed: {exc}"
+            owns_resources = job.id in self.held or job.id in self.active_procs
+            if owns_resources:  # only a stranded slot is a daemon-level fault worth reporting indefinitely
+                self.fatal_error = message
+            try:
+                if owns_resources:  # keep the slot until cleanup is verified
+                    self.store.update_job(job.id, state="blocked", error=message)
+                else:  # nothing is held: record the real result if execute already had one
+                    state, code, error = self.outcomes.get(job.id, ("failed", 125, message))
+                    self.store.update_job(job.id, state=state, exit_code=code, error=error, finished_at=time.time())
+            except Exception as persist:  # the slot stays held until restart reconciliation; leave a trace
+                diag.record(self.state_dir, "daemon_error", error=f"Could not record job {job.id}: {persist}")
         finally:
+            self.outcomes.pop(job.id, None)
+            self.in_flight.discard(job.id)
             with self.store.condition:
                 self.executions.discard(threading.current_thread())
                 self.store.condition.notify_all()
 
     def execute(self, job, memory: int) -> None:
         proc = None
+        entered = False  # only a job that took a heavy hold may release one
         final_state, code, error = "failed", 125, None
         try:
             if self.stopping.is_set() or job.id in self.cancel_ids:
                 self.store.update_job(job.id, state="cancelled", exit_code=130,
                                       finished_at=time.time(), error="Cancelled before launch.")
                 return
-            self.backend.enter_heavy()
+            # Claim before entering so recovery of another job never sees this live job as holdless.
+            with self.slot_lock:
+                self.held.add(job.id)
+                try:
+                    self.backend.enter_heavy()
+                except BaseException:
+                    self.held.discard(job.id)
+                    raise
+            entered = True
             # CPU transitions can take time. Measure RAM again immediately
             # before the command starts; a queued estimate is not a reservation.
             fresh_memory, reason = self.memory.admit(
@@ -302,7 +392,8 @@ class Daemon:
                 committed=self.committed_memory(exclude=job.id), slots=self.max_heavy,
             )
             if fresh_memory is None:
-                self.backend.leave_heavy()
+                self._leave(job.id)
+                entered = False
                 self.waiting_reason = reason
                 with self.store.condition:
                     if self.stopping.is_set() or job.id in self.cancel_ids:
@@ -316,7 +407,8 @@ class Daemon:
             memory = memory // os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PAGE_SIZE")
             self.store.update_job(job.id, allocated_memory_bytes=memory, started_at=time.time())
             if self.stopping.is_set() or job.id in self.cancel_ids:
-                self.backend.leave_heavy()
+                self._leave(job.id)
+                entered = False
                 self.store.update_job(job.id, state="cancelled", exit_code=130,
                                       finished_at=time.time(), error="Cancelled before launch.")
                 return
@@ -348,8 +440,10 @@ class Daemon:
             self.active_procs.pop(job.id, None)
             self.cancel_ids.discard(job.id)
         # Restore the common CPU allowance only after every scoped child has stopped.
+        self.outcomes[job.id] = (final_state, code, error)
         try:
-            self.backend.leave_heavy()
+            if entered:
+                self._leave(job.id)
             self.store.update_job(
                 job.id, state=final_state, exit_code=code, error=error, finished_at=time.time()
             )

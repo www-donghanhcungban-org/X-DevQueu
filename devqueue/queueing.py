@@ -265,6 +265,27 @@ class QueueStore:
                 self._last_served.setdefault(session, self._served_sequence)
             return job
 
+    def queued_candidates(self) -> list[Job]:
+        """Each session's front job, in the order they should start; none while every slot is taken.
+
+        Sessions take turns (served longest ago first), so the first entry is the job
+        ``peek_next_job`` names. A session's later jobs are never offered: the daemon may walk
+        past a job it cannot admit to let another session's job fill the gap, but a session's
+        own jobs always start in submission order.
+        """
+        with self.condition:
+            if self.active_count() >= self.max_active:
+                return []
+            fronts: dict[str, Job] = {}
+            for job in self.queued_jobs():
+                fronts.setdefault(job.session, job)
+            return sorted(fronts.values(), key=lambda job: self._last_served.get(job.session, 0))
+
+    def queued_jobs(self) -> list[Job]:
+        """Every queued job in submission order, whether or not a slot is free."""
+        with self.condition:
+            return [job for job in self._jobs.values() if job.state == "queued"]
+
     def peek_next_job(self) -> Job | None:
         """Inspect the next eligible job without granting a slot or timestamp.
 
@@ -272,25 +293,14 @@ class QueueStore:
         ``next_job`` call to keep this selection stable.
         """
         with self.condition:
-            if self.active_count() >= self.max_active:
-                return None
-            front_by_session: dict[str, Job] = {}
-            for job in self._jobs.values():
-                if job.state == "queued":
-                    front_by_session.setdefault(job.session, job)
-            if not front_by_session:
-                return None
-            # min() preserves insertion order for equal keys, retaining FIFO
-            # submission order both within sessions and for their first turns.
-            return min(
-                front_by_session.values(),
-                key=lambda candidate: self._last_served.get(candidate.session, 0),
-            )
+            candidates = self.queued_candidates()
+            return candidates[0] if candidates else None
 
-    def next_job(self) -> Job | None:
+    def next_job(self, job_id: str | None = None) -> Job | None:
+        """Start the head job, or the named queued job when the daemon lets it pass the head."""
         with self.condition:
-            job = self.peek_next_job()
-            if job is None:
+            job = self.peek_next_job() if job_id is None else self._jobs.get(job_id)
+            if job is None or job.state != "queued" or self.active_count() >= self.max_active:
                 return None
             with self._mutation():
                 job.state = "running"
@@ -321,7 +331,7 @@ class QueueStore:
             target_state = changes.get("state", job.state)
             if target_state in ACTIVE_STATES and job.state not in ACTIVE_STATES:
                 if self.active_count() >= self.max_active:
-                    raise RuntimeError("Another job already holds the exclusive slot")
+                    raise RuntimeError(f"All {self.max_active} heavy slot(s) are already in use")
             with self._mutation():
                 for name, value in changes.items():
                     setattr(job, name, copy.deepcopy(value))

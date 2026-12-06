@@ -47,6 +47,10 @@ class ServerGuardTests(unittest.TestCase):
         daemon.fatal_error = ""
         daemon.active_procs = {}
         daemon.executions = set()
+        daemon.in_flight = set()
+        daemon.held = set()
+        daemon.slot_lock = threading.RLock()
+        daemon.outcomes = {}
         daemon.max_heavy = 1
         return daemon
 
@@ -118,6 +122,53 @@ class ServerGuardTests(unittest.TestCase):
         self.assertEqual((job.state, job.exit_code), ("cancelled", 130))
         self.assertIsNotNone(job.finished_at)
         self.assertFalse(daemon.store.has_running())
+
+    def test_failed_enter_heavy_never_releases_another_jobs_hold(self) -> None:
+        daemon = self.bare_daemon()
+        job = daemon.store.add_job("A", ["true"], str(self.root), {}, 512 * MIB)
+        daemon.store.next_job()
+        daemon.backend.enter_heavy.side_effect = RuntimeError("heavy slice not idle")
+        daemon.execute(job, 512 * MIB)
+        daemon.backend.leave_heavy.assert_not_called()
+        self.assertEqual(job.state, "failed")
+        self.assertNotIn(job.id, daemon.held)
+
+    def test_execution_thread_failure_is_recorded_and_keeps_the_slot_blocked(self) -> None:
+        daemon = self.bare_daemon()
+        job = daemon.store.add_job("A", ["true"], str(self.root), {}, 512 * MIB)
+        daemon.store.next_job()
+        daemon.in_flight.add(job.id)
+        daemon.state_dir = self.root
+        with mock.patch.object(daemon, "execute", side_effect=OSError("disk full")):
+            daemon._run_execution(job, 512 * MIB)
+        self.assertEqual(daemon.fatal_error, "")  # nothing was stranded, so no daemon-level fault is reported
+        self.assertEqual((job.state, job.exit_code), ("failed", 125))  # nothing acquired: nothing to reconcile
+        self.assertIn("disk full", job.error)
+        self.assertNotIn(job.id, daemon.in_flight)
+        job2 = daemon.store.add_job("B", ["true"], str(self.root), {}, 512 * MIB)
+        daemon.store.next_job()
+        daemon.held.add(job2.id)  # it holds a heavy slot, so cleanup must be verified before it is freed
+        with mock.patch.object(daemon, "execute", side_effect=OSError("disk full")):
+            daemon._run_execution(job2, 512 * MIB)
+        self.assertEqual(job2.state, "blocked")
+        self.assertIn("disk full", daemon.fatal_error)  # a stranded slot is a daemon-level fault
+        # Even persistence failing while recording must not escape the thread.
+        daemon.fatal_error = ""
+        with mock.patch.object(daemon, "execute", side_effect=OSError("disk full")), \
+                mock.patch.object(daemon.store, "update_job", side_effect=OSError("still full")):
+            daemon._run_execution(job2, 512 * MIB)
+        self.assertIn("disk full", daemon.fatal_error)
+
+    def test_finished_job_keeps_its_real_result_when_only_the_final_write_fails(self) -> None:
+        daemon = self.bare_daemon()
+        job = daemon.store.add_job("A", ["true"], str(self.root), {}, 512 * MIB)
+        daemon.store.next_job()
+        daemon.state_dir = self.root
+        daemon.outcomes[job.id] = ("succeeded", 0, None)
+        with mock.patch.object(daemon, "execute", side_effect=OSError("disk full")):
+            daemon._run_execution(job, 512 * MIB)
+        self.assertEqual((job.state, job.exit_code), ("succeeded", 0))
+        self.assertNotIn(job.id, daemon.outcomes)
 
     def test_new_memory_shortage_after_cpu_transition_requeues_without_launch(self) -> None:
         daemon = self.bare_daemon()
