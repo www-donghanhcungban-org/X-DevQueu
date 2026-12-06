@@ -81,3 +81,16 @@ class NatureLoaderTests(unittest.TestCase):
     def test_missing_scene_module_disables_the_scenes(self):
         with tempfile.TemporaryDirectory() as directory:
             self.assertIsNone(widget.load_nature(Path(directory)))
+
+
+class SystemReadersTests(unittest.TestCase):
+    def test_worker_dependencies_exist(self):
+        # `run()` gọi các hàm này ở luồng nền; thiếu một hàm thì hai ô CPU/RAM kẹt ở "--".
+        for name in ("system_cpu_times", "system_memory", "cpu_mhz", "system_is_light"):
+            self.assertTrue(callable(getattr(widget, name, None)), name)
+
+    @unittest.skipUnless(__import__("sys").platform == "win32", "chỉ có trên Windows")
+    def test_readers_return_real_values_on_windows(self):
+        times, mem = widget.system_cpu_times(), widget.system_memory()
+        self.assertEqual(len(times), 3)
+        self.assertGreater(mem[0], mem[1] > 0 and 0)

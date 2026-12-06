@@ -120,6 +120,63 @@ def boxes(cpu: float | None, light: bool = False, mhz: float | None = None,
     return [[cpu_box], [ram_box]]
 
 
+def system_is_light() -> bool:  # pragma: no cover - chỉ có trên Windows
+    """True nếu taskbar đang dùng giao diện sáng."""
+    try:
+        import winreg
+        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                             r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        return bool(winreg.QueryValueEx(key, "SystemUsesLightTheme")[0])
+    except (ImportError, OSError):
+        return False
+
+
+def system_cpu_times() -> tuple[int, int, int] | None:  # pragma: no cover - chỉ có trên Windows
+    """(idle, kernel, user) của toàn máy Windows, đơn vị 100 ns."""
+    import ctypes
+    from ctypes import wintypes as w
+
+    idle, kernel, user = w.FILETIME(), w.FILETIME(), w.FILETIME()
+    if not ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+        return None
+    return tuple(t.dwHighDateTime << 32 | t.dwLowDateTime for t in (idle, kernel, user))
+
+
+def system_memory() -> tuple[float, float] | None:  # pragma: no cover - chỉ có trên Windows
+    """(tổng, còn trống) RAM vật lý của Windows, đơn vị byte."""
+    import ctypes
+
+    class MemoryStatus(ctypes.Structure):
+        _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32), ("total", ctypes.c_uint64),
+                    ("available", ctypes.c_uint64), ("page_total", ctypes.c_uint64),
+                    ("page_available", ctypes.c_uint64), ("virtual_total", ctypes.c_uint64),
+                    ("virtual_available", ctypes.c_uint64), ("extended", ctypes.c_uint64)]
+
+    status = MemoryStatus(ctypes.sizeof(MemoryStatus))
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+        return None
+    return float(status.total), float(status.available)
+
+
+def cpu_mhz() -> float | None:  # pragma: no cover - chỉ có trên Windows
+    """Xung nhịp hiện tại cao nhất trong các luồng CPU của Windows (MHz)."""
+    import ctypes
+    import os
+    from ctypes import wintypes as w
+
+    class Info(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_uint32) for n in
+                    ("number", "max_mhz", "current_mhz", "mhz_limit", "max_idle", "current_idle")]
+
+    count = os.cpu_count() or 1
+    buffer = (Info * count)()
+    call = ctypes.windll.powrprof.CallNtPowerInformation
+    call.argtypes = [ctypes.c_int, ctypes.c_void_p, w.ULONG, ctypes.c_void_p, w.ULONG]
+    if call(11, None, 0, ctypes.byref(buffer), ctypes.sizeof(buffer)) != 0:  # ProcessorInformation
+        return None
+    return float(max(item.current_mhz for item in buffer)) or None
+
+
 def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
     import ctypes
     import threading
