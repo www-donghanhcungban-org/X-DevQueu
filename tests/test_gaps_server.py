@@ -171,6 +171,7 @@ class SchedulingTests(Base):
         self.daemon = self.make()
         self.daemon.memory = mock.Mock(spec=["admit", "snapshot"])
         self.daemon.memory.admit.return_value = (64 * MIB, "")
+        self.daemon.memory.snapshot.return_value = {"heavy_cap": 100 * MIB, "error": None}
         self.backend = self.daemon.backend
 
     def job(self):
@@ -326,6 +327,84 @@ class SchedulingTests(Base):
         with mock.patch("devqueue.server.threading.Thread"):
             self.daemon.worker()
         self.assertEqual((self.state_of(small), self.state_of(big)), ("running", "queued"))
+
+    def test_a_blocked_front_job_lets_another_sessions_front_job_go_before_its_own_later_job(self):
+        a1 = self.daemon.store.add_job("A", ["true"], str(self.root), {}, 10 * MIB, timeout_seconds=5)
+        self.daemon.store.add_job("A", ["true"], str(self.root), {}, 1 * MIB, timeout_seconds=5)
+        b1 = self.daemon.store.add_job("B", ["true"], str(self.root), {}, 1 * MIB, timeout_seconds=5)
+        self.admit_by_request(5 * MIB)
+        self.assertEqual(self.daemon._choose_candidate()[0].id, b1.id)
+        self.assertIn(a1.id, self.daemon.blocked_since)
+
+    def test_a_full_house_keeps_the_starvation_clock_running(self):
+        big, _ = self.queue(10 * MIB, 1 * MIB)
+        self.admit_by_request(5 * MIB)
+        self.daemon._choose_candidate()
+        since = self.daemon.blocked_since[big.id]
+        for other in self.queue(None, None):
+            self.daemon.store.next_job(other.id)  # both slots are now taken
+        self.assertEqual(self.daemon.store.queued_candidates(), [])
+        self.assertIsNone(self.daemon._choose_candidate())
+        self.assertEqual(self.daemon.blocked_since, {big.id: since})
+
+    def test_a_request_that_can_never_fit_fails_instead_of_blocking_the_queue(self):
+        huge, big, small = self.queue(200 * MIB, 10 * MIB, 1 * MIB)
+        self.admit_by_request(5 * MIB)
+        self.assertEqual(self.daemon._choose_candidate()[0].id, small.id)
+        failed = self.daemon.store.get_job(huge.id)
+        self.assertEqual((failed.state, failed.exit_code), ("failed", 125))
+        self.assertIn("needs", failed.error)
+        self.assertIsNotNone(failed.finished_at)
+        self.assertNotIn(huge.id, self.daemon.blocked_since)
+        self.assertIn("10485760", self.daemon.waiting_reason)  # the first job still waiting names the wait
+        self.assertEqual(self.state_of(big), "queued")
+
+    def test_an_unreadable_budget_never_fails_a_request(self):
+        huge, = self.queue(200 * MIB)
+        self.admit_by_request(5 * MIB)
+        self.daemon.memory.snapshot.return_value = {"heavy_cap": 100 * MIB, "error": "no /proc"}
+        self.assertIsNone(self.daemon._choose_candidate())
+        self.assertEqual(self.state_of(huge), "queued")
+
+    def test_a_job_without_a_memory_request_is_never_failed_for_size(self):
+        job, = self.queue(None)
+        self.daemon.memory.admit.return_value = (None, "low memory")
+        self.daemon.memory.snapshot.return_value = {"heavy_cap": 0, "error": None}
+        self.assertIsNone(self.daemon._choose_candidate())
+        self.assertEqual((self.state_of(job), self.daemon.waiting_reason), ("queued", "low memory"))
+        self.daemon.memory.snapshot.assert_not_called()
+
+    def test_backfill_patience_must_be_a_finite_non_negative_number(self):
+        for index, bad in enumerate((float("nan"), float("inf"), -1, True, "soon")):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                self.make(state=self.root / f"bad{index}", config={"backfill_patience_seconds": bad})
+
+    def test_zero_patience_turns_backfill_off(self):
+        daemon = self.make(state=self.root / "zero", config={"backfill_patience_seconds": 0})
+        daemon.memory = self.daemon.memory
+        self.daemon = daemon
+        big, small = self.queue(10 * MIB, 1 * MIB)
+        self.admit_by_request(5 * MIB)
+        self.assertIsNone(daemon._choose_candidate())
+        self.assertEqual((self.state_of(big), self.state_of(small)), ("queued", "queued"))
+        self.assertIn("needs", daemon.waiting_reason)
+
+    def run_worker_once(self):
+        self.daemon.stopping = mock.Mock()
+        self.daemon.stopping.is_set.side_effect = [False, True]
+        with mock.patch("devqueue.server.threading.Thread"):
+            self.daemon.worker()
+
+    def test_a_started_job_clears_a_scheduling_error_but_not_another_one(self):
+        self.queue(None)
+        self.daemon.fatal_error = "Scheduling stopped: disk"
+        self.run_worker_once()
+        self.assertEqual(self.daemon.fatal_error, "")
+        self.queue(None)
+        self.daemon.fatal_error = "Execution thread failed: disk full"
+        self.run_worker_once()
+        self.assertEqual(self.daemon.fatal_error, "Execution thread failed: disk full")
+        self.assertEqual(self.daemon.store.active_count(), 2)
 
     def test_worker_survives_scheduling_errors(self):
         self.daemon.store.queued_candidates = mock.Mock(side_effect=RuntimeError("disk"))

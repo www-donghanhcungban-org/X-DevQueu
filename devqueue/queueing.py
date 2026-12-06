@@ -268,16 +268,27 @@ class QueueStore:
     def queued_candidates(self) -> list[Job]:
         """Queued jobs in the order they should start, or none while every slot is taken.
 
-        Sessions take turns (the one served longest ago first) and a session's own jobs
-        keep their submission order, so the first entry is the job ``peek_next_job`` names.
-        The daemon walks the rest only to let a smaller job pass one that cannot be admitted.
+        Every session's front job comes first, sessions taking turns (served longest ago
+        first), so the first entry is the job ``peek_next_job`` names. Later jobs of a session
+        follow, still in submission order. The daemon walks past a job only when it cannot be
+        admitted, to let a smaller one fill the gap; that is the one case where a session's
+        later job may start before its earlier one.
         """
         with self.condition:
             if self.active_count() >= self.max_active:
                 return []
-            queued = [job for job in self._jobs.values() if job.state == "queued"]
+            queued = self.queued_jobs()
+            fronts: dict[str, str] = {}
+            for job in queued:
+                fronts.setdefault(job.session, job.id)
             position = {job.id: index for index, job in enumerate(queued)}
-            return sorted(queued, key=lambda job: (self._last_served.get(job.session, 0), position[job.id]))
+            return sorted(queued, key=lambda job: (
+                fronts[job.session] != job.id, self._last_served.get(job.session, 0), position[job.id]))
+
+    def queued_jobs(self) -> list[Job]:
+        """Every queued job in submission order, whether or not a slot is free."""
+        with self.condition:
+            return [job for job in self._jobs.values() if job.state == "queued"]
 
     def peek_next_job(self) -> Job | None:
         """Inspect the next eligible job without granting a slot or timestamp.

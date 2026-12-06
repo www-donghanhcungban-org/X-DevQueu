@@ -81,6 +81,9 @@ class Daemon:
         self.outcomes: dict[str, tuple[str, int, str | None]] = {}
         self.blocked_since: dict[str, float] = {}
         self.backfill_patience = float(config.get("backfill_patience_seconds", 300))
+        if isinstance(config.get("backfill_patience_seconds", 300), bool) or not math.isfinite(self.backfill_patience) \
+                or self.backfill_patience < 0:
+            raise ValueError("backfill_patience_seconds must be a finite number of seconds, zero or more")
         self.slot_lock = threading.RLock()  # makes "who holds a slot" and enter/leave one atomic step
         self.held: set[str] = set()  # jobs that took a heavy hold and have not released it
         self.http_server = None
@@ -266,6 +269,8 @@ class Daemon:
                 self.executions.add(thread)
                 try:
                     thread.start()
+                    if self.fatal_error.startswith("Scheduling stopped"):
+                        self.fatal_error = ""  # a transient scheduling failure has recovered
                 except BaseException:
                     # No thread owns this job, so hand it back instead of stranding the slot.
                     self.in_flight.discard(job.id)
@@ -286,29 +291,42 @@ class Daemon:
 
         Walks the queue in start order and takes the first job memory admits. A job that was
         passed over for ``backfill_patience`` seconds is never overtaken again, so it cannot be
-        starved: the queue then waits for memory to free up for it.
+        starved: the queue then waits for memory to free up for it. A zero patience turns
+        backfill off. A request that can never fit is failed instead of blocking the queue.
         """
-        candidates = self.store.queued_candidates()
-        queued_ids = {candidate.id for candidate in candidates}
+        # Forget waits only of jobs that left the queue: a full house must not reset the clocks.
+        queued_ids = {job.id for job in self.store.queued_jobs()}
         for stale in set(self.blocked_since) - queued_ids:
             del self.blocked_since[stale]
+        common_usage, committed = self.backend.common_memory_bytes(), self.committed_memory()
         head_reason = ""
-        for index, candidate in enumerate(candidates):
+        for candidate in self.store.queued_candidates():
             memory, reason = self.memory.admit(
-                candidate.requested_memory_bytes, common_usage=self.backend.common_memory_bytes(),
-                committed=self.committed_memory(), slots=self.max_heavy,
+                candidate.requested_memory_bytes, common_usage=common_usage,
+                committed=committed, slots=self.max_heavy,
             )
             if memory is not None:
                 self.blocked_since.pop(candidate.id, None)
                 self.waiting_reason = head_reason  # still names the job that was passed over, if any
                 return candidate, memory
-            if index == 0:
-                head_reason = reason
-            waited = time.monotonic() - self.blocked_since.setdefault(candidate.id, time.monotonic())
+            if self._can_never_fit(candidate, common_usage):
+                self.store.update_job(candidate.id, state="failed", exit_code=125, error=reason,
+                                      finished_at=time.time())
+                continue
+            head_reason = head_reason or reason  # the first job still waiting names the wait
+            now = time.monotonic()  # one reading, so a first wait is exactly zero, not slightly negative
+            waited = now - self.blocked_since.setdefault(candidate.id, now)
             if waited >= self.backfill_patience:
                 break
         self.waiting_reason = head_reason
         return None
+
+    def _can_never_fit(self, job, common_usage: int) -> bool:
+        requested = job.requested_memory_bytes
+        if not requested:
+            return False
+        snapshot = self.memory.snapshot(common_usage=common_usage)
+        return not snapshot.get("error") and requested > snapshot["heavy_cap"]
 
     def committed_memory(self, exclude: str | None = None) -> int:
         """Bytes already granted to active heavy jobs other than ``exclude``."""
