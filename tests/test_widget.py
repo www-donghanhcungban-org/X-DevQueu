@@ -117,23 +117,6 @@ class ResourceTests(unittest.TestCase):
         failed = widget.boxes(widget.summarize({"jobs": []}), None, outside={"ok": False, "processes": 0, "cpu": 0.0})
         self.assertEqual(failed[2][2][1], "--")
 
-    def test_summarize_keeps_bypass_when_daemon_down(self):
-        self.assertTrue(widget.summarize({"error": "x", "bypass": True})["bypass"])
-        self.assertFalse(widget.summarize(None)["bypass"])
-
-    def test_set_coordination_runs_devq_on_off_and_survives_failures(self):
-        with mock.patch.object(widget.subprocess, "run", side_effect=[RUNNING, mock.Mock(returncode=0)]) as run:
-            self.assertTrue(widget.set_coordination(widget.DEFAULTS, False))
-        self.assertEqual(run.call_args.args[0][-1], "devq off")
-        with mock.patch.object(widget.subprocess, "run", side_effect=[RUNNING, mock.Mock(returncode=1)]) as run:
-            self.assertFalse(widget.set_coordination(widget.DEFAULTS, True))
-        self.assertEqual(run.call_args.args[0][-1], "devq on")
-        with mock.patch.object(widget.subprocess, "run", side_effect=[RUNNING, OSError()]):
-            self.assertFalse(widget.set_coordination(widget.DEFAULTS, True))
-        with mock.patch.object(widget.subprocess, "run", side_effect=[STOPPED]) as run:  # WSL tắt: không đánh thức
-            self.assertFalse(widget.set_coordination(widget.DEFAULTS, True))
-        self.assertEqual(run.call_count, 1)
-
     def test_fetch_outside_runs_devq_outside_and_survives_failures(self):
         out = mock.Mock(stdout=json.dumps({"outside_cpu_percent": 50.0, "groups": [{"processes": 2}]}).encode())
         with mock.patch.object(widget.subprocess, "run", side_effect=[RUNNING, out]) as run:

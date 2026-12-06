@@ -1,6 +1,6 @@
 # Widget taskbar: CPU, RAM và hàng đợi devq
 
-Một module duy nhất, `devqueue/widget.py`, chỉ dùng thư viện chuẩn (và `ctypes` trên Windows) và không import phần còn lại của gói `devqueue`. Vì vậy cùng một file chạy được bằng Python của Windows lẫn được đóng gói, cài đặt cùng devq như mọi module khác. Lệnh người dùng: `devq widget install|status|uninstall` (xem README, mục "Widget trên taskbar Windows").
+Một module duy nhất, `devqueue/widget.py`, chỉ dùng thư viện chuẩn (và `ctypes` trên Windows) và không import phần còn lại của gói `devqueue`. Vì vậy cùng một file chạy được bằng Python của Windows lẫn từ WSL. Lệnh người dùng: `python3 -m devqueue install|status|uninstall` (xem README). Repo này chỉ còn widget: daemon và hàng đợi `devq` đã bị gỡ, nên các cột RUN/WAIT/OUT chỉ có số liệu nếu máy vẫn cài một bản `devq` riêng; nếu không, chúng hiện `!` / `--` còn CPU và RAM vẫn chạy.
 
 ## Giao diện
 
@@ -48,7 +48,7 @@ Cả taskbar thành một cảnh thiên nhiên tràn viền: cá bơi, chim bay,
 
 ## Cài đặt
 
-`devq widget install [--start] [--reset-config]` (chạy từ WSL hoặc từ Python Windows) chép chính `widget.py` sang `%LOCALAPPDATA%\DevqWidget\taskbar_widget.py` (kèm `widget_nature.py` cạnh nó), tạo `config.json` mặc định nếu chưa có, và ghi khoá `HKCU\...\Run\DevqWidget` (chỉ tài khoản hiện tại, không cần admin). Chạy lại để cập nhật bản đã cài; `config.json` được giữ nguyên trừ khi có `--reset-config`. Nếu đang có widget chạy, lệnh đóng nó, chờ thoát hẳn rồi mở lại bản mới.
+`python3 -m devqueue install [--start] [--reset-config]` (chạy từ WSL hoặc từ Python Windows) chép chính `widget.py` sang `%LOCALAPPDATA%\DevqWidget\taskbar_widget.py` (kèm `widget_nature.py` cạnh nó), tạo `config.json` mặc định nếu chưa có, và ghi khoá `HKCU\...\Run\DevqWidget` (chỉ tài khoản hiện tại, không cần admin). Chạy lại để cập nhật bản đã cài; `config.json` được giữ nguyên trừ khi có `--reset-config`. Nếu đang có widget chạy, lệnh đóng nó, chờ thoát hẳn rồi mở lại bản mới.
 `status` xem trạng thái; `uninstall [--purge]` thoát widget, xoá khoá Run và (với `--purge`) cả thư mục cài.
 Từ WSL, lệnh được chuyển cho `python.exe` của Windows (qua `wslpath -w` và interop) vì registry và taskbar nằm ở Windows; không có `python.exe` trong PATH thì lệnh báo lỗi rõ ràng.
 
@@ -56,7 +56,7 @@ Từ WSL, lệnh được chuyển cho `python.exe` của Windows (qua `wslpath 
 
 - `tests/test_widget.py`: đếm việc, màu, GHz, CPU/RAM, cột RUN/WAIT/OUT, cấu hình, gọi WSL và việc không đánh thức WSL.
 - `tests/test_widget_nature.py`: lịch đổi cảnh, đo chỗ trống taskbar, hình học (Bézier, dải, động học chân), mô phỏng 60 giây mọi cảnh vẽ vào `Recorder` (lưu/khôi phục cân bằng, màu hợp lệ, khoá ảnh đệm băm được), hành vi từng loài, mọi loài thú × mọi dáng đi, mọi loài chim, và tách biểu tượng trên ảnh chụp tổng hợp (khoét lõi, mép mờ, bỏ ô sáng, chữ trắng thành xanh có quầng).
-- `tests/test_widget_install.py`: cài/gỡ, `devq widget`, chuyển lệnh sang Windows, và **test hợp đồng** đọc JSON thật từ `Daemon.status()` và `outside.sample()` để đổi định dạng ở devq làm test đỏ.
+- `tests/test_widget_install.py`: cài/gỡ, lối vào `python -m devqueue` và chuyển lệnh sang Windows.
 - Độ phủ nhánh 100% của gói `devqueue` vẫn giữ; phần cần Windows thật (cửa sổ GDI+, registry, `ctypes`) đánh dấu `# pragma: no cover` và chỉ kiểm bằng tay.
 
 Chưa có: tooltip, sparkline.
