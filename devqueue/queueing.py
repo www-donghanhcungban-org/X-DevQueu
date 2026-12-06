@@ -1,9 +1,9 @@
-"""A durable, fair, single-slot queue for local development jobs.
+"""A durable, fair, queue with a bounded number of slots for local development jobs.
 
 Only public job metadata is written to disk.  In particular, a submitted
 environment is never persisted, so queued jobs cannot safely resume after a
 daemon restart.  Previously active jobs require backend reconciliation before
-another job can be granted the exclusive slot.
+another job can be granted a slot (``max_active`` of them, one by default).
 """
 
 from __future__ import annotations

@@ -60,7 +60,7 @@ Mở shell cho từng phiên:
 devq session --name phien-a -- bash
 ```
 
-Trong shell đó, chạy agent hoặc công cụ của bạn. Các tác vụ nhẹ sinh ra trong nhóm sẽ dùng chung ngân sách CPU với những phiên khác. Khi một script gọi `devq run`, tác vụ nặng được bộ điều phối khởi chạy trong nhóm 70% riêng và gắn với đúng tên phiên.
+Trong shell đó, chạy agent hoặc công cụ của bạn. Các tác vụ nhẹ sinh ra trong nhóm sẽ dùng chung ngân sách CPU với những phiên khác. Khi một script gọi `devq run`, tác vụ nặng được bộ điều phối khởi chạy trong nhóm nặng riêng (mỗi tác vụ tối đa n/2−1 CPU) và gắn với đúng tên phiên.
 
 Các lệnh cấp lượt lồng nhau trong một tác vụ đang chạy dùng chung lượt hiện tại. Chúng không có thêm một ngân sách CPU hay bộ nhớ riêng. Nếu các nhánh con chạy song song, tổng của chúng vẫn chịu giới hạn của lượt đang chạy.
 
@@ -76,7 +76,7 @@ Trong hai terminal đã vào nhóm chung, gửi hai lệnh tính toán thử tro
 devq run -- python3 -c 'import time; end=time.monotonic()+5; x=0; exec("while time.monotonic()<end: x += 1")'
 ```
 
-Quan sát `devq status --watch`: chỉ một tác vụ được chạy, tác vụ còn lại chờ. Đây là phép thử thứ tự cấp lượt; chương trình một luồng này không tạo đủ tải để xác nhận trần 70% trên máy có nhiều CPU logic. Dùng workload đa luồng thực tế của project để đánh giá hiệu năng sau đó.
+Quan sát `devq status --watch`: tối đa hai tác vụ chạy song song, tác vụ thứ ba (nếu gửi thêm) chờ đến khi có chỗ trống. Đây là phép thử thứ tự cấp lượt; chương trình một luồng này không tạo đủ tải để xác nhận trần n/2−1 CPU trên máy có nhiều CPU logic. Dùng workload đa luồng thực tế của project để đánh giá hiệu năng sau đó.
 
 ## Nguồn
 
