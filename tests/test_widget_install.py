@@ -221,6 +221,7 @@ class ContractTests(unittest.TestCase):
     def test_widget_reads_real_daemon_status(self):
         with tempfile.TemporaryDirectory() as state:
             daemon = Daemon(Path(state), "plain-test", {})
+            self.addCleanup(daemon.lock_file.close)
             data = json.loads(json.dumps(daemon.status()))
         summary = widget.summarize(data)
         self.assertTrue(summary["ok"])
