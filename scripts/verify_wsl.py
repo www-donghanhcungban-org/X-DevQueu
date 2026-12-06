@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from devqueue.backend import heavy_cpu_cores
+from devqueue.backend import heavy_lane_cores
 from devqueue.common import rpc, state_directory
 from devqueue.queueing import TERMINAL_STATES
 
@@ -119,12 +119,13 @@ def main() -> int:
                 try:
                     group = cgroup_of(job["unit"])
                     cap = int((group / "memory.max").read_text())
-                    capacity = rpc(state, {"action": "status"})["policy"]["cpu_capacity"]
+                    policy = rpc(state, {"action": "status"})["policy"]
+                    capacity, slots = policy["cpu_capacity"], policy["max_heavy_jobs"]
                     heavy = cpu_quota(cgroup_of("devqueue-heavy.slice"))
                     common = cpu_quota(cgroup_of("devqueue-common.slice"))
-                    if not math.isclose(heavy, heavy_cpu_cores(capacity), rel_tol=0.01, abs_tol=0.001):
-                        raise RuntimeError("Trần CPU của nhóm nặng không khớp n/2-1 nhân.")
-                    if not math.isclose(common, capacity - heavy_cpu_cores(capacity), rel_tol=0.01, abs_tol=0.001):
+                    if not math.isclose(heavy, heavy_lane_cores(capacity, slots), rel_tol=0.01, abs_tol=0.001):
+                        raise RuntimeError("Trần CPU của nhóm nặng không khớp slot × (n/2-1) nhân.")
+                    if not math.isclose(common, capacity - heavy_lane_cores(capacity, slots), rel_tol=0.01, abs_tol=0.001):
                         raise RuntimeError("Trần CPU của nhóm chung không khớp phần còn lại.")
                     if cap != 64 * 1024**2:
                         raise RuntimeError("MemoryMax không khớp ngân sách đã xin.")

@@ -103,8 +103,8 @@ Lệnh CLI khi đó nằm ở `$HOME/tools/devqueue-install/bin/devq`. Dùng cù
 Phép kiểm tra tạo một tác vụ ngắn xin 64 MiB bộ nhớ, rồi đọc trực tiếp các tệp cgroup do kernel cung cấp. Nó xác nhận:
 
 - Phiên chung được khởi chạy từ chính terminal gọi trình cài, đi vào đúng cgroup và nhận đúng tên phiên.
-- CPU của nhóm nặng có trần n/2−1 nhân (tối thiểu 1, không quá n/2).
-- Tổng nhóm chung có trần phần còn lại khi tác vụ nặng đang chạy.
+- Nhóm nặng có trần bằng số chỗ × (n/2−1) nhân; mỗi tác vụ có trần n/2−1 nhân (tối thiểu 1, không quá n/2).
+- Tổng nhóm chung có trần phần còn lại của máy khi tác vụ nặng đang chạy.
 - `MemoryMax` của tác vụ đúng ngân sách đã xin.
 - Tác vụ hoàn tất thành công và nhóm chung trở lại trần CPU 100%.
 

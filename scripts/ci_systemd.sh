@@ -79,7 +79,6 @@ cleanup() {
     trap - EXIT INT TERM
     set +e
     collect_diagnostics
-    [[ -z "${owned_config:-}" ]] || rm -f -- "$owned_config"
     if [[ "$owned_service" == 1 && -x "$devq" ]]; then
         "$devq" --state-dir "$state_dir" service-uninstall
         if [[ $? != 0 && "$result" == 0 ]]; then result=1; fi
@@ -133,14 +132,6 @@ if [[ "$existing_service" != not-found ]]; then
     exit 1
 fi
 owned_service=1
-# The acceptance flows below assert strictly sequential heavy jobs, so pin the
-# daemon to one slot here; the default of two is covered by unit tests.
-config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/devqueue"
-if [[ ! -e "$config_dir/config.json" ]]; then
-    mkdir -p "$config_dir"
-    printf '{"max_heavy_jobs": 1}\n' > "$config_dir/config.json"
-    owned_config="$config_dir/config.json"
-fi
 # Exercise the actual deployment path, including its doctor, user service,
 # readiness check, and verify_wsl.py kernel checks. A repeat setup must reuse
 # the idle deployment without restarting the daemon.

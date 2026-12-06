@@ -20,7 +20,7 @@ from .resources import parse_size
 
 def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(
-        prog="devq", description="Fair heavy-job queue for Ubuntu/WSL: up to 2 heavy jobs share n/2-1 CPUs."
+        prog="devq", description="Fair heavy-job queue for Ubuntu/WSL: up to 2 heavy jobs, n/2-1 CPUs each."
     )
     result.add_argument("--version", action="version", version=f"DevQueue {__version__}")
     result.add_argument("--state-dir", help="Queue state directory; shared by all participating sessions.")

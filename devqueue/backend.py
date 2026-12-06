@@ -229,22 +229,27 @@ MAX_HEAVY_JOBS = 2
 
 
 def heavy_cpu_cores(capacity: float) -> float:
-    """CPU cores for the whole heavy lane: n/2 - 1, at least 1, never above half of n."""
+    """CPU cores for ONE heavy job: n/2 - 1, at least 1, never above half of n."""
     return min(max(capacity / 2 - 1, 1.0), capacity / 2)
 
 
-def heavy_cpu_fraction(capacity: float) -> float:
-    return heavy_cpu_cores(capacity) / capacity
+def heavy_lane_cores(capacity: float, slots: int = MAX_HEAVY_JOBS) -> float:
+    """Cores for the whole heavy lane: one job's share per slot, always leaving common work some CPU."""
+    return min(slots * heavy_cpu_cores(capacity), max(capacity / 2, capacity - 1))
 
 
-def _job_environment(job: Any, state_dir: Path, capacity: float, slots: int = MAX_HEAVY_JOBS) -> dict[str, str]:
+def heavy_cpu_fraction(capacity: float, slots: int = MAX_HEAVY_JOBS) -> float:
+    return heavy_lane_cores(capacity, slots) / capacity
+
+
+def _job_environment(job: Any, state_dir: Path, capacity: float) -> dict[str, str]:
     env = dict(job.env)
     env.update({
         "DEVQUEUE_JOB_ID": str(job.id),
         "DEVQUEUE_SESSION": str(job.session),
         "DEVQUEUE_STATE_DIR": str(state_dir),
-        "DEVQUEUE_CPU_BUDGET": f"{heavy_cpu_cores(capacity) / slots:g}",
-        "DEVQUEUE_WORKERS": str(max(1, math.floor(heavy_cpu_cores(capacity) / slots))),
+        "DEVQUEUE_CPU_BUDGET": f"{heavy_cpu_cores(capacity):g}",
+        "DEVQUEUE_WORKERS": str(max(1, math.floor(heavy_cpu_cores(capacity)))),
     })
     return env
 
@@ -327,6 +332,7 @@ class SystemdBackend:
         self._active = False
         self._holders = 0
         self._slot_lock = threading.Lock()
+        self.slots = int(self.config.get("max_heavy_jobs", MAX_HEAVY_JOBS))
         self.warnings: list[str] = []
         self._user_root: Path | None = None
         self._launchers: dict[str, subprocess.Popen] = {}
@@ -538,7 +544,7 @@ class SystemdBackend:
         if not self._ready:
             self.ensure_ready()
         self.assert_idle()
-        heavy = heavy_cpu_fraction(self.cpu_capacity)
+        heavy = heavy_cpu_fraction(self.cpu_capacity, self.slots)
         common = 1.0 - heavy
         try:
             self._set(HEAVY_SLICE, f"CPUQuota={self._quota(heavy)}")
@@ -578,10 +584,10 @@ class SystemdBackend:
         command = [self.systemd_run, "--user", "--scope", "--quiet", "--collect",
                    f"--unit={unit}", f"--slice={HEAVY_SLICE}",
                    f"--property=MemoryMax={int(memory_bytes)}",
+                   f"--property=CPUQuota={self._quota(heavy_cpu_cores(self.cpu_capacity) / self.cpu_capacity)}",
                    f"--property=TasksMax={int(self.config.get('tasks_max', 4096))}",
                    "--", sys.executable, "-I", "-c", _EXEC_HELPER]
-        env = _job_environment(job, self.state_dir, self.cpu_capacity,
-                               int(self.config.get("max_heavy_jobs", MAX_HEAVY_JOBS)))
+        env = _job_environment(job, self.state_dir, self.cpu_capacity)
         env["DEVQUEUE_BACKEND"] = self.name
         env["DEVQUEUE_MEMORY_BYTES"] = str(memory_bytes)
         env[_ARGV_ENV] = json.dumps(job.command, ensure_ascii=False)
@@ -746,7 +752,7 @@ class SystemdBackend:
             return {}
 
     def status(self) -> dict[str, Any]:
-        heavy_percent = round(heavy_cpu_fraction(self.cpu_capacity) * 100, 3)
+        heavy_percent = round(heavy_cpu_fraction(self.cpu_capacity, self.slots) * 100, 3)
         expected = {"heavy": heavy_percent, "common": round(100 - heavy_percent, 3) if self._active else 100}
         actual: dict[str, float | None] = {"heavy": None, "common": None}
         if self._ready:
@@ -769,7 +775,8 @@ class SystemdBackend:
         )
         return {"backend": self.name, "enforcement": True, "cpu_capacity": self.cpu_capacity,
                 "heavy_cpu_percent": expected["heavy"], "common_cpu_percent": expected["common"],
-                "max_heavy_jobs": MAX_HEAVY_JOBS,
+                "max_heavy_jobs": self.slots,
+                "heavy_job_cpu_cores": heavy_cpu_cores(self.cpu_capacity),
                 "expected_cpu_percent": expected, "actual_cpu_percent": actual,
                 "quota_verified": verified, "quota_verified_groups": verified_groups,
                 "active": self._active,
@@ -838,8 +845,7 @@ class PlainBackend:
     def start_job(self, job: Any, memory_bytes: int) -> subprocess.Popen:
         if not self._active:
             raise BackendError("The test slot must be acquired before a job is launched")
-        env = _job_environment(job, self.state_dir, self.cpu_capacity,
-                               int(self.config.get("max_heavy_jobs", MAX_HEAVY_JOBS)))
+        env = _job_environment(job, self.state_dir, self.cpu_capacity)
         env["DEVQUEUE_BACKEND"] = self.name
         env["DEVQUEUE_MEMORY_BYTES"] = str(memory_bytes)
         env["DEVQUEUE_TEST_MODE"] = "1"

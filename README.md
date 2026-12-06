@@ -1,4 +1,4 @@
-# X-DevQueu — hàng đợi test/build cho Ubuntu WSL: tối đa 2 tác vụ nặng, CPU n/2−1
+# X-DevQueu — hàng đợi test/build cho Ubuntu WSL: tối đa 2 tác vụ nặng, mỗi tác vụ n/2−1 CPU
 
 [![Tests](https://github.com/www-donghanhcungban-org/X-DevQueu/actions/workflows/tests.yml/badge.svg)](https://github.com/www-donghanhcungban-org/X-DevQueu/actions/workflows/tests.yml)
 
@@ -32,18 +32,18 @@ Xem [chế độ tự động, danh sách lệnh và giới hạn tích hợp](d
 
 DevQueue dành cho các phiên lập trình chạy trong **cùng một tài khoản Ubuntu trên WSL 2**. Các tác vụ nặng đăng ký trước khi chạy, đợi đến lượt, rồi chạy trong một nhóm tiến trình riêng. Editor, terminal và agent của những phiên khác vẫn hoạt động trong nhóm chung.
 
-## Chính sách tài nguyên: CPU n/2−1, tối đa 2 tác vụ nặng, RAM 70/30
+## Chính sách tài nguyên: mỗi tác vụ n/2−1 CPU, tối đa 2 tác vụ nặng, RAM 70/30
 
 | Trạng thái | CPU của tác vụ nặng | CPU của tổng nhóm chung | Xét cấp RAM |
 | --- | --- | --- | --- |
-| Có tác vụ nặng đang chạy | Cả nhóm nặng tối đa **n/2 − 1** nhân (n là số CPU logic) | Phần còn lại, tối đa **n − (n/2 − 1)** nhân | Ngân sách **70% nặng / 30% chung** sau dự phòng |
+| Có tác vụ nặng đang chạy | **Mỗi tác vụ** tối đa **n/2 − 1** nhân (n là số CPU logic); cả nhóm nặng tối đa 2 × (n/2 − 1) | Phần còn lại của máy | Ngân sách **70% nặng / 30% chung** sau dự phòng |
 | Không có tác vụ nặng đang chạy | Không chiếm lượt | Tối đa **100%** | Nhóm chung dùng ngân sách khả dụng **100%** |
 
-Mỗi thời điểm có **tối đa 2 tác vụ nặng chạy song song** (cấu hình `max_heavy_jobs` trong `config.json`, mặc định 2; đặt 1 để chạy tuần tự). Hai tác vụ dùng chung trần CPU của nhóm nặng. Lượt tiếp theo được chọn công bằng giữa các phiên; trong một phiên, tác vụ giữ thứ tự gửi. Tác vụ đang chạy tiếp tục đến khi xong, lỗi, bị hủy hoặc hết thời gian cho phép. DevQueue không chia nhỏ một lượt thành các khoảng dừng/chạy liên tục.
+Mỗi thời điểm có **tối đa 2 tác vụ nặng chạy song song** (cấu hình `max_heavy_jobs` trong `config.json`, mặc định 2; đặt 1 để chạy tuần tự). Mọi tác vụ nặng vào hàng đợi đều lần lượt được cấp phát; khi cả hai chỗ đang bận, tác vụ sau chờ đến khi một chỗ trống. Lượt tiếp theo được chọn công bằng giữa các phiên; trong một phiên, tác vụ giữ thứ tự gửi. Tác vụ đang chạy tiếp tục đến khi xong, lỗi, bị hủy hoặc hết thời gian cho phép. DevQueue không chia nhỏ một lượt thành các khoảng dừng/chạy liên tục.
 
 Quy tắc được xét theo **cả hai tài nguyên**: chỉ cấp lượt khi có lượt CPU và đủ ngân sách RAM. Điều kiện nào chặn trước thì tác vụ chờ điều kiện đó. RAM của các phiên đang chạy không bị cắt để ép nhường cho một yêu cầu mới.
 
-Với CPU, đây là **trần thời gian CPU**, tính trên năng lực CPU mà tiến trình điều phối thấy trong WSL. Công thức nhân cho nhóm nặng là `n/2 − 1`, tối thiểu 1 và không quá `n/2`. Ví dụ, với 20 CPU logic, nhóm nặng có trần 9 CPU và nhóm chung 11 CPU; với 8 CPU, nhóm nặng 3 CPU và nhóm chung 5 CPU. Mỗi tác vụ nhận biến `DEVQUEUE_WORKERS` bằng một nửa trần nhóm nặng (tối thiểu 1). Một chương trình chỉ dùng được một luồng vẫn chỉ có thể sử dụng năng lực mà chương trình đó khai thác được.
+Với CPU, đây là **trần thời gian CPU**, tính trên năng lực CPU mà tiến trình điều phối thấy trong WSL. Mỗi tác vụ nặng có trần `n/2 − 1` nhân (tối thiểu 1, không quá `n/2`), đặt thẳng trên nhóm tiến trình của tác vụ. Nhóm nặng có trần bằng số chỗ nhân trần mỗi tác vụ, nhưng luôn chừa CPU cho nhóm chung. Ví dụ, với 20 CPU logic, mỗi tác vụ 9 CPU, nhóm nặng 18 CPU và nhóm chung 2 CPU; với 8 CPU, mỗi tác vụ 3 CPU, nhóm nặng 6 và nhóm chung 2. Mỗi tác vụ nhận `DEVQUEUE_WORKERS` bằng phần nguyên của trần của nó (tối thiểu 1). Một chương trình chỉ dùng được một luồng vẫn chỉ có thể sử dụng năng lực mà chương trình đó khai thác được.
 
 Trong lúc có tác vụ nặng, trần CPU của nhóm nặng vẫn được giữ ngay cả khi nhóm chung đang rảnh. Khi lượt nặng kết thúc và nhóm tiến trình của nó đã được dọn, nhóm chung trở lại 100%.
 

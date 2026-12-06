@@ -84,6 +84,17 @@ class SystemdPolicyTests(unittest.TestCase):
                 self.assertLessEqual(actual, requested)
                 self.assertLess(requested - actual, Decimal("0.01"))
 
+    def test_each_heavy_job_gets_half_the_cpus_minus_one(self):
+        cases = {1: 0.5, 2: 1.0, 3: 1.0, 4: 1.0, 8: 3.0, 16: 7.0, 20: 9.0}
+        for capacity, cores in cases.items():
+            self.assertEqual(backend.heavy_cpu_cores(capacity), cores, capacity)
+        # The lane holds one share per slot but always leaves common work some CPU.
+        self.assertEqual(backend.heavy_lane_cores(20, 2), 18.0)
+        self.assertEqual(backend.heavy_lane_cores(20, 1), 9.0)
+        self.assertEqual(backend.heavy_lane_cores(2, 2), 1.0)
+        self.assertEqual(backend.heavy_lane_cores(1, 2), 0.5)
+        self.assertAlmostEqual(backend.heavy_cpu_fraction(20), 0.9)
+
     def test_status_exposes_recovery_mismatch_without_claiming_common_one_hundred(self):
         instance = backend.SystemdBackend(Path("/tmp/devqueue-test"))
         instance._ready = True
@@ -92,7 +103,7 @@ class SystemdPolicyTests(unittest.TestCase):
         with patch.object(backend, "_read", side_effect=["700000 100000", "300000 100000"]):
             status = instance.status()
         self.assertEqual(status["common_cpu_percent"], 100)  # Existing API: expected mode.
-        self.assertEqual(status["expected_cpu_percent"], {"heavy": 40.0, "common": 100})
+        self.assertEqual(status["expected_cpu_percent"], {"heavy": 80.0, "common": 100})
         self.assertEqual(status["actual_cpu_percent"], {"heavy": 70.0, "common": 30.0})
         self.assertFalse(status["quota_verified"])
 
@@ -127,11 +138,11 @@ class SystemdPolicyTests(unittest.TestCase):
         instance._active = True
         instance.cpu_capacity = 10
         instance._group = Mock(return_value=Path("/not-read"))
-        with patch.object(backend, "_read", side_effect=["400000 100000", "600000 100000"]):
+        with patch.object(backend, "_read", side_effect=["800000 100000", "200000 100000"]):
             status = instance.status()
         self.assertTrue(status["quota_verified"])
         self.assertEqual(status["quota_verified_groups"], ["heavy", "common"])
-        with patch.object(backend, "_read", side_effect=["max 100000", "600000 100000"]):
+        with patch.object(backend, "_read", side_effect=["max 100000", "200000 100000"]):
             self.assertFalse(instance.status()["quota_verified"])
 
     def test_policy_is_aggregate_seventy_thirty_then_common_one_hundred(self):
@@ -144,9 +155,9 @@ class SystemdPolicyTests(unittest.TestCase):
         instance.enter_heavy()
         self.assertTrue(instance._active)
         self.assertEqual(instance._set.call_args_list[0].args,
-                         (backend.HEAVY_SLICE, "CPUQuota=700.00%"))
+                         (backend.HEAVY_SLICE, "CPUQuota=1400.00%"))
         self.assertEqual(instance._set.call_args_list[1].args,
-                         (backend.COMMON_SLICE, "CPUQuota=900.00%"))
+                         (backend.COMMON_SLICE, "CPUQuota=200.00%"))
         calls = len(instance._set.call_args_list)
         instance.enter_heavy()  # second heavy job shares the lane; no new quota writes
         self.assertEqual(len(instance._set.call_args_list), calls)
