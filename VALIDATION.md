@@ -7,7 +7,7 @@ Kết quả kiểm thử được gắn với **commit cụ thể** trong [GitHu
 | Bước | Kiểm tra | Môi trường |
 | --- | --- | --- |
 | `unittest` | Hàng đợi, ngân sách RAM, tiến trình con thật, daemon/CLI qua socket, phục hồi, bộ thiết lập và đóng gói | Ubuntu 24.04, Python 3.10 và 3.12 |
-| `kernel-enforcement` | Cài qua helper thật, cài lặp lại không restart, CPU 70/30 rồi 100, MemoryMax, common scope lồng nhau, heavy job lồng nhau, hai lượt không chồng nhau | Ubuntu 24.04 với systemd user manager và cgroups v2 thật |
+| `kernel-enforcement` | Cài qua helper thật, cài lặp lại không restart, CPU mỗi tác vụ n/2−1 (nhóm nặng 2 × n/2−1) rồi chung 100, MemoryMax, common scope lồng nhau, heavy job lồng nhau, hai lượt chạy song song và lượt thứ ba phải chờ | Ubuntu 24.04 với systemd user manager và cgroups v2 thật |
 | `release` | Tạo ZIP/TAR.GZ từ đúng Git commit; kiểm checksum, đủ tệp và cài vào đường dẫn có khoảng trắng | Ubuntu 24.04, prefix tạm |
 
 Job kiểm chứng kernel không dùng backend `plain-test`, không thay controller bằng mock và không bỏ qua bước enforcement nếu thiếu quyền. Nếu một gate thất bại, gói mới không được phát hành. Kết quả và diagnostics nằm trong workflow run tương ứng.
@@ -53,4 +53,4 @@ Verifier trước hết khởi chạy một phiên chung từ chính terminal đ
 
 ## Giới hạn của cam kết RAM
 
-70/30 là ngân sách khi xét cấp lượt và trần của tác vụ nặng mới. RAM được xét từ `MemAvailable`, giới hạn/headroom cgroup, lượng dùng nhóm chung và phần dự phòng. DevQueue không thu hồi hoặc hạ hạn mức RAM của phiên đang chạy. Điều đó không đồng nghĩa giữ cứng tỷ lệ RAM thực dùng từng thời điểm khi nhóm chung hoặc chương trình ngoài phạm vi quản lý tăng bộ nhớ. Không cấp vượt số đo khả dụng tại thời điểm xét lượt cũng không bảo đảm toàn hệ thống sẽ không bao giờ thiếu RAM.
+RAM 70/30 là ngân sách khi xét cấp lượt và trần của tác vụ nặng mới. RAM được xét từ `MemAvailable`, giới hạn/headroom cgroup, lượng dùng nhóm chung và phần dự phòng. DevQueue không thu hồi hoặc hạ hạn mức RAM của phiên đang chạy. Điều đó không đồng nghĩa giữ cứng tỷ lệ RAM thực dùng từng thời điểm khi nhóm chung hoặc chương trình ngoài phạm vi quản lý tăng bộ nhớ. Không cấp vượt số đo khả dụng tại thời điểm xét lượt cũng không bảo đảm toàn hệ thống sẽ không bao giờ thiếu RAM.

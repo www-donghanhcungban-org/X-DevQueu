@@ -513,7 +513,7 @@ class SystemdBackend:
         self._set(PARENT_SLICE, "CPUAccounting=yes")
         self._set(HEAVY_SLICE, "CPUWeight=700", "MemoryAccounting=yes", "TasksAccounting=yes")
         self._set(COMMON_SLICE, "CPUWeight=300", "MemoryAccounting=yes")
-        # A common-session launch must not reset a heavy job's live 70/30 policy.
+        # A common-session launch must not reset a heavy job's live CPU policy.
         for unit in (COMMON_SLICE, HEAVY_SLICE):
             path = self._group(unit)
             if not path or not (path / "cpu.max").is_file():
