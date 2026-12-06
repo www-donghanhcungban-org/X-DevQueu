@@ -51,6 +51,17 @@ class BypassTests(unittest.TestCase):
             cli._print_status(status)
         self.assertIn("COORDINATION OFF", out.getvalue())
 
+    def test_status_json_reports_bypass_when_daemon_down(self):
+        set_bypass(self.state, True)
+        with mock.patch("sys.stdout", io.StringIO()) as out, mock.patch("sys.stderr", io.StringIO()) as err:
+            code = cli.main(["--state-dir", str(self.state), "status", "--json"])
+        self.assertEqual(code, 1)
+        self.assertIn("DevQueue is not running", err.getvalue())  # setup_wsl.py relies on this
+        self.assertIs(json.loads(out.getvalue())["bypass"], True)
+        with mock.patch("sys.stderr", io.StringIO()) as err:
+            self.assertEqual(cli.main(["--state-dir", str(self.state), "status"]), 1)
+        self.assertIn("not running", err.getvalue())
+
     def test_hook_allows_when_off(self):
         config = {"enabled": True, "state_dir": str(self.state)}
         payload = {"tool_input": {"command": "scripts/dev-task.sh gate-fast"}}

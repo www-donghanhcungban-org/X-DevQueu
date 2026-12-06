@@ -269,7 +269,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.action in ("off", "on"):
             set_bypass(state, args.action == "off")
-            print("Coordination OFF: commands run directly, nothing is queued." if args.action == "off"
+            print("Coordination OFF: commands run directly, nothing is queued. CPU/RAM limits and the agent-hook "
+                  "guard are disabled until 'devq on'." if args.action == "off"
                   else "Coordination ON: heavy commands go through the queue again.")
             return 0
         if args.action == "outside":
@@ -307,7 +308,15 @@ def main(argv: list[str] | None = None) -> int:
             return backend_class(state, load_config()).run_common(args.name, _command(args.command))
         if args.action == "status":
             while True:
-                data = rpc(state, {"action": "status"})
+                try:
+                    data = rpc(state, {"action": "status"})
+                except RuntimeError as exc:
+                    if not args.json:
+                        raise
+                    # Daemon down: the widget still needs to know whether coordination is off.
+                    print(json.dumps({"error": str(exc), "bypass": bypass_enabled(state)}, ensure_ascii=False))
+                    print(f"devq: {exc}", file=sys.stderr)  # scripts/setup_wsl.py matches this text
+                    return 1
                 data["bypass"] = bypass_enabled(state)
                 outside_data = None
                 if args.outside:

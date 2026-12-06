@@ -96,7 +96,8 @@ def summarize(data: object) -> dict:
     """Đếm việc và đọc tài nguyên từ `devq status --json`; dữ liệu lạ thì coi là lỗi."""
     jobs = data.get("jobs") if isinstance(data, dict) else None
     if not isinstance(jobs, list):
-        return {"ok": False, "running": 0, "queued": 0, "count": 0}
+        return {"ok": False, "running": 0, "queued": 0, "count": 0,
+                "bypass": isinstance(data, dict) and data.get("bypass") is True}
     states = [j.get("state") for j in jobs if isinstance(j, dict)]
     running, queued = sum(s in ACTIVE for s in states), sum(s == "queued" for s in states)
     policy = data.get("policy") if isinstance(data.get("policy"), dict) else {}

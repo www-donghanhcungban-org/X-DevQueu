@@ -91,6 +91,14 @@ devq auto rule import examples/auto-rules.json               # gộp bộ rule d
 devq status --outside                                        # thêm CPU của tiến trình ngoài hàng đợi
 ```
 
+## Tắt tạm điều phối
+
+`devq off` tạo cờ `bypass` trong state-dir: `devq run`, shim auto và hook agent chạy lệnh thẳng, không xếp hàng. `devq on` xóa cờ. Widget Windows có mục menu tương ứng.
+
+- Khi tắt, không còn giới hạn CPU/RAM và giới hạn hai tác vụ nặng song song. Hook agent cũng ngừng chặn, và agent có thể tự chạy `devq off`.
+- Cờ không tự hết hạn. Quên `devq on` thì điều phối tắt mãi; `devq status` hiện dòng `COORDINATION OFF` và widget hiện "Bật điều phối (đang tắt)", kể cả khi daemon đã dừng.
+- `devq off` ghi vào state-dir mặc định hoặc `DEVQUEUE_STATE_DIR`. Nếu auto dùng `--state-dir` khác, chạy `devq --state-dir <thư mục> off`.
+
 Thêm/xóa lặp lại là no-op. Cách thủ công dưới đây vẫn dùng được.
 
 Cấu hình mặc định là `~/.config/devqueue/auto.json` hoặc `devqueue/auto.json` dưới `XDG_CONFIG_HOME`. Giữ các khóa ứng dụng đang có và thêm vào danh sách `rules`, ví dụ:

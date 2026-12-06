@@ -117,6 +117,10 @@ class ResourceTests(unittest.TestCase):
         failed = widget.boxes(widget.summarize({"jobs": []}), None, outside={"ok": False, "processes": 0, "cpu": 0.0})
         self.assertEqual(failed[2][2][1], "--")
 
+    def test_summarize_keeps_bypass_when_daemon_down(self):
+        self.assertTrue(widget.summarize({"error": "x", "bypass": True})["bypass"])
+        self.assertFalse(widget.summarize(None)["bypass"])
+
     def test_set_coordination_runs_devq_on_off_and_survives_failures(self):
         with mock.patch.object(widget.subprocess, "run", side_effect=[RUNNING, mock.Mock(returncode=0)]) as run:
             self.assertTrue(widget.set_coordination(widget.DEFAULTS, False))
