@@ -307,13 +307,15 @@ class Daemon:
             self.execute(job, memory)
         except Exception as exc:
             # Never let a worker thread die silently while it holds a heavy slot.
-            self.fatal_error = f"Execution thread failed: {exc}"
+            message = f"Execution thread failed: {exc}"
             owns_resources = job.id in self.held or job.id in self.active_procs
+            if owns_resources:  # only a stranded slot is a daemon-level fault worth reporting indefinitely
+                self.fatal_error = message
             try:
                 if owns_resources:  # keep the slot until cleanup is verified
-                    self.store.update_job(job.id, state="blocked", error=self.fatal_error)
+                    self.store.update_job(job.id, state="blocked", error=message)
                 else:  # nothing is held: record the real result if execute already had one
-                    state, code, error = self.outcomes.get(job.id, ("failed", 125, self.fatal_error))
+                    state, code, error = self.outcomes.get(job.id, ("failed", 125, message))
                     self.store.update_job(job.id, state=state, exit_code=code, error=error, finished_at=time.time())
             except Exception as persist:  # the slot stays held until restart reconciliation; leave a trace
                 diag.record(self.state_dir, "daemon_error", error=f"Could not record job {job.id}: {persist}")

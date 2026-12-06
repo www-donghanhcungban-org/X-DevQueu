@@ -141,8 +141,9 @@ class ServerGuardTests(unittest.TestCase):
         daemon.state_dir = self.root
         with mock.patch.object(daemon, "execute", side_effect=OSError("disk full")):
             daemon._run_execution(job, 512 * MIB)
-        self.assertIn("disk full", daemon.fatal_error)
+        self.assertEqual(daemon.fatal_error, "")  # nothing was stranded, so no daemon-level fault is reported
         self.assertEqual((job.state, job.exit_code), ("failed", 125))  # nothing acquired: nothing to reconcile
+        self.assertIn("disk full", job.error)
         self.assertNotIn(job.id, daemon.in_flight)
         job2 = daemon.store.add_job("B", ["true"], str(self.root), {}, 512 * MIB)
         daemon.store.next_job()
@@ -150,11 +151,12 @@ class ServerGuardTests(unittest.TestCase):
         with mock.patch.object(daemon, "execute", side_effect=OSError("disk full")):
             daemon._run_execution(job2, 512 * MIB)
         self.assertEqual(job2.state, "blocked")
+        self.assertIn("disk full", daemon.fatal_error)  # a stranded slot is a daemon-level fault
         # Even persistence failing while recording must not escape the thread.
         daemon.fatal_error = ""
         with mock.patch.object(daemon, "execute", side_effect=OSError("disk full")), \
                 mock.patch.object(daemon.store, "update_job", side_effect=OSError("still full")):
-            daemon._run_execution(job, 512 * MIB)
+            daemon._run_execution(job2, 512 * MIB)
         self.assertIn("disk full", daemon.fatal_error)
 
     def test_finished_job_keeps_its_real_result_when_only_the_final_write_fails(self) -> None:

@@ -638,8 +638,8 @@ class SystemdBackend:
                 if value:
                     group = CGROUP_ROOT / value.lstrip("/")
                     maximum = _read(group / "memory.max")
-                    if maximum is None and proc.poll() is not None:
-                        break
+                    if maximum is None and (proc.poll() is not None or not group.exists()):
+                        break  # the job already finished and systemd removed its cgroup
                     if maximum != str(int(memory_bytes)):
                         raise BackendError("The job's memory limit could not be verified")
                     self._verify_job_cpu(group, proc)
@@ -654,8 +654,8 @@ class SystemdBackend:
 
     def _verify_job_cpu(self, group: Path, proc: subprocess.Popen) -> None:
         value = _read(group / "cpu.max")
-        if value is None and proc.poll() is not None:
-            return  # a very short job already exited and took its cgroup with it
+        if value is None and (proc.poll() is not None or not group.exists()):
+            return  # a very short job already finished; its cgroup can vanish before the launcher is reaped
         try:
             amount, period = (value or "").split()
             actual = int(amount) / int(period)

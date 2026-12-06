@@ -602,6 +602,20 @@ class StartJobTests(Base):
         result, proc = self.start([None, 0], maximum=str(self.page), cpu=None)
         self.assertIs(result, proc)
 
+    def test_cpu_limit_is_not_demanded_once_the_cgroup_is_gone_even_if_the_launcher_is_not_reaped(self):
+        proc = Mock()
+        proc.poll.return_value = None
+        gone = self.temp / "cg" / "vanished"  # never created: systemd already removed it
+        self.assertIsNone(self.instance._verify_job_cpu(gone, proc))
+        present = self.temp / "cg" / "present"
+        present.mkdir(parents=True)  # the cgroup is alive but exposes no cpu.max: that is a real failure
+        with self.assertRaisesRegex(ERR, "CPU limit could not be verified"):
+            self.instance._verify_job_cpu(present, proc)
+
+    def test_memory_limit_is_not_demanded_once_the_cgroup_is_gone(self):
+        result, proc = self.start(seq(None))  # no cgroup directory at all and the launcher still looks alive
+        self.assertIs(result, proc)
+
     def test_wrong_job_cpu_limit_cleans_up(self):
         with self.assertRaisesRegex(ERR, "differs from its n/2-1 share"):
             self.start(seq(None), maximum=str(self.page), cpu="12345 100000")
