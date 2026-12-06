@@ -547,7 +547,7 @@ class StartJobTests(Base):
         self.page = int(os.sysconf("SC_PAGE_SIZE"))
         self.job = make_job(self.temp)
 
-    def start(self, poll, props=None, clock=None, maximum=None, record=None):
+    def start(self, poll, props=None, clock=None, maximum=None, record=None, cpu="default"):
         proc = Mock(pid=4321)
         proc.poll.side_effect = poll
         self.instance._record_launcher = record or Mock()
@@ -556,6 +556,10 @@ class StartJobTests(Base):
         root = self.temp / "cg"
         if maximum is not None:
             write(root / "job" / "memory.max", maximum)
+            if cpu == "default":
+                cpu = f"{int(backend.heavy_cpu_cores(self.instance.cpu_capacity) * 100000)} 100000"
+            if cpu is not None:
+                write(root / "job" / "cpu.max", cpu)
         with patch.object(backend, "CGROUP_ROOT", root), patch.object(backend, "time", clock or fake_time()), \
                 patch.object(backend.subprocess, "Popen", return_value=proc), patch.object(os, "write", return_value=1):
             return self.instance.start_job(self.job, self.page), proc
@@ -585,6 +589,19 @@ class StartJobTests(Base):
     def test_scope_verified_after_waiting(self):
         result, proc = self.start(seq(None), props=seq({}, {"ControlGroup": "/job"}), maximum=str(self.page))
         self.assertIs(result, proc)
+
+    def test_missing_or_unreadable_job_cpu_limit_cleans_up(self):
+        for cpu in (None, "max 100000", "garbage"):
+            with self.subTest(cpu=cpu):
+                self.instance.cleanup_job = Mock()
+                with self.assertRaisesRegex(ERR, "CPU limit could not be verified"):
+                    self.start(seq(None), maximum=str(self.page), cpu=cpu)
+                self.instance.cleanup_job.assert_called_once()
+
+    def test_wrong_job_cpu_limit_cleans_up(self):
+        with self.assertRaisesRegex(ERR, "differs from its n/2-1 share"):
+            self.start(seq(None), maximum=str(self.page), cpu="12345 100000")
+        self.instance.cleanup_job.assert_called_once()
 
     def test_memory_mismatch_cleans_up(self):
         with self.assertRaisesRegex(ERR, "could not be verified"):

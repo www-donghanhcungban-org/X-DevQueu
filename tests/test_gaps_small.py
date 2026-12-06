@@ -157,7 +157,7 @@ class QueueGapTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Invalid job state"):
             self.store.update_job(first.id, state="bogus")
         self.store.update_job(first.id, state="running")
-        with self.assertRaisesRegex(RuntimeError, "exclusive slot"):
+        with self.assertRaisesRegex(RuntimeError, "heavy slot"):
             self.store.update_job(second.id, state="running")
 
 

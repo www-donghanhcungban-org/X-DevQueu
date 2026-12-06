@@ -47,6 +47,7 @@ class ServerGuardTests(unittest.TestCase):
         daemon.fatal_error = ""
         daemon.active_procs = {}
         daemon.executions = set()
+        daemon.in_flight = set()
         daemon.max_heavy = 1
         return daemon
 
@@ -118,6 +119,45 @@ class ServerGuardTests(unittest.TestCase):
         self.assertEqual((job.state, job.exit_code), ("cancelled", 130))
         self.assertIsNotNone(job.finished_at)
         self.assertFalse(daemon.store.has_running())
+
+    def test_failed_enter_heavy_never_releases_another_jobs_hold(self) -> None:
+        daemon = self.bare_daemon()
+        job = daemon.store.add_job("A", ["true"], str(self.root), {}, 512 * MIB)
+        daemon.store.next_job()
+        daemon.backend.enter_heavy.side_effect = RuntimeError("heavy slice not idle")
+        daemon.execute(job, 512 * MIB)
+        daemon.backend.leave_heavy.assert_not_called()
+        self.assertEqual(job.state, "failed")
+
+    def test_execution_thread_failure_is_recorded_and_keeps_the_slot_blocked(self) -> None:
+        daemon = self.bare_daemon()
+        job = daemon.store.add_job("A", ["true"], str(self.root), {}, 512 * MIB)
+        daemon.store.next_job()
+        daemon.in_flight.add(job.id)
+        daemon.state_dir = self.root
+        with mock.patch.object(daemon, "execute", side_effect=OSError("disk full")):
+            daemon._run_execution(job, 512 * MIB)
+        self.assertIn("disk full", daemon.fatal_error)
+        self.assertEqual(job.state, "blocked")
+        self.assertNotIn(job.id, daemon.in_flight)
+        # Even persistence failing while recording must not escape the thread.
+        daemon.fatal_error = ""
+        with mock.patch.object(daemon, "execute", side_effect=OSError("disk full")), \
+                mock.patch.object(daemon.store, "update_job", side_effect=OSError("still full")):
+            daemon._run_execution(job, 512 * MIB)
+        self.assertIn("disk full", daemon.fatal_error)
+
+    def test_memory_budget_is_split_only_among_jobs_that_are_or_will_be_running(self) -> None:
+        daemon = self.bare_daemon()
+        daemon.max_heavy = 2
+        daemon.store.max_active = 2
+        self.assertEqual(daemon.memory_slots(), 1)  # nothing queued: never below one
+        daemon.store.add_job("A", ["true"], str(self.root), {}, None)
+        self.assertEqual(daemon.memory_slots(), 1)  # a lone job may use the whole budget
+        daemon.store.add_job("B", ["true"], str(self.root), {}, None)
+        self.assertEqual(daemon.memory_slots(), 2)
+        daemon.store.add_job("C", ["true"], str(self.root), {}, None)
+        self.assertEqual(daemon.memory_slots(), 2)  # capped at the number of slots
 
     def test_new_memory_shortage_after_cpu_transition_requeues_without_launch(self) -> None:
         daemon = self.bare_daemon()

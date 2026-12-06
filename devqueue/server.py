@@ -77,6 +77,7 @@ class Daemon:
         self.fatal_error = ""
         self.active_procs: dict[str, Any] = {}
         self.executions: set[threading.Thread] = set()
+        self.in_flight: set[str] = set()
         self.http_server = None
         self.server = None
         self.backend.ensure_ready()
@@ -222,12 +223,13 @@ class Daemon:
         for data in self.store.list_jobs():
             if data["state"] not in ("blocked", "running") or data["id"] not in self.cancel_ids:
                 continue
-            if data["id"] in self.active_procs:
-                continue
+            if data["id"] in self.in_flight or data["id"] in self.active_procs:
+                continue  # an execution thread owns this job and will clean it up itself
             job = self.store.get_job(data["id"])
             try:
                 self.backend.recover_job(job)
-                self.backend.leave_heavy()
+                if not self.in_flight:  # a live job's hold must not be released on its behalf
+                    self.backend.leave_heavy()
                 self.store.update_job(job.id, state="cancelled", finished_at=time.time(), exit_code=130,
                                       error="Cancelled after reconciling the previous scope.")
                 self.fatal_error = ""
@@ -248,7 +250,7 @@ class Daemon:
                         continue
                     memory, reason = self.memory.admit(
                         candidate.requested_memory_bytes, common_usage=self.backend.common_memory_bytes(),
-                        committed=self.committed_memory(), slots=self.max_heavy,
+                        committed=self.committed_memory(), slots=self.memory_slots(),
                     )
                     if memory is None:
                         self.waiting_reason = reason
@@ -261,6 +263,7 @@ class Daemon:
                     self.store.update_job(candidate.id, allocated_memory_bytes=memory)
                     job = self.store.next_job()
                     self.waiting_reason = ""
+                self.in_flight.add(job.id)
                 thread = threading.Thread(target=self._run_execution, args=(job, memory), daemon=True)
                 self.executions.add(thread)
                 thread.start()
@@ -278,16 +281,32 @@ class Daemon:
                 if job["state"] in ACTIVE_STATES and job["id"] != exclude
             )
 
+    def memory_slots(self) -> int:
+        """How many ways to split the heavy RAM budget: only jobs that are or will soon be running count,
+        so a lone job without --memory may use the whole budget instead of a fixed half."""
+        with self.store.condition:
+            waiting = sum(1 for job in self.store.list_jobs() if job["state"] == "queued")
+            return max(1, min(self.max_heavy, self.store.active_count() + waiting))
+
     def _run_execution(self, job, memory: int) -> None:
         try:
             self.execute(job, memory)
+        except Exception as exc:
+            # Never let a worker thread die silently while it holds a heavy slot.
+            self.fatal_error = f"Execution thread failed: {exc}"
+            try:
+                self.store.update_job(job.id, state="blocked", error=self.fatal_error)
+            except Exception:  # persistence is what failed; the slot stays held until restart reconciliation
+                pass
         finally:
+            self.in_flight.discard(job.id)
             with self.store.condition:
                 self.executions.discard(threading.current_thread())
                 self.store.condition.notify_all()
 
     def execute(self, job, memory: int) -> None:
         proc = None
+        entered = False  # only a job that took a heavy hold may release one
         final_state, code, error = "failed", 125, None
         try:
             if self.stopping.is_set() or job.id in self.cancel_ids:
@@ -295,14 +314,16 @@ class Daemon:
                                       finished_at=time.time(), error="Cancelled before launch.")
                 return
             self.backend.enter_heavy()
+            entered = True
             # CPU transitions can take time. Measure RAM again immediately
             # before the command starts; a queued estimate is not a reservation.
             fresh_memory, reason = self.memory.admit(
                 job.requested_memory_bytes, common_usage=self.backend.common_memory_bytes(),
-                committed=self.committed_memory(exclude=job.id), slots=self.max_heavy,
+                committed=self.committed_memory(exclude=job.id), slots=self.memory_slots(),
             )
             if fresh_memory is None:
                 self.backend.leave_heavy()
+                entered = False
                 self.waiting_reason = reason
                 with self.store.condition:
                     if self.stopping.is_set() or job.id in self.cancel_ids:
@@ -317,6 +338,7 @@ class Daemon:
             self.store.update_job(job.id, allocated_memory_bytes=memory, started_at=time.time())
             if self.stopping.is_set() or job.id in self.cancel_ids:
                 self.backend.leave_heavy()
+                entered = False
                 self.store.update_job(job.id, state="cancelled", exit_code=130,
                                       finished_at=time.time(), error="Cancelled before launch.")
                 return
@@ -349,7 +371,8 @@ class Daemon:
             self.cancel_ids.discard(job.id)
         # Restore the common CPU allowance only after every scoped child has stopped.
         try:
-            self.backend.leave_heavy()
+            if entered:
+                self.backend.leave_heavy()
             self.store.update_job(
                 job.id, state=final_state, exit_code=code, error=error, finished_at=time.time()
             )

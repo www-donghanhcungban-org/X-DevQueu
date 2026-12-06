@@ -321,7 +321,7 @@ class QueueStore:
             target_state = changes.get("state", job.state)
             if target_state in ACTIVE_STATES and job.state not in ACTIVE_STATES:
                 if self.active_count() >= self.max_active:
-                    raise RuntimeError("Another job already holds the exclusive slot")
+                    raise RuntimeError(f"All {self.max_active} heavy slot(s) are already in use")
             with self._mutation():
                 for name, value in changes.items():
                     setattr(job, name, copy.deepcopy(value))

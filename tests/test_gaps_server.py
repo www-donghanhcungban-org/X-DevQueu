@@ -197,6 +197,28 @@ class SchedulingTests(Base):
         self.daemon._recover_cancelled_blocked()
         self.assertEqual((self.state_of(job), self.daemon.fatal_error), ("cancelled", ""))
 
+    def test_cancel_during_launch_is_left_to_the_execution_thread(self):
+        job = self.job()
+        self.backend.leave_heavy.reset_mock()  # Daemon.__init__ restores the idle policy once
+        self.daemon.in_flight.add(job.id)
+        self.daemon.cancel_ids.add(job.id)
+        self.daemon._recover_cancelled_blocked()
+        self.backend.recover_job.assert_not_called()
+        self.backend.leave_heavy.assert_not_called()
+        self.assertEqual(self.state_of(job), "running")
+        self.assertIn(job.id, self.daemon.cancel_ids)
+
+    def test_recovery_does_not_release_the_hold_of_a_live_job(self):
+        job = self.job()
+        self.daemon.store.update_job(job.id, state="blocked")
+        self.daemon.cancel_ids.add(job.id)
+        self.daemon.in_flight.add("another-job")
+        self.backend.leave_heavy.reset_mock()  # Daemon.__init__ restores the idle policy once
+        self.daemon._recover_cancelled_blocked()
+        self.backend.recover_job.assert_called_once()
+        self.backend.leave_heavy.assert_not_called()
+        self.assertEqual(self.state_of(job), "cancelled")
+
     def test_worker_survives_scheduling_errors(self):
         self.daemon.store.peek_next_job = mock.Mock(side_effect=RuntimeError("disk"))
         self.daemon.stopping = mock.Mock()
