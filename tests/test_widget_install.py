@@ -8,8 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from devqueue import cli, outside, widget
-from devqueue.server import Daemon
+from devqueue import widget
 
 
 class FakeRegistry:
@@ -163,7 +162,7 @@ class CliTests(unittest.TestCase):
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             self.assertEqual(widget.cli(["run"], windows=False, forwarder=lambda argv: 0), 2)
-        self.assertIn("devq widget install --start", err.getvalue())
+        self.assertIn("python3 -m devqueue install --start", err.getvalue())
         with mock.patch.object(widget.sys, "platform", "linux"):  # mặc định: nhận biết hệ điều hành
             self.assertEqual(widget.cli(["status"], forwarder=lambda argv: 9), 9)
 
@@ -197,50 +196,13 @@ class ForwardTests(unittest.TestCase):
             self.assertIn("đường dẫn", err.getvalue())
 
 
-class DevqCommandTests(unittest.TestCase):
-    def test_devq_widget_passes_arguments_through(self):
-        with mock.patch("devqueue.widget.cli", return_value=5) as widget_cli:
-            self.assertEqual(cli.main(["widget", "install", "--start"]), 5)
-            self.assertEqual(cli.main(["widget", "--help"]), 5)  # cờ ở đầu cũng được chuyển nguyên
-        self.assertEqual([call.args[0] for call in widget_cli.call_args_list], [["install", "--start"], ["--help"]])
-
-    def test_devq_widget_reads_process_arguments_when_none_given(self):
-        with mock.patch("devqueue.widget.cli", return_value=0) as widget_cli, \
-                mock.patch.object(sys, "argv", ["devq", "widget", "status"]):
-            self.assertEqual(cli.main(), 0)
-        widget_cli.assert_called_once_with(["status"])
-
-    def test_widget_is_listed_in_devq_help(self):
-        self.assertIn("widget", cli.parser().format_help())
-        self.assertEqual(cli.parser().parse_args(["widget"]).action, "widget")
-
-
-class ContractTests(unittest.TestCase):
-    """Widget đọc JSON do chính devq tạo ra; đổi định dạng ở devq phải làm các test này đỏ."""
-
-    def test_widget_reads_real_daemon_status(self):
-        with tempfile.TemporaryDirectory() as state:
-            daemon = Daemon(Path(state), "plain-test", {})
-            self.addCleanup(daemon.lock_file.close)
-            data = json.loads(json.dumps(daemon.status()))
-        summary = widget.summarize(data)
-        self.assertTrue(summary["ok"])
-        self.assertEqual((summary["running"], summary["queued"]), (0, 0))
-        self.assertIn("jobs", data)
-        self.assertIn("policy", data)
-
-    def test_widget_reads_real_outside_sample(self):
-        data = json.loads(json.dumps(outside.sample(0.05, 0.0)))
-        parsed = widget.summarize_outside(data)
-        self.assertTrue(parsed["ok"])
-        self.assertGreaterEqual(parsed["cpu"], 0.0)
-
-    def test_widget_commands_match_cli_options(self):
-        parser = cli.parser()
-        args = parser.parse_args(["status", "--json"])
-        self.assertTrue(args.json)
-        args = parser.parse_args(["outside", "--json", "--seconds", "1", "--threshold", "10"])
-        self.assertEqual((args.json, args.seconds, args.threshold), (True, 1.0, 10.0))
+class MainTests(unittest.TestCase):
+    def test_module_entry_passes_process_arguments_to_widget_cli(self):
+        with mock.patch("devqueue.widget.cli", return_value=7) as widget_cli:
+            self.assertEqual(widget.main(["status"]), 7)
+            with mock.patch.object(sys, "argv", ["devqueue", "install", "--start"]):
+                self.assertEqual(widget.main(), 7)
+        self.assertEqual([call.args[0] for call in widget_cli.call_args_list], [["status"], ["install", "--start"]])
 
 
 if __name__ == "__main__":

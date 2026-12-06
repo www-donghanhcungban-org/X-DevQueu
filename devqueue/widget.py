@@ -1,10 +1,10 @@
 """Widget taskbar Windows 11 của DevQueue: ba ô CPU, RAM và hàng đợi devq (RUN | WAIT | OUT).
 
 Module này chỉ dùng thư viện chuẩn và độc lập với phần còn lại của gói `devqueue`, nên chạy được bằng
-Python của Windows (bản cài được chép ra `%LOCALAPPDATA%\\DevqWidget`) lẫn từ WSL qua `devq widget`.
+Python của Windows (bản cài được chép ra `%LOCALAPPDATA%\\DevqWidget`) lẫn từ WSL qua `python3 -m devqueue`.
 
-    devq widget install [--start] [--reset-config]   # chép widget, bật tự khởi động khi đăng nhập Windows
-    devq widget status | uninstall [--purge]         # xem trạng thái / thoát widget, tắt tự khởi động
+    python -m devqueue install [--start] [--reset-config]   # chép widget, bật tự khởi động khi đăng nhập Windows
+    python -m devqueue status | uninstall [--purge]        # xem trạng thái / thoát widget, tắt tự khởi động
     python devqueue/widget.py [run [config.json]]    # (Windows) chạy widget trực tiếp
 
 CPU: % toàn máy Windows kèm xung nhịp (GHz). RAM: đã dùng/tổng RAM Windows. Hai ô này không phụ thuộc WSL.
@@ -96,15 +96,13 @@ def summarize(data: object) -> dict:
     """Đếm việc và đọc tài nguyên từ `devq status --json`; dữ liệu lạ thì coi là lỗi."""
     jobs = data.get("jobs") if isinstance(data, dict) else None
     if not isinstance(jobs, list):
-        return {"ok": False, "running": 0, "queued": 0, "count": 0,
-                "bypass": isinstance(data, dict) and data.get("bypass") is True}
+        return {"ok": False, "running": 0, "queued": 0, "count": 0}
     states = [j.get("state") for j in jobs if isinstance(j, dict)]
     running, queued = sum(s in ACTIVE for s in states), sum(s == "queued" for s in states)
     policy = data.get("policy") if isinstance(data.get("policy"), dict) else {}
     capacity = policy.get("cpu_capacity")
     capacity = float(capacity) if type(capacity) in (int, float) and capacity > 0 else None
-    return {"ok": True, "running": running, "queued": queued, "count": running + queued, "capacity": capacity,
-            "bypass": data.get("bypass") is True}
+    return {"ok": True, "running": running, "queued": queued, "count": running + queued, "capacity": capacity}
 
 
 def summarize_outside(data: object) -> dict:
@@ -216,18 +214,6 @@ def fetch(config: dict) -> dict:
         return summarize(json.loads(out.stdout.decode("utf-8", "replace")))
     except (OSError, subprocess.SubprocessError, ValueError):
         return summarize(None)
-
-
-def set_coordination(config: dict, on: bool) -> bool:
-    """Bật/tắt điều phối bằng `devq on|off` trong WSL (không gọi vào distro đang tắt)."""
-    argv = ["wsl.exe", "-d", config["distro"], "--", "bash", "-lc", f"{config['command']} {'on' if on else 'off'}"]
-    try:
-        if not distro_running(config["distro"]):
-            return False
-        return subprocess.run(argv, capture_output=True, stdin=subprocess.DEVNULL, timeout=10,
-                              creationflags=0x08000000).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
 
 
 def fetch_outside(config: dict) -> dict:
@@ -573,8 +559,6 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
     def menu():
         pop = u.CreatePopupMenu()
         u.AppendMenuW(pop, 0, 1, "Làm mới")
-        off = bool(state.get("s", {}).get("bypass"))
-        u.AppendMenuW(pop, 0, 5, "Bật điều phối (đang tắt)" if off else "Tắt điều phối")
         if panel:
             if panel.enabled:
                 u.AppendMenuW(pop, 0, 3, f"Đổi cảnh (đang: {panel.scene_title()})")
@@ -594,8 +578,6 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
         elif choice == 4:
             panel.toggle()
             refresh()
-        elif choice == 5:
-            threading.Thread(target=lambda: (set_coordination(config, off), wake.set()), daemon=True).start()
 
     wndproc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
 
@@ -762,7 +744,7 @@ def status(dest: Path, registry) -> dict:
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="devq widget", description="Widget taskbar Windows: CPU, RAM, hàng đợi devq.")
+    parser = argparse.ArgumentParser(prog="python -m devqueue", description="Widget taskbar Windows: CPU, RAM, hàng đợi devq.")
     sub = parser.add_subparsers(dest="action")
     add = sub.add_parser("install", help="chép widget sang %%LOCALAPPDATA%% và bật tự khởi động")
     add.add_argument("--start", action="store_true", help="chạy widget ngay sau khi cài")
@@ -782,14 +764,14 @@ def forward(argv: list[str], *, which=shutil.which, runner=subprocess.run) -> in
     """Từ WSL: chạy cùng lệnh bằng Python của Windows (qua interop), vì registry và taskbar nằm ở Windows."""
     python = which("python.exe")
     if not python:
-        print("devq widget: không tìm thấy python.exe của Windows trong PATH của WSL. "
+        print("widget: không tìm thấy python.exe của Windows trong PATH của WSL. "
               "Cài Python cho Windows hoặc chạy lệnh này từ PowerShell.", file=sys.stderr)
         return 1
     try:
         windows_path = runner(["wslpath", "-w", str(Path(__file__).resolve())], capture_output=True, text=True,
                               check=True).stdout.strip()
     except (OSError, subprocess.SubprocessError) as error:
-        print(f"devq widget: không đổi được đường dẫn sang Windows ({error}).", file=sys.stderr)
+        print(f"widget: không đổi được đường dẫn sang Windows ({error}).", file=sys.stderr)
         return 1
     return runner([python, windows_path, *argv]).returncode
 
@@ -797,13 +779,13 @@ def forward(argv: list[str], *, which=shutil.which, runner=subprocess.run) -> in
 def cli(argv: list[str], *, windows: bool | None = None, registry=None, dest: Path | None = None,
         pythonw: str | None = None, stop=stop_running, wait=wait_stopped, launch=start, runner=None,
         forwarder=forward) -> int:
-    """Điểm vào chung cho `devq widget ...` và `python widget.py ...`. Các tham số còn lại để test thay thế."""
+    """Điểm vào chung cho `python -m devqueue ...` và `python widget.py ...`. Các tham số còn lại để test thay thế."""
     args = parse_args(argv)
     if windows is None:
         windows = sys.platform == "win32"
     if not windows:
         if args.action == "run":
-            print("devq widget: `run` chỉ chạy trên Windows; dùng `devq widget install --start`.", file=sys.stderr)
+            print("widget: `run` chỉ chạy trên Windows; dùng `python3 -m devqueue install --start`.", file=sys.stderr)
             return 2
         return forwarder(argv)
     dest, pythonw = dest or default_dest(), pythonw or pythonw_path()

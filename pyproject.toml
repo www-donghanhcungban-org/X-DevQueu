@@ -2,8 +2,8 @@
 branch = true
 source = ["devqueue"]
 parallel = true
-# Real-daemon tests start `python -m devqueue serve` subprocesses; measure them too.
-patch = ["subprocess"]
+# Three-line `python -m devqueue` entry point; its logic is `widget.main`.
+omit = ["devqueue/__main__.py"]
 
 [tool.coverage.report]
 show_missing = true

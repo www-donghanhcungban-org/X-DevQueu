@@ -1,3 +1,3 @@
-from .cli import main
+from .widget import main
 
 raise SystemExit(main())
