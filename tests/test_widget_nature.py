@@ -579,6 +579,62 @@ class RigTest(unittest.TestCase):
 
 
 class BeastTest(unittest.TestCase):
+    def test_horse_turn_has_volume_and_zebra_surface_marks(self):
+        self.assertEqual(nature.beast_sections(((1, 0), (1, 2), (1, 3)), 2), ())
+        body = tuple(nature.BEASTS["horse"]["body"])
+        def width(yaw):
+            mesh = nature.turning_beast_mesh(body, yaw, "")
+            xs = [cmd[1] for shape, _, _ in mesh for cmd in shape if len(cmd) > 1]
+            return max(xs) - min(xs)
+        self.assertGreater(width(math.pi / 2), width(0) * 0.2)
+        self.assertLess(width(math.pi / 2), width(0) * 0.6)
+        sp = nature.BEASTS["horse"]
+        pose = nature.beast_pose(sp, "stand", 0)
+        feet = [nature.beast_leg(sp, i, foot, lambda p: p)[-2] for i, foot in enumerate(pose["feet"])]
+        projected = [nature.bird_camera(p[0], -p[1], -10 if i % 2 == 0 else 10, math.pi / 2, 7)[0]
+                     for i, p in enumerate(feet)]
+        self.assertGreater(abs(projected[0] - projected[1]), 10)
+        self.assertGreater(abs(projected[2] - projected[3]), 10)
+        zebra = nature.BEASTS["zebra"]
+        mesh = nature.turning_beast_mesh(tuple(zebra["body"]), math.pi / 2, "zebra")
+        self.assertEqual({mark for _, _, mark in mesh}, {False, True})
+        for kind in ("giraffe", "cheetah"):
+            sp = nature.BEASTS[kind]
+            mesh = nature.turning_beast_mesh(tuple(sp["body"]), math.pi / 2, kind)
+            self.assertEqual({mark for _, _, mark in mesh}, {False, True})
+
+    def test_horse_and_zebra_turning_poses_use_bounded_sprites(self):
+        scene = nature.make_scene("meadow", 1000, 3)
+        for kind in ("horse", "zebra"):
+            animal = nature.Beast(scene, kind, 0, 40, 95)
+            animal.face = 0
+            c = Sprites()
+            animal.draw(c)
+            self.assertEqual(c.depth, 0)
+            self.assertEqual(c.sprites[0][1][-1], 6)
+            sp = animal.sp
+            for gait in sp["speeds"]:
+                for phase in (0, 0.25, 0.5, 0.75):
+                    for yaw in (math.pi / 12, math.pi / 2, 11 * math.pi / 12):
+                        with self.subTest(kind=kind, gait=gait, phase=phase, yaw=yaw):
+                            recorder = nature.Recorder()
+                            nature.draw_turning_horse(recorder, sp, nature.beast_pose(sp, gait, phase, 0.5), None, yaw)
+                            self.assertEqual(recorder.depth, 0)
+                            reach = max(abs(v) for v in sp["bounds"]) * 1.8
+                            for op in recorder.ops:
+                                if op[0] not in ("fill", "stroke"):
+                                    continue
+                                for cmd in op[1]:
+                                    if cmd[0] == "E":
+                                        _, x, y, rx, ry = cmd
+                                        points = ((x - rx, y - ry), (x + rx, y + ry))
+                                    else:
+                                        points = zip(cmd[1::2], cmd[2::2])
+                                    for x, y in points:
+                                        self.assertLess(abs(x), reach)
+                                        self.assertGreater(y, -reach)
+                                        self.assertLess(y, reach * 0.4)
+
     def setUp(self):
         self.scene = nature.make_scene("meadow", 1000, 3)
 

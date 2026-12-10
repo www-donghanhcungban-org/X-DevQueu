@@ -2148,6 +2148,121 @@ def draw_beast(c: Canvas, sp: dict, pose: dict, coat: dict | None = None) -> Non
     neck_and_head(c, sp, col, tf, pose)
 
 
+def beast_sections(body: tuple, count: int = 20) -> tuple:
+    """Lấy lát đứng của biên dạng thân, dùng làm tiết diện cho lưới 3D."""
+    left, right = min(p[0] for p in body), max(p[0] for p in body)
+    sections = []
+    for i in range(count + 1):
+        x = lerp(left + 0.01, right - 0.01, i / count)
+        hits = []
+        for a, b in zip(body, body[1:] + body[:1]):
+            if min(a[0], b[0]) <= x < max(a[0], b[0]):
+                hits.append(lerp(a[1], b[1], (x - a[0]) / (b[0] - a[0])))
+        if hits:
+            sections.append((x, min(hits), max(hits)))
+    return tuple(sections)
+
+
+@lru_cache(maxsize=256)
+def turning_beast_mesh(body: tuple, yaw: float, pattern: str) -> tuple:
+    """Lưới thân theo dáng riêng của loài, hoa văn gắn theo toạ độ mặt thân."""
+    sections, sides, view = beast_sections(body), 16, 7.0
+    rows = []
+    for x, top, bottom in sections:
+        mid, radius = (top + bottom) / 2, max(0.1, (bottom - top) / 2)
+        rows.append([bird_camera(x, -(mid - radius * math.sin(TAU * j / sides)),
+                                 radius * 0.65 * math.cos(TAU * j / sides), yaw, view)
+                     for j in range(sides)])
+    groups = {}
+    for i in range(len(rows) - 1):
+        x = (sections[i][0] + sections[i + 1][0]) / 2
+        for j in range(sides):
+            points = (rows[i][j], rows[i + 1][j], rows[i + 1][(j + 1) % sides], rows[i][(j + 1) % sides])
+            area = ((points[1][0] - points[0][0]) * (points[3][1] - points[0][1]) -
+                    (points[1][1] - points[0][1]) * (points[3][0] - points[0][0]))
+            if area >= 0:
+                continue
+            latitude = math.sin(TAU * (j + 0.5) / sides)
+            band = round((1 - latitude) * 2) / 4
+            if pattern == "zebra":
+                mark = int((x + 80 + 4 * latitude) / 5) % 2 == 0
+            elif pattern == "giraffe":
+                mark = (int((x + 80) / 9) + j // 2) % 3 != 0
+            elif pattern == "cheetah":
+                mark = (i * 7 + j * 11) % 9 == 0
+            else:
+                mark = False
+            groups.setdefault((band, mark), []).extend(poly([(p[0], p[1]) for p in points]))
+    return tuple((tuple(shape), band, mark) for (band, mark), shape in groups.items())
+
+
+def draw_turning_horse(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw: float) -> None:
+    """Ngựa/ngựa vằn khi quay: thân, cổ, đầu và bốn chân cùng camera."""
+    col = dict(sp["colors"], **(coat or {}))
+    cx, cy = sp["center"]
+    rise, tilt, flex, half = pose["rise"], pose["pitch"], pose["flex"], sp["half"]
+
+    def tf(p):
+        dx, dy = p[0] - cx, p[1] - cy
+        x, y = rot((dx, dy), -tilt + flex * clamp(dx / half, -1, 1) * 0.5)
+        return cx + x, cy + y + rise
+
+    def project(point, z=0):
+        return bird_camera(point[0], -point[1], z, yaw, 7)
+
+    body = tuple(tf(p) for p in sp["body"])
+    radius = (max(p[1] for p in body) - min(p[1] for p in body)) * 0.25
+    legs = []
+    for i, foot in enumerate(pose["feet"]):
+        end, far, pivot, knee, fet, toe, _ = beast_leg(sp, i, foot, tf)
+        z = -radius if far else radius
+        pp, pk, pf, pt = (project(p, z) for p in (pivot, knee, fet, toe))
+        phi = math.degrees(math.atan2(pt[0] - pf[0], pt[1] - pf[1]))
+        legs.append((pp[2], (end, far, pp[:2], pk[:2], pf[:2], pt[:2], phi)))
+    legs.sort(key=lambda item: item[0])
+    root = tf(sp["tail_root"])
+    tail = (project(root), project((root[0] - 12, root[1] + 18)), project((root[0] - 22, root[1] + 32)))
+    c.fill(ribbon([p[:2] for p in tail], (5, 8 if sp["kind"] == "horse" else 3, 3)),
+           col.get("mane", col["back"]))
+    for _, leg in legs[:2]:
+        draw_leg(c, sp, col, *leg)
+    for shape, band, mark in turning_beast_mesh(body, yaw, sp.get("pattern", "")):
+        c.fill(shape, col.get("marks", (24, 20, 18)) if mark else mix(col["back"], col["belly"], band))
+
+    nk, hd = sp["neck"], sp["head"]
+    top, bottom = tf(nk["top"]), tf(nk["bot"])
+    base = along(top, bottom, nk.get("mid", 0.45))
+    graze = smooth(pose["graze"])
+    angle = math.radians(lerp(nk["angle"] + pose["nod"] + pose["neck"], nk["graze"], graze) + pose["pitch"])
+    ex, ey = math.cos(angle), -math.sin(angle)
+    nx, ny = -ey, ex
+    width = nk["w"][1]
+    poll = (base[0] + ex * nk["length"] - nx * width * 0.12,
+            base[1] + ey * nk["length"] - ny * width * 0.12)
+    neck = (bottom, (poll[0] + nx * width / 2, poll[1] + ny * width / 2),
+            (poll[0] - nx * width / 2, poll[1] - ny * width / 2), top)
+    for shape, band, mark in turning_beast_mesh(neck, yaw, sp.get("pattern", "")):
+        c.fill(shape, col.get("marks", (24, 20, 18)) if mark else mix(col["back"], col["belly"], band))
+    head_angle = lerp(hd["rest"] + pose["head"] + pose["nod"] * 0.3 - pose["pitch"], hd.get("graze", 95), graze)
+    head_shape = []
+    for p in ((0, -3), (8, -4), (18, -3), (29, 0), (35, 4), (34, 9), (26, 11), (12, 15), (0, 13), (-2, 2)):
+        x, y = rot((p[0] * hd["scale"], p[1] * hd["scale"]), head_angle)
+        head_shape.append((poll[0] + x, poll[1] + y))
+    for shape, band, _ in turning_beast_mesh(tuple(head_shape), yaw, ""):
+        c.fill(shape, mix(col["back"], col["belly"], band * 0.65))
+    for side in (-1, 1):
+        if side * math.cos(yaw) >= -0.15:
+            point = project(head_shape[2], side * hd["scale"] * 4)
+            eye(c, point[0], point[1], 1.5 * hd["scale"])
+        ear_points = []
+        for p, across in (((-2, -2), -2), ((-2, -14), 0), ((2, -3), 2)):
+            dx, dy = rot((p[0] * hd["scale"], p[1] * hd["scale"]), head_angle)
+            ear_points.append(project((poll[0] + dx, poll[1] + dy), (side * 3 + across) * hd["scale"])[:2])
+        c.fill(blob(ear_points), col["back"])
+    for _, leg in legs[2:]:
+        draw_leg(c, sp, col, *leg)
+
+
 # Đầu từng loài, vẽ trong hệ toạ độ của đầu: gốc ở gáy, trục x dọc sống mũi tới mõm, trục y về phía hàm.
 
 def head_horse(c: Canvas, col: dict, pose: dict) -> None:
@@ -2643,15 +2758,26 @@ class Beast(Mover):
     def draw(self, c):
         gait, q, prev, blend, graze = key = self.frame()
         steps = GAITS[gait]["steps"]
-        c.sprite(self.look, key, lambda k: self.paint(k, gait, prev, q / steps, blend, graze),
-                 self.sp["bounds"], self.x, self.y, self.size, self.face)
+        turn = round((1 - clamp(self.face, -1, 1)) * 6)
+        if self.sp["kind"] in ("horse", "zebra") and 0 < turn < 12:
+            reach = max(abs(v) for v in self.sp["bounds"]) * 1.8
+            c.sprite(self.look, (*key, turn), lambda k: self.paint(k, gait, prev, q / steps, blend, graze,
+                                                                   turn * math.pi / 12),
+                     (-reach, -reach, reach, reach * 0.4), self.x, self.y, self.size)
+        else:
+            c.sprite(self.look, key, lambda k: self.paint(k, gait, prev, q / steps, blend, graze),
+                     self.sp["bounds"], self.x, self.y, self.size, self.face)
 
-    def paint(self, c: Canvas, gait: str, prev: str, phase: float, blend: float, graze: float) -> None:
+    def paint(self, c: Canvas, gait: str, prev: str, phase: float, blend: float, graze: float,
+              yaw: float | None = None) -> None:
         shadow(c, 0, 0, 50)  # bóng đổ nằm sẵn trong ảnh đệm: khỏi tô dải màu toả tròn mỗi khung hình
         pose = beast_pose(self.sp, gait, phase, graze)
         if blend < 1:
             pose = mix_pose(beast_pose(self.sp, prev, phase, graze), pose, blend)
-        draw_beast(c, self.sp, pose, self.coat)
+        if yaw is None:
+            draw_beast(c, self.sp, pose, self.coat)
+        else:
+            draw_turning_horse(c, self.sp, pose, self.coat, yaw)
 
 
 def draw_rabbit(c: Canvas, crouch: float, stretch: float, ear: float, colors: tuple, ears: float = 1.0) -> None:
