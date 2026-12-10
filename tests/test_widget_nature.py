@@ -675,9 +675,9 @@ class BeastTest(unittest.TestCase):
         self.assertGreater(sum(op[0] == "stroke" for op in horned.ops),
                            sum(op[0] == "stroke" for op in plain.ops))
 
-    def test_canids_bear_and_boar_turning_poses_keep_volume_and_fit(self):
+    def test_carnivores_and_boar_turning_poses_keep_volume_and_fit(self):
         scene = nature.make_scene("forest", 1000, 3)
-        for kind in ("fox", "wolf", "bear", "boar"):
+        for kind in ("fox", "wolf", "bear", "boar", "lion", "cheetah"):
             animal = nature.Beast(scene, kind, 0, 40, 95)
             animal.face = 0
             captured = Sprites()
