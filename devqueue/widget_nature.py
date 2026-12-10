@@ -1436,6 +1436,9 @@ def bird_body(c: Canvas, sp: dict, glide: float, phase: float) -> None:
     elif sp.get("beak")[3] == "pouch":  # bồ nông: cổ gập chữ S, đầu tựa về sau
         c.fill(ribbon([(length * 0.34, -depth * 0.4), (length * 0.42, -depth * 0.9), (hx, hy)],
                       [depth * 0.9, depth * 0.6, sp["hr"] * 1.2]), sp.get("neck_color", back))
+    else:  # cổ ngắn vẫn nối liền phần ngực với đầu (đại bàng, kền kền và chim nhỏ)
+        c.fill(ribbon([(length * 0.25, -depth * 0.12), (hx - sp["hr"] * 0.45, hy)],
+                      [depth * 0.85, sp["hr"] * 1.25]), sp.get("neck_color", back))
     r = sp["hr"]
     if sp.get("ruff"):
         c.oval(hx - r * 0.9, hy + r * 0.3, r * 1.1, r * 0.9, sp["ruff"])
@@ -1474,13 +1477,18 @@ def bird_body(c: Canvas, sp: dict, glide: float, phase: float) -> None:
     eye(c, hx + r * 0.45, hy - r * 0.22, max(1.3, r * 0.2), sp["eye"])
 
 
+def bird_shoulder(sp: dict) -> tuple[float, float]:
+    """Vai nằm trong phần ngực, sát gốc cổ nhưng không vượt ra khỏi thân."""
+    return sp["len"] * 0.22, -sp["depth"] * 0.45
+
+
 def draw_bird(c: Canvas, sp: dict, phase: float, glide: float, view: float = 28.0) -> None:
     """Chim bay nhìn ngang, đầu bên phải, gốc ở vai. `glide` 0..1: chuyển dần sang tư thế liệng (sẻ: gập cánh)."""
     arm, hand, flex, bob = wing_pose(sp, phase, glide)
     plan = wing_plan(sp, flex)
     c.save()
     c.translate(0, bob * sp["span"] * 0.03)
-    root = (sp["len"] * 0.08, -sp["depth"] * 0.45)
+    root = bird_shoulder(sp)
     draw_wing(c, sp, plan, arm, hand, -1, view, root)
     bird_body(c, sp, glide, phase)
     draw_wing(c, sp, plan, arm, hand, 1, view, root)

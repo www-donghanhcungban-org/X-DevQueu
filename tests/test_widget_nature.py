@@ -6,6 +6,7 @@ Phần vẽ GDI+ chỉ chạy trên Windows; ở đây mọi cảnh vẽ vào `R
 import math
 import random
 import unittest
+from unittest.mock import patch
 
 from devqueue import widget_nature as nature
 
@@ -628,6 +629,25 @@ class BeastTest(unittest.TestCase):
 
 
 class BirdAndSeaTest(unittest.TestCase):
+    def test_large_bird_wings_attach_inside_chest_near_neck(self):
+        for kind in ("eagle", "vulture", "pelican", "stork", "gull"):
+            sp = nature.BIRDS[kind]
+            for phase in (0, 0.25, 0.5, 0.75):
+                for view in (-30, 28):
+                    with self.subTest(kind=kind, phase=phase, view=view), patch.object(nature, "draw_wing") as wing:
+                        nature.draw_bird(nature.Recorder(), sp, phase, 0, view)
+                        self.assertEqual(wing.call_count, 2)
+                        for call in wing.call_args_list:
+                            x, y = call.args[-1]
+                            # Hai mép ở gốc cánh nằm trong thân và gần nơi cổ bắt đầu.
+                            side = call.args[-3]
+                            front = x + 3 + 0.34 * 4 * side
+                            back = x - sp["span"] * sp["chord"] * 1.05 + 0.34 * 4 * side
+                            self.assertLess(front, sp["len"] * 0.44)
+                            self.assertGreater(back, -sp["len"] * 0.55)
+                            self.assertLess(abs(x - sp["len"] * 0.30), sp["len"] * 0.1)
+                            self.assertLess(abs(y), sp["depth"])
+
     def test_every_bird_flaps_glides_and_is_seen_from_above_and_below(self):
         for kind, sp in nature.BIRDS.items():
             x0, y0, x1, y1 = nature.bird_bounds(sp)
