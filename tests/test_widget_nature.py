@@ -86,6 +86,72 @@ class TaskbarSpaceTest(unittest.TestCase):
 
 
 class ShapesTest(unittest.TestCase):
+    def test_fish_mesh_has_depth_and_moves_with_swimming(self):
+        still = nature.fish_mesh(25, 0)
+        turning = nature.fish_mesh(25, math.pi / 2)
+        self.assertEqual(len(still), 4)
+        self.assertEqual(len(turning), len(still))
+        self.assertNotEqual(still, turning)
+        for shape, light in turning:
+            self.assertTrue(all(math.isfinite(value) for cmd in shape for value in cmd[1:]))
+            self.assertGreaterEqual(light, 0.35)
+            self.assertLessEqual(light, 1.15)
+
+    def test_clown_stripes_are_part_of_rotating_mesh(self):
+        still = nature.marked_fish_mesh(23, 0, "clown")
+        turned = nature.marked_fish_mesh(23, math.pi / 2, "clown")
+        self.assertEqual({material for _, _, material in still}, {"body", "white", "edge"})
+        self.assertNotEqual(still, turned)
+        self.assertTrue(all(math.isfinite(value) for shape, _, _ in turned for cmd in shape for value in cmd[1:]))
+
+    def test_blue_tang_has_surface_markings(self):
+        mesh = nature.marked_fish_mesh(30, 0, "tang")
+        self.assertEqual({material for _, _, material in mesh}, {"body", "mark"})
+
+    def test_yellow_tang_has_surface_spine(self):
+        mesh = nature.marked_fish_mesh(33, 0, "spine")
+        self.assertEqual({material for _, _, material in mesh}, {"body", "mark"})
+
+    def test_emperor_fish_has_surface_stripes_and_mask(self):
+        mesh = nature.marked_fish_mesh(31, 0, "emperor")
+        self.assertEqual({material for _, _, material in mesh}, {"body", "mark", "edge"})
+
+    def test_coral_mesh_is_seeded_and_projects_finite_faces(self):
+        mesh = nature.coral_mesh(24, random.Random(7), 4)
+        self.assertEqual(mesh, nature.coral_mesh(24, random.Random(7), 4))
+        self.assertEqual(sum(cmd[0] == "M" for shape, _ in mesh for cmd in shape), 15 * 4)
+        self.assertTrue(all(math.isfinite(value) for shape, _ in mesh for cmd in shape for value in cmd[1:]))
+        self.assertEqual(nature.coral_mesh(24, random.Random(7), 0), [])
+
+    def test_jelly_bell_mesh_changes_with_pulse(self):
+        bell = nature.jelly_mesh(30, 26)
+        self.assertEqual(len(bell), 32)
+        self.assertNotEqual(bell, nature.jelly_mesh(34, 23))
+        self.assertTrue(all(math.isfinite(value) for shape, _ in bell for cmd in shape for value in cmd[1:]))
+
+    def test_mesh_batching_preserves_interleaved_depth(self):
+        a, b, c = nature.rect(0, 0, 1, 1), nature.rect(1, 0, 1, 1), nature.rect(2, 0, 1, 1)
+        faces = [(0, a, 0.5), (1, b, 0.8), (2, c, 0.5)]
+        self.assertEqual(nature.merge_mesh_faces(faces), [(a, 0.5), (b, 0.8), (c, 0.5)])
+
+    def test_tube_mesh_follows_curved_spine(self):
+        spine = ((0, 0), (2, -8), (8, -12))
+        mesh = nature.tube_mesh(spine, (6, 4, 2))
+        self.assertGreater(len(mesh), 0)
+        self.assertNotEqual(mesh, nature.tube_mesh(spine, (3, 2, 1)))
+        self.assertTrue(all(math.isfinite(value) for shape, _ in mesh for cmd in shape for value in cmd[1:]))
+
+    def test_butterfly_wings_project_differently_with_angle_and_side(self):
+        points = ((0, 0), (10, -20), (-5, -15))
+        front = nature.butterfly_wing(points, 0.7, 1)
+        self.assertNotEqual(front, nature.butterfly_wing(points, 0.7, -1))
+        self.assertNotEqual(front, nature.butterfly_wing(points, 0.1, 1))
+
+    def test_fish_fin_rotates_in_depth(self):
+        points = ((0, 0), (-20, -12), (-15, 12))
+        self.assertNotEqual(nature.fish_fin(points, 0, 0), nature.fish_fin(points, 0, math.pi / 2))
+        self.assertNotEqual(nature.fish_feature(39, -5, 23, 0), nature.fish_feature(39, -5, 23, math.pi / 2))
+
     def test_colour_helpers(self):
         self.assertEqual(nature.mix((0, 0, 0), (100, 200, 50), 0.5), (50, 100, 25))
         self.assertEqual(nature.mix((0, 0, 0, 9), (10, 10, 10), 1), (10, 10, 10, 9))
@@ -215,6 +281,24 @@ class ScenesTest(unittest.TestCase):
 class CreatureBehaviourTest(unittest.TestCase):
     def scene(self, name="ocean", width=1000, seed=3):
         return nature.make_scene(name, width, seed)
+
+    def test_fish_of_same_species_share_sprite_owner(self):
+        scene = self.scene()
+        a = nature.Fish(scene, "clown", 0.0, 20, 50, 10)
+        b = nature.Fish(scene, "clown", 0.0, 20, 50, 10)
+        other = nature.Fish(scene, "bluetang", 0.0, 20, 50, 10)
+        c = Sprites()
+        for fish in (a, b, other):
+            fish.draw(c)
+        self.assertIs(c.sprites[0][0], c.sprites[1][0])
+        self.assertIsNot(c.sprites[0][0], c.sprites[2][0])
+        self.assertEqual(a.size, round(a.size))
+
+    def test_school_uses_reusable_size_buckets(self):
+        school = nature.School(self.scene(), 0.6, 80, 13, 40, 26)
+        sizes = {member[3] for member in school.members}
+        self.assertGreater(len(sizes), 1)
+        self.assertLessEqual(len(sizes), 5)
 
     def test_mover_wraps_around_both_edges(self):
         scene = self.scene()
