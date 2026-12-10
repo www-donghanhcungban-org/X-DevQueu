@@ -1643,8 +1643,11 @@ def draw_tail(c: Canvas, sp: dict, col: dict, tf, pose: dict) -> None:
     if kind == "horse":  # đuôi ngựa: cuống ngắn rồi túm lông dài, phi nhanh thì bay ngang
         pts = chain(root, [lerp(55, 22, v)] * 2 + [lerp(84, 28 + 9 * k, v) + sway * (2 + 3 * k) for k in range(4)],
                     [5, 5, 10, 11, 11, 10])
-        c.fill(ribbon(pts, [6, 7, 9, 10.5, 10, 8, 3.5]), Linear(root[0], root[1], pts[-1][0], pts[-1][1],
+        widths = (6, 7, 9, 10.5, 10, 8, 3.5)
+        c.fill(ribbon(pts, widths), Linear(root[0], root[1], pts[-1][0], pts[-1][1],
                                                            ((0, hair), (1, shade(hair, 0.18)))))
+        for face, light in tube_mesh(tuple(pts), widths):
+            c.fill(face, shade(hair, light - 1))
         for off in (-1.6, 1.4):
             c.stroke(blob([(x + off * (i > 1), y) for i, (x, y) in enumerate(pts[1:])], closed=False),
                      fade(shade(hair, 0.35), 120), 0.7)
@@ -1656,8 +1659,11 @@ def draw_tail(c: Canvas, sp: dict, col: dict, tf, pose: dict) -> None:
         else:
             angles = [lerp(droop, droop - 40, v) + sway * (3 + 2 * k) for k in range(n)]
         pts = chain(root, angles, [9] * n)
-        c.fill(ribbon(pts, [4.2] + [3.2 - 0.25 * k for k in range(n)]), Linear(root[0], root[1], pts[-1][0], pts[-1][1],
+        widths = tuple([4.2] + [3.2 - 0.25 * k for k in range(n)])
+        c.fill(ribbon(pts, widths), Linear(root[0], root[1], pts[-1][0], pts[-1][1],
                                                                          ((0, col["side"]), (1, col["back"]))))
+        for face, light in tube_mesh(tuple(pts), widths):
+            c.fill(face, shade(col["side"], light - 1))
         tip = pts[-1]
         tuft = chain(tip, [angles[-1] + 6, angles[-1] + 12], [5, 5])
         c.fill(ribbon(tuft, [3, 6, 2.5]), hair)
@@ -1670,6 +1676,8 @@ def draw_tail(c: Canvas, sp: dict, col: dict, tf, pose: dict) -> None:
         widths = {"fox": [6, 12, 16, 16, 13, 6], "wolf": [6, 11, 13, 12, 9, 4], "cheetah": [5, 4.5, 4, 3.8, 3.6, 3.6, 3]}
         shape = ribbon(pts, widths[kind])
         c.fill(shape, Linear(0, root[1] - 8, 0, root[1] + 26, ((0, col["back"]), (1, col["side"]))))
+        for face, light in tube_mesh(tuple(pts), tuple(widths[kind])):
+            c.fill(face, shade(col["side"], light - 1))
         if kind == "cheetah":
             c.save()
             c.clip(shape)
@@ -2000,6 +2008,8 @@ def head_elephant(c: Canvas, col: dict, pose: dict) -> None:
     skin, sway = col["side"], math.sin(TAU * pose["phase"])
     trunk = [(30, 4), (34, 16), (35 + 2 * sway, 28), (34 + 4 * sway, 40), (36 + 6 * sway, 50), (40 + 7 * sway, 54)]
     c.fill(ribbon(trunk, [13, 11, 9, 7, 5.5, 4.5]), Linear(28, 0, 44, 0, ((0, shade(skin, -0.1)), (1, skin))))
+    for face, light in tube_mesh(tuple(trunk), (13, 11, 9, 7, 5.5, 4.5)):
+        c.fill(face, shade(skin, light - 1))
     for k in range(1, 5):
         x, y = along(trunk[k], trunk[k + 1], 0.5)
         c.stroke(poly([(x - 3, y), (x + 3, y + 0.6)], False), fade(shade(skin, -0.45), 110), 0.7)
@@ -3162,7 +3172,7 @@ class Savanna(Scene):
         for tone, base, amp, step in (((206, 178, 112), 66, 3, 90), ((196, 160, 92), 72, 3, 70)):
             pts = [(x, base - amp * rng.random()) for x in range(-step, int(w) + 2 * step, step)]
             c.fill(area(pts, 102), Linear(0, base - 4, 0, 100, ((0, tone), (1, shade(tone, -0.18)))))
-        for _ in range(int(w / 120) + 2):  # cây keo xa: tán dù dẹt, thân mảnh chẻ nhánh
+        for _ in range(int(w / 100) + 2):  # cây keo xa: tán dù dẹt, thân mảnh chẻ nhánh
             self.acacia(c, rng.uniform(0, w), rng.uniform(66, 76), rng.uniform(0.35, 0.7), rng)
         for _ in range(int(w / 260) + 1):  # gò mối
             x, h = rng.uniform(0, w), rng.uniform(6, 11)
@@ -3180,10 +3190,22 @@ class Savanna(Scene):
         c.fill(ribbon([(x, ground), (x + 1.5 * k, ground - 16 * k), (x - 6 * k, top + 3 * k)], [2.6 * k, 1.8 * k, 1.0 * k]),
                trunk)
         c.fill(ribbon([(x + 1.5 * k, ground - 16 * k), (x + 8 * k, top + 2 * k)], [1.6 * k, 0.9 * k]), trunk)
+        c.save()
+        c.translate(x, ground)
+        for face, light in tube_mesh(((0, 0), (1.5 * k, -16 * k), (-6 * k, -31 * k)), (2.6 * k, 1.8 * k, k)):
+            c.fill(face, shade(trunk, light - 1))
+        c.restore()
         crown = [(x + lerp(-30, 30, i / 8) * k, top - (3 + 4 * math.sin(math.pi * i / 8)) * k * rng.uniform(0.8, 1.2))
                  for i in range(9)]
         crown += [(x + 26 * k, top + 2 * k), (x - 26 * k, top + 2 * k)]
         c.fill(blob(crown, tension=0.8), Linear(0, top - 8 * k, 0, top + 3 * k, ((0, (98, 112, 58)), (1, (60, 70, 36)))))
+        for _ in range(9):
+            lx = x + rng.uniform(-24, 24) * k
+            ly = top - rng.uniform(1, 6) * k
+            r = rng.uniform(3, 6) * k
+            c.oval(lx, ly, r * 1.4, r * 0.55,
+                   Radial(lx - r * 0.3, ly - r * 0.15, r * 1.6, r * 0.7,
+                          ((0, (122, 132, 70, 180)), (1, (67, 80, 40, 80)))))
 
     def tick(self, dt):
         for cloud in self.clouds:
