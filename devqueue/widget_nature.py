@@ -1329,7 +1329,19 @@ def wing_plan(sp: dict, flex: float) -> dict:
                 trail=trail[::-1])
 
 
-def draw_wing(c: Canvas, sp: dict, plan: dict, arm: float, hand: float, side: int, view: float, root) -> None:
+def bird_camera(x: float, height: float, z: float, yaw: float, view: float) -> tuple[float, float, float]:
+    """Quay chim quanh trục đứng và chiếu camera nhìn chếch từ trên hoặc dưới."""
+    e = math.radians(view)
+    screen_x = x * math.cos(yaw) - z * math.sin(yaw)
+    depth = x * math.sin(yaw) + z * math.cos(yaw)
+    vertical = -height * math.cos(e) + depth * math.sin(e)
+    distance = depth * math.cos(e) + height * math.sin(e)
+    factor = 450 / (450 - distance)
+    return screen_x * factor, vertical * factor, distance
+
+
+def draw_wing(c: Canvas, sp: dict, plan: dict, arm: float, hand: float, side: int, view: float, root,
+              *, yaw: float | None = None) -> None:
     """Chiếu một cánh (side = 1 cánh gần, -1 cánh xa) xuống mặt phẳng hình; tô mặt trên hay mặt dưới tuỳ góc."""
     e = math.radians(view)
     ce, se = math.cos(e), math.sin(e)
@@ -1346,12 +1358,19 @@ def draw_wing(c: Canvas, sp: dict, plan: dict, arm: float, hand: float, side: in
         else:
             y, z = r * math.sin(a1), width + r * math.cos(a1)
         z *= side
+        if yaw is not None:
+            px, py, _ = bird_camera(rx + x, -ry + y, z, yaw, view)
+            return px, py
         return (rx + x + 0.34 * z, ry - (y * ce - z * se))  # chim bay chếch về phía người xem chừng 20°
 
     arm_pts = [project(plan[k], False) for k in ("root_lead", "lead", "wrist_trail", "elbow_trail", "root_trail")]
     hand_pts = [project(plan["lead"], False), project(plan["tip"], True)] + \
                [project(p, True) for p in plan["trail"]] + [project(plan["wrist_trail"], False)]
-    top_arm, top_hand = math.sin(e - side * a1) > 0, math.sin(e - side * a2) > 0
+    if yaw is None:
+        top_arm, top_hand = math.sin(e - side * a1) > 0, math.sin(e - side * a2) > 0
+    else:
+        top_arm = math.sin(e) * math.cos(a1) - side * math.cos(e) * math.cos(yaw) * math.sin(a1) > 0
+        top_hand = math.sin(e) * math.cos(a2) - side * math.cos(e) * math.cos(yaw) * math.sin(a2) > 0
     dim = 0.0 if side > 0 else -0.22
 
     def colors(top):
@@ -1482,6 +1501,70 @@ def bird_shoulder(sp: dict) -> tuple[float, float]:
     return sp["len"] * 0.22, -sp["depth"] * 0.45
 
 
+@lru_cache(maxsize=256)
+def turning_bird_mesh(length: float, depth: float, yaw: float, view: float) -> tuple:
+    """Thân chim hình khối hai phía trong cùng camera với cánh."""
+    rings, sides = 10, 12
+    rows = []
+    for i in range(rings + 1):
+        x = length * (-0.53 + 0.98 * i / rings)
+        profile = max(0.02, math.sin(math.pi * i / rings) ** 0.65)
+        row = []
+        for j in range(sides):
+            angle = TAU * j / sides
+            row.append(bird_camera(x, depth * profile * math.sin(angle), depth * 0.7 * profile * math.cos(angle), yaw, view))
+        rows.append(row)
+    groups = {}
+    for i in range(rings):
+        for j in range(sides):
+            points = (rows[i][j], rows[i + 1][j], rows[i + 1][(j + 1) % sides], rows[i][(j + 1) % sides])
+            area = ((points[1][0] - points[0][0]) * (points[3][1] - points[0][1]) -
+                    (points[1][1] - points[0][1]) * (points[3][0] - points[0][0]))
+            if area >= 0:
+                continue
+            band = round((1 - math.sin(TAU * (j + 0.5) / sides)) * 2) / 4
+            groups.setdefault(band, []).extend(poly([(p[0], p[1]) for p in points]))
+    return tuple((tuple(shape), band) for band, shape in groups.items())
+
+
+def draw_turning_bird(c: Canvas, sp: dict, phase: float, glide: float, view: float, yaw: float) -> None:
+    """Cánh, thân và đầu chim dùng chung camera khi con vật quay đầu."""
+    arm, hand, flex, bob = wing_pose(sp, phase, glide)
+    plan = wing_plan(sp, flex)
+    root = bird_shoulder(sp)
+    c.save()
+    c.translate(0, bob * sp["span"] * 0.03)
+    far = -1 if math.cos(yaw) >= 0 else 1
+    draw_wing(c, sp, plan, arm, hand, far, view, root, yaw=yaw)
+    length, depth = sp["len"], sp["depth"]
+    tail_len = sp["tail"][0]
+    tail = [bird_camera(x, 0, z, yaw, view)[:2] for x, z in
+            ((-length * 0.4, -4), (-length * 0.5 - tail_len, -5),
+             (-length * 0.5 - tail_len, 5), (-length * 0.4, 4))]
+    c.fill(blob(tail), sp["tail"][2])
+    for shape, band in turning_bird_mesh(length, depth, yaw, view):
+        c.fill(shape, mix(sp["back"], sp["belly"], band))
+    nx, ny = sp["neck"]
+    hx, hy = length * 0.36 + nx * 0.4, ny
+    neck_start = bird_camera(length * 0.25, depth * 0.12, 0, yaw, view)
+    head = bird_camera(hx, -hy, 0, yaw, view)
+    c.fill(ribbon([neck_start[:2], head[:2]], [depth * 0.75, sp["hr"] * 1.1]), sp.get("neck_color", sp["back"]))
+    r = sp["hr"] * 450 / (450 - head[2])
+    c.oval(head[0], head[1], r, r * 0.92,
+           Radial(head[0] - r * 0.25, head[1] - r * 0.25, r * 1.2, r * 1.1,
+                  ((0, shade(sp["head"], 0.15)), (1, shade(sp["head"], -0.2)))))
+    beak = bird_camera(hx + sp["beak"][0], -hy, 0, yaw, view)
+    base1 = bird_camera(hx + r * 0.45, -hy, -sp["beak"][1] * 0.5, yaw, view)
+    base2 = bird_camera(hx + r * 0.45, -hy, sp["beak"][1] * 0.5, yaw, view)
+    c.fill(poly([base1[:2], beak[:2], base2[:2]]), sp["beak"][2])
+    for side in (-1, 1):
+        ep = bird_camera(hx + r * 0.25, -hy + r * 0.1, side * r * 0.75, yaw, view)
+        if (side * math.cos(yaw)) > -0.15:
+            eye(c, ep[0], ep[1], max(1.0, r * 0.18), sp["eye"])
+    draw_wing(c, sp, plan, arm, hand, -far, view, root, yaw=yaw)
+    c.restore()
+
+
 def draw_bird(c: Canvas, sp: dict, phase: float, glide: float, view: float = 28.0) -> None:
     """Chim bay nhìn ngang, đầu bên phải, gốc ở vai. `glide` 0..1: chuyển dần sang tư thế liệng (sẻ: gập cánh)."""
     arm, hand, flex, bob = wing_pose(sp, phase, glide)
@@ -1526,8 +1609,14 @@ class Flyer(Mover):
 
     def draw(self, c):
         q, g = quant(self.phase, 16, 1.0), round(self.glide * 4) / 4
-        c.sprite(self, (q, g), lambda k: draw_bird(k, self.sp, q / 16, g, self.view), bird_bounds(self.sp),
-                 self.x, self.y, self.size, self.face, self.angle)
+        turn = round((1 - clamp(self.face, -1, 1)) * 6)
+        if 0 < turn < 12:
+            reach = self.sp["span"] * 1.8
+            c.sprite(self, (q, g, turn), lambda k: draw_turning_bird(k, self.sp, q / 16, g, self.view, turn * math.pi / 12),
+                     (-reach, -reach, reach, reach), self.x, self.y, self.size, 1.0, self.angle)
+        else:
+            c.sprite(self, (q, g), lambda k: draw_bird(k, self.sp, q / 16, g, self.view), bird_bounds(self.sp),
+                     self.x, self.y, self.size, 1.0 if turn == 0 else -1.0, self.angle)
 
 
 class Flock(Mover):
@@ -1547,8 +1636,19 @@ class Flock(Mover):
     def draw(self, c):
         for ox, oy, lag in self.members:
             q = quant(self.phase - lag, 16, 1.0)
-            c.sprite(self, q, lambda k, q=q: draw_bird(k, self.sp, q / 16, 0.0, self.view), bird_bounds(self.sp),
-                     self.x + ox * self.face, self.y + oy + math.sin(self.t + lag * 10), self.size, self.face)
+            turn = round((1 - clamp(self.face, -1, 1)) * 6)
+            if 0 < turn < 12:
+                reach = self.sp["span"] * 1.8
+                yaw = turn * math.pi / 12
+                formation_x = ox * math.cos(yaw) - 2 * oy * math.sin(yaw)
+                c.sprite(self, (q, turn), lambda k, q=q: draw_turning_bird(k, self.sp, q / 16, 0.0, self.view,
+                                                                           yaw),
+                         (-reach, -reach, reach, reach), self.x + formation_x,
+                         self.y + oy + math.sin(self.t + lag * 10), self.size)
+            else:
+                c.sprite(self, q, lambda k, q=q: draw_bird(k, self.sp, q / 16, 0.0, self.view), bird_bounds(self.sp),
+                         self.x + ox * self.face, self.y + oy + math.sin(self.t + lag * 10), self.size,
+                         1.0 if turn == 0 else -1.0)
 
 
 def butterfly_wing(points: tuple, angle: float, side: int) -> tuple:

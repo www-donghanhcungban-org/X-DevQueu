@@ -629,6 +629,36 @@ class BeastTest(unittest.TestCase):
 
 
 class BirdAndSeaTest(unittest.TestCase):
+    def test_turning_birds_keep_thickness_and_fit_sprite(self):
+        sp = nature.BIRDS["eagle"]
+        def width(yaw):
+            mesh = nature.turning_bird_mesh(sp["len"], sp["depth"], yaw, 28)
+            xs = [cmd[1] for shape, _ in mesh for cmd in shape if len(cmd) > 1]
+            return max(xs) - min(xs)
+        self.assertGreater(width(math.pi / 2), width(0) * 0.2)
+        self.assertLess(width(math.pi / 2), width(0) * 0.5)
+        for kind, bird in nature.BIRDS.items():
+            reach = bird["span"] * 1.8
+            for yaw in (math.pi / 12, math.pi / 2, 11 * math.pi / 12):
+                for view in (-30, 28):
+                    for phase, glide in ((0, 0), (0.25, 0), (0.5, 0), (0.75, 0), (0.3, 0.5), (0.3, 1)):
+                        with self.subTest(kind=kind, yaw=yaw, view=view, phase=phase, glide=glide):
+                            c = nature.Recorder()
+                            nature.draw_turning_bird(c, bird, phase, glide, view, yaw)
+                            self.assertEqual(c.depth, 0)
+                            for op in c.ops:
+                                if op[0] not in ("fill", "stroke"):
+                                    continue
+                                for cmd in op[1]:
+                                    if cmd[0] == "E":
+                                        _, x, y, rx, ry = cmd
+                                        points = ((x - rx, y - ry), (x + rx, y + ry))
+                                    else:
+                                        points = list(zip(cmd[1::2], cmd[2::2]))
+                                    for x, y in points:
+                                        self.assertLess(abs(x), reach)
+                                        self.assertLess(abs(y) + bird["span"] * 0.03, reach)
+
     def test_large_bird_wings_attach_inside_chest_near_neck(self):
         for kind in ("eagle", "vulture", "pelican", "stork", "gull"):
             sp = nature.BIRDS[kind]
@@ -647,6 +677,16 @@ class BirdAndSeaTest(unittest.TestCase):
                             self.assertGreater(back, -sp["len"] * 0.55)
                             self.assertLess(abs(x - sp["len"] * 0.30), sp["len"] * 0.1)
                             self.assertLess(abs(y), sp["depth"])
+
+    def test_flyer_and_flock_use_turning_sprite(self):
+        scene = nature.make_scene("sky", 1000, 3)
+        birds = (nature.Flyer(scene, "eagle", 0, 30, 40, 20),
+                 nature.Flock(scene, "goose", 0, 3, 20, 40, 20))
+        for bird in birds:
+            bird.face = 0
+            c = Sprites()
+            bird.draw(c)
+            self.assertTrue(all(isinstance(sprite[1], tuple) and sprite[1][-1] == 6 for sprite in c.sprites))
 
     def test_every_bird_flaps_glides_and_is_seen_from_above_and_below(self):
         for kind, sp in nature.BIRDS.items():
