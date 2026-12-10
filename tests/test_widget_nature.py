@@ -626,7 +626,7 @@ class BeastTest(unittest.TestCase):
 
     def test_ungulate_turning_poses_use_bounded_sprites(self):
         scene = nature.make_scene("meadow", 1000, 3)
-        for kind in ("horse", "zebra", "deer", "gazelle"):
+        for kind in ("horse", "zebra", "deer", "gazelle", "giraffe"):
             animal = nature.Beast(scene, kind, 0, 40, 95)
             animal.face = 0
             c = Sprites()

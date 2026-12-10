@@ -2370,7 +2370,7 @@ def turning_beast_mesh(body: tuple, yaw: float, pattern: str) -> tuple:
             if pattern == "zebra":
                 mark = int((x + 80 + 4 * latitude) / 5) % 2 == 0
             elif pattern == "giraffe":
-                mark = (int((x + 80) / 9) + j // 2) % 3 != 0
+                mark = (i * 29 + j * 31 + (i // 3) * (j // 2) * 7) % 13 < 8
             elif pattern == "cheetah":
                 mark = (i * 37 + j * 101 + i * j * 13) % 11 < 3
                 if mark:
@@ -2428,6 +2428,36 @@ def turning_beast_bounds(sp: dict) -> tuple:
     return (-reach, top * 1.3 - 20, reach, max(30, bottom + 20))
 
 
+@lru_cache(maxsize=256)
+def turning_giraffe_neck(root: tuple, poll: tuple, yaw: float) -> tuple:
+    """Ống cổ thon theo trục cổ, tránh phình ngang khi nhìn chính diện."""
+    dx, dy = poll[0] - root[0], poll[1] - root[1]
+    length = math.hypot(dx, dy) or 1
+    nx, ny = -dy / length, dx / length
+    rings, sides = 16, 12
+    rows = []
+    for i in range(rings + 1):
+        t = i / rings
+        width = lerp(16, 9.5, t)
+        x, y = lerp(root[0], poll[0], t), lerp(root[1], poll[1], t)
+        rows.append([bird_camera(x + nx * width * 0.5 * math.sin(TAU * j / sides),
+                                 -(y + ny * width * 0.5 * math.sin(TAU * j / sides)),
+                                 width * 0.42 * math.cos(TAU * j / sides), yaw, 7)
+                     for j in range(sides)])
+    groups = {}
+    for i in range(rings):
+        for j in range(sides):
+            points = (rows[i][j], rows[i + 1][j], rows[i + 1][(j + 1) % sides], rows[i][(j + 1) % sides])
+            area = ((points[1][0] - points[0][0]) * (points[3][1] - points[0][1]) -
+                    (points[1][1] - points[0][1]) * (points[3][0] - points[0][0]))
+            if area >= 0:
+                continue
+            band = round((1 - math.sin(TAU * (j + 0.5) / sides)) * 4) / 8
+            mark = (i * 17 + j * 19 + (i // 3) * (j // 2) * 5) % 13 < 8
+            groups.setdefault((band, mark), []).extend(poly([(p[0], p[1]) for p in points]))
+    return tuple((tuple(shape), band, mark) for (band, mark), shape in groups.items())
+
+
 def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw: float) -> None:
     """Ngựa, ngựa vằn, hươu và linh dương: thân, cổ, đầu và bốn chân cùng camera."""
     col = dict(sp["colors"], **(coat or {}))
@@ -2465,18 +2495,26 @@ def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
         draw_leg(c, sp, col, *leg)
     pattern = sp.get("pattern", "")
     mark_color = col.get("rump", (236, 222, 196)) if pattern == "rump" else col.get("marks", (24, 20, 18))
-    for shape, band, mark in turning_beast_mesh(body, yaw, pattern):
-        c.fill(shape, mark_color if mark else beast_coat_color(col, band))
+    body_mesh = turning_beast_mesh(body, yaw, pattern)
+    c.fill(tuple(cmd for shape, _, _ in body_mesh for cmd in shape), col["side"])
+    for shape, band, mark in body_mesh:
+        c.fill(shape, shade(mark_color, (0.45 - band) * 0.12) if mark and pattern == "giraffe" else
+               mark_color if mark else beast_coat_color(col, band))
 
     nk, hd = sp["neck"], sp["head"]
     top, bottom = tf(nk["top"]), tf(nk["bot"])
     neck, poll, graze = turning_beast_neck(top, bottom, nk, pose)
-    for shape, band, mark in turning_beast_mesh(neck, yaw, pattern):
-        c.fill(shape, mark_color if mark else beast_coat_color(col, band))
+    neck_mesh = turning_giraffe_neck(along(top, bottom, nk.get("mid", 0.45)), poll, yaw) if hd["kind"] == "giraffe" \
+        else turning_beast_mesh(neck, yaw, pattern)
+    c.fill(tuple(cmd for shape, _, _ in neck_mesh for cmd in shape), col["side"])
+    for shape, band, mark in neck_mesh:
+        c.fill(shape, shade(mark_color, (0.45 - band) * 0.12) if mark and pattern == "giraffe" else
+               mark_color if mark else beast_coat_color(col, band))
     head_angle = lerp(hd["rest"] + pose["head"] + pose["nod"] * 0.3 - pose["pitch"], hd.get("graze", 95), graze)
     head_shape = []
     head_points = ((0, -2), (6, -4), (12, -3), (19, -1), (22, 1), (21, 5), (15, 7), (6, 9), (0, 8), (-2, 2)) \
-        if hd["kind"] == "deer" else ((0, -3), (8, -4), (18, -3), (29, 0), (35, 4), (34, 9), (26, 11), (12, 15), (0, 13), (-2, 2))
+        if hd["kind"] == "deer" else ((0, -3), (8, -4), (16, -3), (23, -1), (26, 2), (25, 4), (22, 5), (14, 6), (6, 7), (0, 6), (-2, 2)) \
+        if hd["kind"] == "giraffe" else ((0, -3), (8, -4), (18, -3), (29, 0), (35, 4), (34, 9), (26, 11), (12, 15), (0, 13), (-2, 2))
     for p in head_points:
         x, y = rot((p[0] * hd["scale"], p[1] * hd["scale"]), head_angle)
         head_shape.append((poll[0] + x, poll[1] + y))
@@ -2491,6 +2529,13 @@ def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
             dx, dy = rot((p[0] * hd["scale"], p[1] * hd["scale"]), head_angle)
             ear_points.append(project((poll[0] + dx, poll[1] + dy), (side * 3 + across) * hd["scale"])[:2])
         c.fill(blob(ear_points), col["back"])
+        if hd["kind"] == "giraffe":
+            horn = []
+            for dx, dy in ((3, -3), (2, -11)):
+                hx, hy = rot((dx * hd["scale"], dy * hd["scale"]), head_angle)
+                horn.append(project((poll[0] + hx, poll[1] + hy), side * 3 * hd["scale"])[:2])
+            c.stroke(poly(horn, False), col["back"], 2.5 * hd["scale"])
+            c.oval(*horn[-1], 1.6 * hd["scale"], 1.5 * hd["scale"], (40, 30, 24))
         if hd["kind"] == "deer" and (col.get("antlers") or col.get("horns")):
             length = 35 if col.get("antlers") else 22
             horn = []
@@ -3120,7 +3165,7 @@ class Beast(Mover):
         gait, q, prev, blend, graze = key = self.frame()
         steps = GAITS[gait]["steps"]
         turn = round((1 - clamp(self.face, -1, 1)) * 6)
-        if self.sp["kind"] in ("horse", "zebra", "deer", "gazelle", "fox", "wolf", "bear", "boar", "lion", "cheetah") and 0 < turn < 12:
+        if self.sp["kind"] in ("horse", "zebra", "deer", "gazelle", "giraffe", "fox", "wolf", "bear", "boar", "lion", "cheetah") and 0 < turn < 12:
             c.sprite(self.look, (*key, turn), lambda k: self.paint(k, gait, prev, q / steps, blend, graze,
                                                                    turn * math.pi / 12),
                      turning_beast_bounds(self.sp), self.x, self.y, self.size)
