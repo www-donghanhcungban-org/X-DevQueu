@@ -598,14 +598,14 @@ class BeastTest(unittest.TestCase):
         zebra = nature.BEASTS["zebra"]
         mesh = nature.turning_beast_mesh(tuple(zebra["body"]), math.pi / 2, "zebra")
         self.assertEqual({mark for _, _, mark in mesh}, {False, True})
-        for kind in ("giraffe", "cheetah"):
+        for kind, pattern in (("giraffe", "giraffe"), ("cheetah", "cheetah"), ("deer", "rump"), ("gazelle", "band")):
             sp = nature.BEASTS[kind]
-            mesh = nature.turning_beast_mesh(tuple(sp["body"]), math.pi / 2, kind)
+            mesh = nature.turning_beast_mesh(tuple(sp["body"]), 0 if pattern == "rump" else math.pi / 2, pattern)
             self.assertEqual({mark for _, _, mark in mesh}, {False, True})
 
-    def test_horse_and_zebra_turning_poses_use_bounded_sprites(self):
+    def test_ungulate_turning_poses_use_bounded_sprites(self):
         scene = nature.make_scene("meadow", 1000, 3)
-        for kind in ("horse", "zebra"):
+        for kind in ("horse", "zebra", "deer", "gazelle"):
             animal = nature.Beast(scene, kind, 0, 40, 95)
             animal.face = 0
             c = Sprites()
@@ -618,7 +618,7 @@ class BeastTest(unittest.TestCase):
                     for yaw in (math.pi / 12, math.pi / 2, 11 * math.pi / 12):
                         with self.subTest(kind=kind, gait=gait, phase=phase, yaw=yaw):
                             recorder = nature.Recorder()
-                            nature.draw_turning_horse(recorder, sp, nature.beast_pose(sp, gait, phase, 0.5), None, yaw)
+                            nature.draw_turning_ungulate(recorder, sp, nature.beast_pose(sp, gait, phase, 0.5), None, yaw)
                             self.assertEqual(recorder.depth, 0)
                             reach = max(abs(v) for v in sp["bounds"]) * 1.8
                             for op in recorder.ops:
@@ -634,6 +634,24 @@ class BeastTest(unittest.TestCase):
                                         self.assertLess(abs(x), reach)
                                         self.assertGreater(y, -reach)
                                         self.assertLess(y, reach * 0.4)
+
+    def test_turning_deer_preserves_antlers(self):
+        sp = nature.BEASTS["deer"]
+        pose = nature.beast_pose(sp, "stand", 0)
+        plain, antlered = nature.Recorder(), nature.Recorder()
+        nature.draw_turning_ungulate(plain, sp, pose, None, math.pi / 2)
+        nature.draw_turning_ungulate(antlered, sp, pose, {"antlers": True}, math.pi / 2)
+        self.assertGreater(sum(op[0] == "stroke" for op in antlered.ops),
+                           sum(op[0] == "stroke" for op in plain.ops))
+
+    def test_turning_gazelle_preserves_horns(self):
+        sp = nature.BEASTS["gazelle"]
+        pose = nature.beast_pose(sp, "stand", 0)
+        plain, horned = nature.Recorder(), nature.Recorder()
+        nature.draw_turning_ungulate(plain, sp, pose, {"horns": False}, math.pi / 2)
+        nature.draw_turning_ungulate(horned, sp, pose, None, math.pi / 2)
+        self.assertGreater(sum(op[0] == "stroke" for op in horned.ops),
+                           sum(op[0] == "stroke" for op in plain.ops))
 
     def setUp(self):
         self.scene = nature.make_scene("meadow", 1000, 3)

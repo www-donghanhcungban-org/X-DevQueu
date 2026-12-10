@@ -2190,14 +2190,18 @@ def turning_beast_mesh(body: tuple, yaw: float, pattern: str) -> tuple:
                 mark = (int((x + 80) / 9) + j // 2) % 3 != 0
             elif pattern == "cheetah":
                 mark = (i * 7 + j * 11) % 9 == 0
+            elif pattern == "band":
+                mark = -35 < x < 35 and abs(latitude) < 0.22
+            elif pattern == "rump":
+                mark = x < -30 and abs(latitude) < 0.5
             else:
                 mark = False
             groups.setdefault((band, mark), []).extend(poly([(p[0], p[1]) for p in points]))
     return tuple((tuple(shape), band, mark) for (band, mark), shape in groups.items())
 
 
-def draw_turning_horse(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw: float) -> None:
-    """Ngựa/ngựa vằn khi quay: thân, cổ, đầu và bốn chân cùng camera."""
+def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw: float) -> None:
+    """Ngựa, ngựa vằn, hươu và linh dương: thân, cổ, đầu và bốn chân cùng camera."""
     col = dict(sp["colors"], **(coat or {}))
     cx, cy = sp["center"]
     rise, tilt, flex, half = pose["rise"], pose["pitch"], pose["flex"], sp["half"]
@@ -2221,13 +2225,19 @@ def draw_turning_horse(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw: 
         legs.append((pp[2], (end, far, pp[:2], pk[:2], pf[:2], pt[:2], phi)))
     legs.sort(key=lambda item: item[0])
     root = tf(sp["tail_root"])
-    tail = (project(root), project((root[0] - 12, root[1] + 18)), project((root[0] - 22, root[1] + 32)))
-    c.fill(ribbon([p[:2] for p in tail], (5, 8 if sp["kind"] == "horse" else 3, 3)),
-           col.get("mane", col["back"]))
+    if sp["head"]["kind"] == "deer":
+        tail = (project(root), project((root[0] - 7, root[1] - 3)), project((root[0] - 12, root[1] - 6)))
+        c.fill(ribbon([p[:2] for p in tail], (4, 5, 1)), col.get("rump", col["back"]))
+    else:
+        tail = (project(root), project((root[0] - 12, root[1] + 18)), project((root[0] - 22, root[1] + 32)))
+        c.fill(ribbon([p[:2] for p in tail], (5, 8 if sp["kind"] == "horse" else 3, 3)),
+               col.get("mane", col["back"]))
     for _, leg in legs[:2]:
         draw_leg(c, sp, col, *leg)
-    for shape, band, mark in turning_beast_mesh(body, yaw, sp.get("pattern", "")):
-        c.fill(shape, col.get("marks", (24, 20, 18)) if mark else mix(col["back"], col["belly"], band))
+    pattern = sp.get("pattern", "")
+    mark_color = col.get("rump", (236, 222, 196)) if pattern == "rump" else col.get("marks", (24, 20, 18))
+    for shape, band, mark in turning_beast_mesh(body, yaw, pattern):
+        c.fill(shape, mark_color if mark else mix(col["back"], col["belly"], band))
 
     nk, hd = sp["neck"], sp["head"]
     top, bottom = tf(nk["top"]), tf(nk["bot"])
@@ -2241,11 +2251,13 @@ def draw_turning_horse(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw: 
             base[1] + ey * nk["length"] - ny * width * 0.12)
     neck = (bottom, (poll[0] + nx * width / 2, poll[1] + ny * width / 2),
             (poll[0] - nx * width / 2, poll[1] - ny * width / 2), top)
-    for shape, band, mark in turning_beast_mesh(neck, yaw, sp.get("pattern", "")):
-        c.fill(shape, col.get("marks", (24, 20, 18)) if mark else mix(col["back"], col["belly"], band))
+    for shape, band, mark in turning_beast_mesh(neck, yaw, pattern):
+        c.fill(shape, mark_color if mark else mix(col["back"], col["belly"], band))
     head_angle = lerp(hd["rest"] + pose["head"] + pose["nod"] * 0.3 - pose["pitch"], hd.get("graze", 95), graze)
     head_shape = []
-    for p in ((0, -3), (8, -4), (18, -3), (29, 0), (35, 4), (34, 9), (26, 11), (12, 15), (0, 13), (-2, 2)):
+    head_points = ((0, -2), (6, -4), (12, -3), (19, -1), (22, 1), (21, 5), (15, 7), (6, 9), (0, 8), (-2, 2)) \
+        if hd["kind"] == "deer" else ((0, -3), (8, -4), (18, -3), (29, 0), (35, 4), (34, 9), (26, 11), (12, 15), (0, 13), (-2, 2))
+    for p in head_points:
         x, y = rot((p[0] * hd["scale"], p[1] * hd["scale"]), head_angle)
         head_shape.append((poll[0] + x, poll[1] + y))
     for shape, band, _ in turning_beast_mesh(tuple(head_shape), yaw, ""):
@@ -2259,6 +2271,21 @@ def draw_turning_horse(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw: 
             dx, dy = rot((p[0] * hd["scale"], p[1] * hd["scale"]), head_angle)
             ear_points.append(project((poll[0] + dx, poll[1] + dy), (side * 3 + across) * hd["scale"])[:2])
         c.fill(blob(ear_points), col["back"])
+        if hd["kind"] == "deer" and (col.get("antlers") or col.get("horns")):
+            length = 35 if col.get("antlers") else 22
+            horn = []
+            for dx, dy, dz in ((1, -3, 0), (-2, -length * 0.5, 4), (3, -length, 8)):
+                hx, hy = rot((dx * hd["scale"], dy * hd["scale"]), head_angle)
+                horn.append(project((poll[0] + hx, poll[1] + hy), side * (3 + dz) * hd["scale"])[:2])
+            c.stroke(blob(horn, closed=False), (150, 124, 90) if col.get("antlers") else (62, 50, 40), 1.8 * hd["scale"])
+            if col.get("antlers"):
+                for t in (0.35, 0.65):
+                    dx, dy, dz = lerp(1, 3, t), lerp(-3, -length, t), lerp(0, 8, t)
+                    branch = []
+                    for ax, ay, az in ((dx, dy, dz), (dx + 4, dy - 5, dz + 5)):
+                        hx, hy = rot((ax * hd["scale"], ay * hd["scale"]), head_angle)
+                        branch.append(project((poll[0] + hx, poll[1] + hy), side * (3 + az) * hd["scale"])[:2])
+                    c.stroke(poly(branch, False), (150, 124, 90), 1.2 * hd["scale"])
     for _, leg in legs[2:]:
         draw_leg(c, sp, col, *leg)
 
@@ -2759,7 +2786,7 @@ class Beast(Mover):
         gait, q, prev, blend, graze = key = self.frame()
         steps = GAITS[gait]["steps"]
         turn = round((1 - clamp(self.face, -1, 1)) * 6)
-        if self.sp["kind"] in ("horse", "zebra") and 0 < turn < 12:
+        if self.sp["kind"] in ("horse", "zebra", "deer", "gazelle") and 0 < turn < 12:
             reach = max(abs(v) for v in self.sp["bounds"]) * 1.8
             c.sprite(self.look, (*key, turn), lambda k: self.paint(k, gait, prev, q / steps, blend, graze,
                                                                    turn * math.pi / 12),
@@ -2777,7 +2804,7 @@ class Beast(Mover):
         if yaw is None:
             draw_beast(c, self.sp, pose, self.coat)
         else:
-            draw_turning_horse(c, self.sp, pose, self.coat, yaw)
+            draw_turning_ungulate(c, self.sp, pose, self.coat, yaw)
 
 
 def draw_rabbit(c: Canvas, crouch: float, stretch: float, ear: float, colors: tuple, ears: float = 1.0) -> None:
