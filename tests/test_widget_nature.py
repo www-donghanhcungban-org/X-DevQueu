@@ -108,6 +108,14 @@ class ShapesTest(unittest.TestCase):
         mesh = nature.marked_fish_mesh(30, 0, "tang")
         self.assertEqual({material for _, _, material in mesh}, {"body", "mark"})
 
+    def test_yellow_tang_has_surface_spine(self):
+        mesh = nature.marked_fish_mesh(33, 0, "spine")
+        self.assertEqual({material for _, _, material in mesh}, {"body", "mark"})
+
+    def test_emperor_fish_has_surface_stripes_and_mask(self):
+        mesh = nature.marked_fish_mesh(31, 0, "emperor")
+        self.assertEqual({material for _, _, material in mesh}, {"body", "mark", "edge"})
+
     def test_coral_mesh_is_seeded_and_projects_finite_faces(self):
         mesh = nature.coral_mesh(24, random.Random(7), 4)
         self.assertEqual(mesh, nature.coral_mesh(24, random.Random(7), 4))

@@ -524,7 +524,7 @@ def fish_mesh(depth: float, phase: float) -> tuple[tuple[tuple, float], ...]:
 @lru_cache(maxsize=128)
 def marked_fish_mesh(depth: float, phase: float, pattern: str) -> tuple[tuple[tuple, float, str], ...]:
     """Lưới cá gắn hoa văn theo vị trí trên bề mặt, không phụ thuộc mặt phẳng màn hình."""
-    rings, sides = 24, 16
+    rings, sides = 24, 32 if pattern == "emperor" else 16
     yaw = 0.26 * math.sin(phase)
     cy, sy = math.cos(yaw), math.sin(yaw)
     vertices = []
@@ -548,11 +548,17 @@ def marked_fish_mesh(depth: float, phase: float, pattern: str) -> tuple[tuple[tu
             if pattern == "clown":
                 distance = min(abs(x - center) for center in (-27, 4, 33))
                 material = "white" if distance < 3.8 else "edge" if distance < 5.5 else "body"
-            else:  # cá đuôi gai xanh: dải tối dọc lưng, để lại mảng xanh giữa thân
+            elif pattern == "tang":  # dải tối dọc lưng, để lại mảng xanh giữa thân
                 y = math.sin(angle)
                 material = "mark" if -0.82 < y < -0.1 and -32 < x < 32 else "body"
                 if -24 < x < 9 and -0.68 < y < -0.38:
                     material = "body"
+            elif pattern == "spine":  # cá đuôi gai vàng: gai trắng nhỏ gần cuống đuôi
+                material = "mark" if -35 < x < -28 and abs(math.sin(angle)) < 0.25 else "body"
+            else:  # cá thiên thần hoàng đế: sọc vàng chạy quanh thân và mặt nạ tối
+                material = "mark" if -35 < x < 30 and j % 2 == 0 else "body"
+                if x > 30 and -0.85 < math.sin(angle) < 0.35:
+                    material = "edge"
             light = round(clamp(0.70 - 0.25 * math.sin(angle) + 0.22 * math.cos(angle) * (cy - 0.5 * sy), 0.35, 1.15) * 4) / 4
             projected = [(px * 220 / (220 - pz), py * 220 / (220 - pz)) for px, py, pz in points]
             key = (material, round(light, 6))
@@ -714,8 +720,9 @@ def draw_fish(c: Canvas, sp: dict, phase: float, detail: bool = True) -> None:
         c.fill(fish_fin(((-4, 0.8 * d), (-17, 1.16 * d), (-31, 0.42 * d), (-16, 0.74 * d)), -16, 0.3 * math.sin(phase)), fade(fin, 215))
     body = fish_body(d, sp.get("snout", False))
     # Lưới thực sự có toạ độ x/y/z và chiếu phối cảnh; giữ đường viền mượt và hoa văn của từng loài.
-    if sp.get("pattern") in ("clown", "tang") and detail:
-        colors = {"body": sp["mid"], "white": (250, 250, 248), "edge": sp.get("edge", (20, 12, 8)), "mark": (6, 8, 22)}
+    if sp.get("pattern") in ("clown", "tang", "spine", "emperor") and detail:
+        colors = {"body": sp["mid"], "white": (250, 250, 248), "edge": sp.get("edge", (20, 12, 8)),
+                  "mark": {"spine": (250, 250, 240), "emperor": (255, 212, 70)}.get(sp["pattern"], (6, 8, 22))}
         for face, light, material in marked_fish_mesh(d, phase, sp["pattern"]):
             c.fill(face, shade(colors[material], light - 1))
     else:
@@ -723,7 +730,7 @@ def draw_fish(c: Canvas, sp: dict, phase: float, detail: bool = True) -> None:
         paint_volume(c, body, sp["mid"], d, phase)
     c.save()
     c.clip(body)
-    if detail and sp.get("pattern") not in ("clown", "tang"):
+    if detail and sp.get("pattern") not in ("clown", "tang", "spine", "emperor"):
         fish_pattern(c, sp, d)
     c.fill(body, Linear(0, -d, 0, d, ((0, (255, 255, 255, 50)), (0.3, (255, 255, 255, 0)),
                                       (0.75, (0, 0, 0, 0)), (1, (0, 0, 0, 60)))))
@@ -742,24 +749,7 @@ def draw_fish(c: Canvas, sp: dict, phase: float, detail: bool = True) -> None:
 
 def fish_pattern(c: Canvas, sp: dict, d: float) -> None:
     kind = sp.get("pattern")
-    if kind == "clown":
-        for x, w in ((33, 9), (4, 11), (-27, 7)):
-            band = blob([(x + w * 0.2, -1.2 * d), (x + w * 0.5, 0), (x + w * 0.25, 1.2 * d),
-                         (x - w * 0.5, 1.2 * d), (x - w * 0.6, 0), (x - w * 0.45, -1.2 * d)])
-            c.fill(band, (250, 250, 248))
-            c.stroke(band, sp["edge"], 1.8)
-    elif kind == "tang":
-        c.fill(blob([(34, -0.46 * d), (12, -0.86 * d), (-20, -0.66 * d), (-36, -0.12 * d), (-24, -0.2 * d),
-                     (-8, -0.06 * d), (10, -0.22 * d), (-2, -0.36 * d), (16, -0.34 * d), (30, -0.24 * d)]), (6, 8, 22))
-    elif kind == "emperor":
-        for i in range(7):
-            y = -0.8 * d + i * 0.27 * d
-            c.stroke(blob([(28, y + 4), (0, y - 2), (-34, y + 2)], closed=False), (255, 212, 70, 230), 1.9)
-        c.fill(blob([(44, -0.7 * d), (36, -0.2 * d), (38, 0.4 * d), (32, 0.4 * d), (30, -0.3 * d), (36, -0.8 * d)]),
-               (10, 12, 28))
-    elif kind == "spine":
-        c.oval(-30, 0, 3.5, 1.4, (250, 250, 240))
-    elif kind == "spots":
+    if kind == "spots":
         c.stroke(blob([(30, -0.1 * d), (0, -0.05 * d), (-34, 0)], closed=False), (255, 255, 255, 120), 1.6)
         for i in range(4):
             c.oval(18 - i * 9, -0.36 * d, 1.6, 1.6, (20, 40, 60, 180))
@@ -1028,7 +1018,9 @@ def draw_manta(c: Canvas, phase: float) -> None:
             y = rw * math.sin(a1) + (r - rw) * math.sin(a2)
             z = rw * math.cos(a1) + (r - rw) * math.cos(a2)
         z *= side
-        return (x + yaw * z, -(y * ce - z * se))
+        distance = y * se + z * ce
+        perspective = 240 / (240 - distance)
+        return ((x + yaw * z) * perspective, -(y * ce - z * se) * perspective)
 
     wing = ((22, 6), (4, 30), (-12, 58), (-16, 56), (-18, 32), (-22, 8))
     beat = math.sin(phase)
@@ -1054,7 +1046,7 @@ def draw_manta(c: Canvas, phase: float) -> None:
 SWIMMERS = {  # vẽ, khung ảnh đệm, nhịp quẫy (rad/giây), biên độ nhấp nhô
     "dolphin": (draw_dolphin, (-76, -30, 62, 22), 4.0, 9.0),
     "shark": (draw_shark, (-80, -30, 56, 26), 2.4, 3.0),
-    "manta": (draw_manta, (-66, -52, 48, 52), 1.5, 5.0),
+    "manta": (draw_manta, (-90, -78, 70, 78), 1.5, 5.0),
 }
 
 
