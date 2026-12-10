@@ -675,9 +675,9 @@ class BeastTest(unittest.TestCase):
         self.assertGreater(sum(op[0] == "stroke" for op in horned.ops),
                            sum(op[0] == "stroke" for op in plain.ops))
 
-    def test_fox_and_wolf_turning_poses_keep_volume_and_fit(self):
+    def test_canids_bear_and_boar_turning_poses_keep_volume_and_fit(self):
         scene = nature.make_scene("forest", 1000, 3)
-        for kind in ("fox", "wolf"):
+        for kind in ("fox", "wolf", "bear", "boar"):
             animal = nature.Beast(scene, kind, 0, 40, 95)
             animal.face = 0
             captured = Sprites()
@@ -689,7 +689,7 @@ class BeastTest(unittest.TestCase):
                     for yaw in (math.pi / 12, math.pi / 2, 11 * math.pi / 12):
                         with self.subTest(kind=kind, gait=gait, phase=phase, graze=graze, yaw=yaw):
                             c = nature.Recorder()
-                            nature.draw_turning_canid(c, sp, nature.beast_pose(sp, gait, phase, graze), None, yaw)
+                            nature.draw_turning_stocky(c, sp, nature.beast_pose(sp, gait, phase, graze), None, yaw)
                             self.assertEqual(c.depth, 0)
                             left, top, right, bottom = nature.turning_beast_bounds(sp)
                             for op in c.ops:

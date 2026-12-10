@@ -2502,8 +2502,8 @@ def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
         draw_leg(c, sp, col, *leg)
 
 
-def draw_turning_canid(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw: float) -> None:
-    """Cáo và sói quay với thân, bốn chân, mõm nhọn và đuôi xù theo cùng góc camera."""
+def draw_turning_stocky(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw: float) -> None:
+    """Cáo, sói, gấu và lợn rừng quay với thân, đầu, đuôi và bốn chân cùng camera."""
     col = dict(sp["colors"], **(coat or {}))
     cx, cy = sp["center"]
 
@@ -2529,25 +2529,38 @@ def draw_turning_canid(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw: 
 
     tail_root = tf(sp["tail_root"])
     root = (tail_root[0] + 4, tail_root[1])  # cuống ăn vào thân để không hở khi chiếu phối cảnh
-    sway, speed = math.sin(TAU * pose["phase"]), pose["speed"]
-    rest = 32 if sp["kind"] == "fox" else 62
-    angles = [lerp(rest + 7 * k, 10 + 4 * k, speed) + sway * (2 + 2 * k) for k in range(5)]
-    tail_points = chain(root, angles, [11] * 5)
-    widths = (6, 12, 16, 16, 13, 6) if sp["kind"] == "fox" else (6, 11, 13, 12, 9, 4)
-    tail_body = ribbon_outline(tail_points, widths)
-    for shape, band, mark in turning_beast_mesh(tail_body, yaw, "tail_tip"):
-        c.fill(shape, ((250, 248, 240) if sp["kind"] == "fox" else (40, 36, 34))
-               if mark else mix(col["back"], col["side"], band))
+    kind = sp["kind"]
+    if kind in ("fox", "wolf"):
+        sway, speed = math.sin(TAU * pose["phase"]), pose["speed"]
+        rest = 32 if kind == "fox" else 62
+        angles = [lerp(rest + 7 * k, 10 + 4 * k, speed) + sway * (2 + 2 * k) for k in range(5)]
+        tail_points = chain(root, angles, [11] * 5)
+        widths = (6, 12, 16, 16, 13, 6) if kind == "fox" else (6, 11, 13, 12, 9, 4)
+        tail_body = ribbon_outline(tail_points, widths)
+        for shape, band, mark in turning_beast_mesh(tail_body, yaw, "tail_tip"):
+            c.fill(shape, ((250, 248, 240) if kind == "fox" else (40, 36, 34))
+                   if mark else mix(col["back"], col["side"], band))
+    elif kind == "boar":
+        tail = [project((root[0] + dx, root[1] + dy))[:2] for dx, dy in ((0, 0), (-8, 4), (-12, 11), (-15, 8))]
+        c.stroke(blob(tail, closed=False), col["back"], 2.0)
+    else:
+        tail = tuple((root[0] + dx, root[1] + dy) for dx, dy in ((2, -2), (-5, -3), (-9, 0), (-6, 5), (2, 4)))
+        for shape, band, _ in turning_beast_mesh(tail, yaw, ""):
+            c.fill(shape, beast_coat_color(col, band))
     for _, leg in legs[:2]:
         draw_leg(c, sp, col, *leg)
-    for shape, band, mark in turning_beast_mesh(body, yaw, sp.get("pattern", "")):
+    body_mesh = turning_beast_mesh(body, yaw, sp.get("pattern", ""))
+    c.fill(tuple(cmd for shape, _, _ in body_mesh for cmd in shape), col["side"])
+    for shape, band, mark in body_mesh:
         saddle = mix(col["side"], col.get("marks", (40, 38, 36)), 0.45)
         c.fill(shape, saddle if mark else beast_coat_color(col, band))
 
     nk, hd = sp["neck"], sp["head"]
     top, bottom = tf(nk["top"]), tf(nk["bot"])
     neck, poll, graze = turning_beast_neck(top, bottom, nk, pose)
-    for shape, band, _ in turning_beast_mesh(neck, yaw, ""):
+    neck_mesh = turning_beast_mesh(neck, yaw, "")
+    c.fill(tuple(cmd for shape, _, _ in neck_mesh for cmd in shape), col["side"])
+    for shape, band, _ in neck_mesh:
         c.fill(shape, beast_coat_color(col, band))
     head_angle = lerp(hd["rest"] + pose["head"] + pose["nod"] * 0.3 - pose["pitch"], hd.get("graze", 70), graze)
 
@@ -2555,19 +2568,30 @@ def draw_turning_canid(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw: 
         dx, dy = rot((p[0] * hd["scale"], p[1] * hd["scale"]), head_angle)
         return poll[0] + dx, poll[1] + dy
 
-    head = tuple(head_point(p) for p in ((0, -3), (6, -5), (12, -4), (18, -2), (25, 0),
-                                         (24, 3), (17, 4), (12, 7), (4, 9), (-2, 4)))
-    for shape, band, _ in turning_beast_mesh(head, yaw, ""):
+    outlines = {
+        "bear": ((0, -6), (8, -8), (15, -7), (20, -4), (27, -2), (28, 3), (23, 7), (16, 8), (8, 12), (0, 10), (-3, 3)),
+        "boar": ((0, -8), (9, -9), (17, -7), (24, -5), (34, -4), (36, 2), (33, 7), (22, 8), (12, 11), (2, 10), (-3, 3)),
+    }
+    outline = outlines.get(kind, ((0, -3), (6, -5), (12, -4), (18, -2), (25, 0),
+                                  (24, 3), (17, 4), (12, 7), (4, 9), (-2, 4)))
+    head = tuple(head_point(p) for p in outline)
+    head_mesh = turning_beast_mesh(head, yaw, "")
+    c.fill(tuple(cmd for shape, _, _ in head_mesh for cmd in shape), col["side"])
+    for shape, band, _ in head_mesh:
         c.fill(shape, beast_coat_color(col, band * 0.8))
-    muzzle = project(head_point((23, 2)))
-    c.oval(muzzle[0], muzzle[1], 2.2 * hd["scale"], 1.6 * hd["scale"], (24, 18, 16))
+    muzzle = project(head_point((34 if kind == "boar" else 25 if kind == "bear" else 23, 2)))
+    c.oval(muzzle[0], muzzle[1], (3.5 if kind == "boar" else 2.2) * hd["scale"], 1.8 * hd["scale"], (24, 18, 16))
     for side in (-1, 1):
         if side * math.cos(yaw) >= -0.15:
             point = project(head_point((12, -1)), side * 3 * hd["scale"])
             eye(c, point[0], point[1], 1.3 * hd["scale"], col.get("iris", (196, 140, 40)))
-        ear = [project(head_point(p), (side * 3 + across) * hd["scale"])[:2]
-               for p, across in (((-2, -3), -2), ((1, -15), 0), ((4, -4), 2))]
+        ear_outline = (((0, -5), -2), ((2, -12), 0), ((6, -10), 2), ((7, -4), 2)) if kind == "bear" else \
+            (((-2, -3), -2), ((1, -15), 0), ((4, -4), 2))
+        ear = [project(head_point(p), (side * 3 + across) * hd["scale"])[:2] for p, across in ear_outline]
         c.fill(blob(ear), col.get("ear", col["back"]))
+        if kind == "boar" and side * math.cos(yaw) >= -0.15:
+            tusk = [project(head_point(p), side * 3 * hd["scale"])[:2] for p in ((22, 7), (25, 9), (27, 3))]
+            c.stroke(blob(tusk, closed=False), (224, 210, 175), 2.0 * hd["scale"])
     for _, leg in legs[2:]:
         draw_leg(c, sp, col, *leg)
 
@@ -3068,7 +3092,7 @@ class Beast(Mover):
         gait, q, prev, blend, graze = key = self.frame()
         steps = GAITS[gait]["steps"]
         turn = round((1 - clamp(self.face, -1, 1)) * 6)
-        if self.sp["kind"] in ("horse", "zebra", "deer", "gazelle", "fox", "wolf") and 0 < turn < 12:
+        if self.sp["kind"] in ("horse", "zebra", "deer", "gazelle", "fox", "wolf", "bear", "boar") and 0 < turn < 12:
             c.sprite(self.look, (*key, turn), lambda k: self.paint(k, gait, prev, q / steps, blend, graze,
                                                                    turn * math.pi / 12),
                      turning_beast_bounds(self.sp), self.x, self.y, self.size)
@@ -3084,8 +3108,8 @@ class Beast(Mover):
             pose = mix_pose(beast_pose(self.sp, prev, phase, graze), pose, blend)
         if yaw is None:
             draw_beast(c, self.sp, pose, self.coat)
-        elif self.sp["head"]["kind"] == "canine":
-            draw_turning_canid(c, self.sp, pose, self.coat, yaw)
+        elif self.sp["kind"] in ("fox", "wolf", "bear", "boar"):
+            draw_turning_stocky(c, self.sp, pose, self.coat, yaw)
         else:
             draw_turning_ungulate(c, self.sp, pose, self.coat, yaw)
 
