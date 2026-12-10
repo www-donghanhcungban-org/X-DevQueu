@@ -600,6 +600,38 @@ class RigTest(unittest.TestCase):
 
 
 class BeastTest(unittest.TestCase):
+    def test_elephant_turn_preserves_trunk_tusks_and_fits_sprite(self):
+        scene = nature.make_scene("savanna", 1000, 3)
+        animal = nature.Beast(scene, "elephant", 0, 40, 95)
+        animal.face = 0
+        captured = Sprites()
+        animal.draw(captured)
+        self.assertEqual(captured.sprites[0][1][-1], 6)
+        sp = animal.sp
+        for gait in sp["speeds"]:
+            for phase, graze in ((0, 0), (0.25, 0.5), (0.5, 1), (0.75, 0)):
+                for yaw in (math.pi / 12, math.pi / 2, 11 * math.pi / 12):
+                    with self.subTest(gait=gait, phase=phase, graze=graze, yaw=yaw):
+                        pose = nature.beast_pose(sp, gait, phase, graze)
+                        c = nature.Recorder()
+                        nature.draw_turning_elephant(c, sp, pose, None, yaw)
+                        no_tusks = nature.Recorder()
+                        nature.draw_turning_elephant(no_tusks, sp, pose, {"tusks": False}, yaw)
+                        self.assertGreater(len(c.ops), len(no_tusks.ops))
+                        self.assertEqual(c.depth, 0)
+                        left, top, right, bottom = nature.turning_beast_bounds(sp)
+                        for op in c.ops:
+                            if op[0] not in ("fill", "stroke"):
+                                continue
+                            for cmd in op[1]:
+                                if cmd[0] == "E":
+                                    _, x, y, rx, ry = cmd
+                                    points = ((x - rx, y - ry), (x + rx, y + ry))
+                                else:
+                                    points = zip(cmd[1::2], cmd[2::2])
+                                for x, y in points:
+                                    self.assertTrue(left < x < right and top < y < bottom)
+
     def test_horse_turn_has_volume_and_zebra_surface_marks(self):
         self.assertEqual(nature.beast_sections(((1, 0), (1, 2), (1, 3)), 2), ())
         body = tuple(nature.BEASTS["horse"]["body"])

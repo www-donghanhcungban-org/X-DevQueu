@@ -2555,6 +2555,110 @@ def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
         draw_leg(c, sp, col, *leg)
 
 
+@lru_cache(maxsize=256)
+def turning_trunk_mesh(points: tuple, widths: tuple, yaw: float) -> tuple:
+    """Ống vòi uốn theo các đốt, giữ thể tích khi đổi góc."""
+    sides, rows = 12, []
+    for i, (x, y, z) in enumerate(points):
+        previous, following = points[max(0, i - 1)], points[min(len(points) - 1, i + 1)]
+        dx, dy = following[0] - previous[0], following[1] - previous[1]
+        length = math.hypot(dx, dy) or 1
+        rows.append([bird_camera(x - dy / length * widths[i] * 0.5 * math.sin(TAU * j / sides),
+                                 -(y + dx / length * widths[i] * 0.5 * math.sin(TAU * j / sides)),
+                                 z + widths[i] * 0.5 * math.cos(TAU * j / sides), yaw, 7)
+                     for j in range(sides)])
+    groups = {}
+    for i in range(len(rows) - 1):
+        for j in range(sides):
+            points = (rows[i][j], rows[i + 1][j], rows[i + 1][(j + 1) % sides], rows[i][(j + 1) % sides])
+            area = ((points[1][0] - points[0][0]) * (points[3][1] - points[0][1]) -
+                    (points[1][1] - points[0][1]) * (points[3][0] - points[0][0]))
+            if area >= 0:
+                continue
+            light = round((1 - math.sin(TAU * (j + 0.5) / sides)) * 4) / 8
+            groups.setdefault(light, []).extend(poly([(p[0], p[1]) for p in points]))
+    return tuple((tuple(shape), light) for light, shape in groups.items())
+
+
+def draw_turning_elephant(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw: float) -> None:
+    """Voi quay với hai tai, ngà và vòi nối vào đầu trong cùng phép chiếu."""
+    col = dict(sp["colors"], **(coat or {}))
+    cx, cy = sp["center"]
+
+    def tf(p):
+        dx, dy = p[0] - cx, p[1] - cy
+        x, y = rot((dx, dy), -pose["pitch"] + pose["flex"] * clamp(dx / sp["half"], -1, 1) * 0.5)
+        return cx + x, cy + y + pose["rise"]
+
+    def project(p, z=0):
+        return bird_camera(p[0], -p[1], z, yaw, 7)
+
+    body = tuple(tf(p) for p in sp["body"])
+    radius = (max(p[1] for p in body) - min(p[1] for p in body)) * 0.25
+    legs = []
+    for i, foot in enumerate(pose["feet"]):
+        end, far, pivot, knee, fet, toe, _ = beast_leg(sp, i, foot, tf)
+        z = -radius if far else radius
+        pp, pk, pf, pt = (project(p, z) for p in (pivot, knee, fet, toe))
+        phi = math.degrees(math.atan2(pt[0] - pf[0], pt[1] - pf[1]))
+        legs.append((pp[2], (end, z * math.cos(yaw) < -radius * 0.12, pp[:2], pk[:2], pf[:2], pt[:2], phi)))
+    legs.sort(key=lambda item: item[0])
+    root = tf(sp["tail_root"])
+    tail = [project((root[0] + dx, root[1] + dy))[:2] for dx, dy in ((0, 0), (-8, 14), (-12, 26))]
+    c.stroke(blob(tail, closed=False), col["back"], 2.5)
+    c.oval(*tail[-1], 2.2, 4, shade(col["back"], -0.2))
+    for _, leg in legs[:2]:
+        draw_leg(c, sp, col, *leg)
+    mesh = turning_beast_mesh(body, yaw, "")
+    c.fill(tuple(cmd for shape, _, _ in mesh for cmd in shape), col["side"])
+    for shape, band, _ in mesh:
+        c.fill(shape, beast_coat_color(col, band))
+    for _, leg in legs[2:]:
+        draw_leg(c, sp, col, *leg)
+    nk, hd = sp["neck"], sp["head"]
+    top, bottom = tf(nk["top"]), tf(nk["bot"])
+    neck, poll, graze = turning_beast_neck(top, bottom, nk, pose)
+    mesh = turning_beast_mesh(neck, yaw, "")
+    c.fill(tuple(cmd for shape, _, _ in mesh for cmd in shape), col["side"])
+    for shape, band, _ in mesh:
+        c.fill(shape, beast_coat_color(col, band))
+    angle = lerp(hd["rest"] + pose["head"] + pose["nod"] * 0.3 - pose["pitch"], hd["graze"], graze)
+
+    def head_point(p):
+        dx, dy = rot((p[0] * hd["scale"], p[1] * hd["scale"]), angle)
+        return poll[0] + dx, poll[1] + dy
+
+    def ear(side):
+        points = (((5, -12), 13), ((-5, -18), 22), ((-18, -14), 30), ((-23, 0), 35),
+                  ((-18, 17), 32), ((-7, 25), 24), ((3, 16), 15))
+        c.fill(blob([project(head_point(p), side * z)[:2] for p, z in points]),
+               shade(col["side"], -0.12 if side * math.cos(yaw) < 0 else -0.03))
+
+    far = -1 if math.cos(yaw) >= 0 else 1
+    ear(far)
+    head = tuple(head_point(p) for p in ((-4, -10), (6, -18), (18, -19), (27, -14), (32, -4),
+                                        (33, 6), (28, 13), (18, 16), (8, 15), (-2, 10), (-6, 0)))
+    mesh = turning_beast_mesh(head, yaw, "")
+    c.fill(tuple(cmd for shape, _, _ in mesh for cmd in shape), col["side"])
+    for shape, band, _ in mesh:
+        c.fill(shape, beast_coat_color(col, band))
+    ear(-far)
+    sway = math.sin(TAU * pose["phase"])
+    trunk = tuple((*head_point((x + sway * d, y)), sway * z) for x, y, d, z in
+                  ((29, 4, 0, 0), (34, 16, 0, 0), (35, 28, 2, 1), (34, 40, 4, 2),
+                   (36, 50, 6, 3), (40, 54, 7, 4)))
+    trunk_mesh = turning_trunk_mesh(trunk, (13, 11, 9, 7, 5.5, 4.5), yaw)
+    c.fill(tuple(cmd for shape, _ in trunk_mesh for cmd in shape), col["side"])
+    for shape, band in trunk_mesh:
+        c.fill(shape, beast_coat_color(col, band))
+    for side in (-1, 1):
+        if side * math.cos(yaw) >= -0.15:
+            point = project(head_point((17, -3)), side * 10)
+            eye(c, point[0], point[1], 1.4)
+        if col.get("tusks", True):
+            tusk = [project(head_point(p), side * z)[:2] for p, z in (((24, 12), 8), ((31, 19), 10),
+                                                                        ((38, 22), 12), ((42, 21), 13))]
+            c.fill(ribbon(tusk, (4.2, 3.6, 2.6, 1)), (240, 232, 210))
 def draw_turning_stocky(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw: float) -> None:
     """Thú săn và thú thân chắc quay với thân, đầu, đuôi và chân cùng camera."""
     col = dict(sp["colors"], **(coat or {}))
@@ -3165,7 +3269,7 @@ class Beast(Mover):
         gait, q, prev, blend, graze = key = self.frame()
         steps = GAITS[gait]["steps"]
         turn = round((1 - clamp(self.face, -1, 1)) * 6)
-        if self.sp["kind"] in ("horse", "zebra", "deer", "gazelle", "giraffe", "fox", "wolf", "bear", "boar", "lion", "cheetah") and 0 < turn < 12:
+        if self.sp["kind"] in ("horse", "zebra", "deer", "gazelle", "giraffe", "elephant", "fox", "wolf", "bear", "boar", "lion", "cheetah") and 0 < turn < 12:
             c.sprite(self.look, (*key, turn), lambda k: self.paint(k, gait, prev, q / steps, blend, graze,
                                                                    turn * math.pi / 12),
                      turning_beast_bounds(self.sp), self.x, self.y, self.size)
@@ -3181,6 +3285,8 @@ class Beast(Mover):
             pose = mix_pose(beast_pose(self.sp, prev, phase, graze), pose, blend)
         if yaw is None:
             draw_beast(c, self.sp, pose, self.coat)
+        elif self.sp["kind"] == "elephant":
+            draw_turning_elephant(c, self.sp, pose, self.coat, yaw)
         elif self.sp["kind"] in ("fox", "wolf", "bear", "boar", "lion", "cheetah"):
             draw_turning_stocky(c, self.sp, pose, self.coat, yaw)
         else:
