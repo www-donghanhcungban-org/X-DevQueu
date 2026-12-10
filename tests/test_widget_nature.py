@@ -100,7 +100,8 @@ class ShapesTest(unittest.TestCase):
     def test_coral_mesh_is_seeded_and_projects_finite_faces(self):
         mesh = nature.coral_mesh(24, random.Random(7), 4)
         self.assertEqual(mesh, nature.coral_mesh(24, random.Random(7), 4))
-        self.assertEqual(len(mesh), 15 * 8)
+        self.assertLessEqual(len(mesh), 8)
+        self.assertEqual(sum(cmd[0] == "M" for shape, _ in mesh for cmd in shape), 15 * 8)
         self.assertTrue(all(math.isfinite(value) for shape, _ in mesh for cmd in shape for value in cmd[1:]))
         self.assertEqual(nature.coral_mesh(24, random.Random(7), 0), [])
 

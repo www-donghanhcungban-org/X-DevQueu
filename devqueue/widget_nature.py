@@ -488,7 +488,7 @@ def fish_mesh(depth: float, phase: float) -> tuple[tuple[tuple, float], ...]:
 
     Trả mặt đa giác theo thứ tự xa đến gần và hệ số sáng Lambert; camera ở phía +z.
     """
-    rings, sides = 4, 8
+    rings, sides = 6, 8
     yaw = 0.16 * math.sin(phase)
     cy, sy = math.cos(yaw), math.sin(yaw)
     vertices = []
@@ -553,9 +553,9 @@ def coral_mesh(height: float, rng, depth: int) -> list[tuple[tuple, float]]:
             normal = tuple(u[k] * math.cos(angle) + v[k] * math.sin(angle) for k in range(3))
             points = [rings[0][j], rings[1][j], rings[1][(j + 1) % sides], rings[0][(j + 1) % sides]]
             projected = [(x * 240 / (240 - z), y * 240 / (240 - z)) for x, y, z in points]
-            light = clamp(0.7 + (-normal[0] - normal[1] + normal[2]) * 0.24, 0.32, 1.2)
+            light = round(clamp(0.7 + (-normal[0] - normal[1] + normal[2]) * 0.24, 0.32, 1.2) * 8) / 8
             faces.append((sum(p[2] for p in points) / 4, poly(projected), light))
-    return [(shape, light) for _, shape, light in sorted(faces, key=lambda face: face[0])]
+    return merge_mesh_faces(faces)
 
 
 def paint_volume(c: Canvas, outline: tuple, color: tuple, depth: float, phase: float,
@@ -745,8 +745,9 @@ def draw_turtle(c: Canvas, phase: float) -> None:
         c.save()
         c.translate(x, y)
         c.rotate(angle)
-        c.fill(blob([(2, -3), (-10, -3.5), (-length, 5), (-length - 4, 10), (-length * 0.55, 8), (-6, 5)]),
-               Linear(0, 0, -length, 0, ((0, color), (1, shade(color, -0.25)))))
+        fin = blob([(2, -3), (-10, -3.5), (-length, 5), (-length - 4, 10), (-length * 0.55, 8), (-6, 5)])
+        c.fill(fin, Linear(0, 0, -length, 0, ((0, color), (1, shade(color, -0.25)))))
+        paint_volume(c, fin, color, 7, 0, x=-length / 2, y=3, width=(length + 6) / 84)
         c.restore()
 
     flipper(22, 4, -20 + 38 * stroke, 34, shade(skin, -0.3))
@@ -922,7 +923,9 @@ def draw_seahorse(c: Canvas, phase: float, color: tuple) -> None:
     flutter = 0.6 + 0.4 * math.sin(phase * 3)
     c.fill(blob([(-2, -18), (-2 - 7 * flutter, -14), (-2 - 8 * flutter, -6), (-1, -4)]), fade(shade(color, 0.4), 170))
     c.fill(ribbon([(6, -44), (16, -45), (25, -44)], [6, 3.6, 3.4]), color)
-    c.fill(ellipse(5, -44, 7, 6.5), Linear(5, -50, 5, -38, ((0, shade(color, 0.2)), (1, color))))
+    head = ellipse(5, -44, 7, 6.5)
+    c.fill(head, Linear(5, -50, 5, -38, ((0, shade(color, 0.2)), (1, color))))
+    paint_volume(c, head, color, 6.5, 0, x=5, y=-44, width=14 / 84)
     for dx in (-2, 1, 4):
         c.fill(poly([(dx, -49), (dx + 1, -54), (dx + 2, -49)]), dark)
     eye(c, 7, -45, 1.4)
@@ -2458,6 +2461,8 @@ def draw_wader(c: Canvas, sp: dict, step: float, peck: float, moving: float) -> 
         knee, foot = ik(hip, foot, leg * 0.55, leg * 0.55, forward=False)
         color = shade(sp["legs"], -0.3) if far else sp["legs"]
         c.stroke(poly([hip, knee, foot], False), color, 3.2)
+        for face, light in tube_mesh((hip, knee, foot), (3.2, 2.7, 1.8)):
+            c.fill(face, shade(color, light - 1))
     c.save()
     c.translate(*hip)
     c.rotate(peck * 28)
@@ -2702,6 +2707,15 @@ class Ocean(Scene):
             x, h = rng.uniform(0, w), rng.uniform(10, 27)
             color = rng.choice(((214, 92, 120), (236, 140, 70), (170, 90, 200), (224, 165, 116), (154, 110, 186)))
             self.coral(c, x, 90, h, color, rng, 4)
+        # Cụm bọt biển nhỏ và miệng ống làm đáy rạn phong phú hơn; nằm trong nền đệm tĩnh.
+        for _ in range(int(w / 190) + 1):
+            x, y = rng.uniform(0, w), rng.uniform(88, 96)
+            color = rng.choice(((187, 124, 98), (184, 161, 104), (150, 126, 166)))
+            for dx, h in ((-3, 6), (0, 9), (3, 5)):
+                tube = blob([(x + dx - 2, y), (x + dx - 2.5, y - h), (x + dx + 2, y - h), (x + dx + 2, y)])
+                c.fill(tube, Linear(x + dx - 2, 0, x + dx + 2, 0,
+                                    ((0, shade(color, -0.35)), (0.55, color), (1, shade(color, -0.2)))))
+                c.oval(x + dx, y - h, 2.2, 1, shade(color, -0.45))
         for x, width, slant, ph in self.rays:  # tia nắng xuyên nước
             a = 30 + 14 * math.sin(ph)
             c.fill(poly([(x - width / 2, -2), (x + width / 2, -2), (x + width * 1.4 + slant, 100), (x - width * 0.6 + slant, 100)]),
@@ -2754,8 +2768,11 @@ class Ocean(Scene):
         for i in range(n):
             k = i / (n - 1)
             pts.append((math.sin(sway + k * 2.2) * 7 * k * k + k * 4, -height * k))
-        c.fill(ribbon(pts, [width * (1.1 - 0.7 * i / (n - 1)) for i in range(n)]),
+        widths = tuple(width * (1.1 - 0.7 * i / (n - 1)) for i in range(n))
+        c.fill(ribbon(pts, widths),
                Linear(-width, 0, width, 0, ((0, shade(color, -0.25)), (0.5, color), (1, shade(color, 0.15)))))
+        for face, light in tube_mesh(tuple(pts), widths):
+            c.fill(face, shade(color, light - 1))
         for i in range(2, n, 2):
             px_, py_ = pts[i]
             s = 1 if i % 4 else -1
