@@ -521,10 +521,10 @@ def fish_mesh(depth: float, phase: float) -> tuple[tuple[tuple, float], ...]:
     return tuple(merge_mesh_faces(faces, convex=True))
 
 
-@lru_cache(maxsize=32)
-def clown_mesh(depth: float, phase: float) -> tuple[tuple[tuple, float, str], ...]:
-    """Bề mặt cá hề với ba dải trắng viền đen được gắn vào từng mặt 3D."""
-    rings, sides = 24, 8
+@lru_cache(maxsize=128)
+def marked_fish_mesh(depth: float, phase: float, pattern: str) -> tuple[tuple[tuple, float, str], ...]:
+    """Lưới cá gắn hoa văn theo vị trí trên bề mặt, không phụ thuộc mặt phẳng màn hình."""
+    rings, sides = 24, 16
     yaw = 0.26 * math.sin(phase)
     cy, sy = math.cos(yaw), math.sin(yaw)
     vertices = []
@@ -540,12 +540,20 @@ def clown_mesh(depth: float, phase: float) -> tuple[tuple[tuple, float, str], ..
     groups = {}
     for i in range(rings):
         x = -39 + 84 * (i + 0.5) / rings
-        distance = min(abs(x - center) for center in (-27, 4, 33))
-        material = "white" if distance < 3.8 else "edge" if distance < 5.5 else "body"
-        for j in (0, 1, 6, 7):
-            points = [vertices[i][j], vertices[i + 1][j], vertices[i + 1][(j + 1) % sides], vertices[i][(j + 1) % sides]]
+        for j in range(sides):
             angle = TAU * (j + 0.5) / sides
-            light = clamp(0.70 - 0.25 * math.sin(angle) + 0.22 * math.cos(angle) * (cy - 0.5 * sy), 0.35, 1.15)
+            if math.cos(angle) <= 0:
+                continue
+            points = [vertices[i][j], vertices[i + 1][j], vertices[i + 1][(j + 1) % sides], vertices[i][(j + 1) % sides]]
+            if pattern == "clown":
+                distance = min(abs(x - center) for center in (-27, 4, 33))
+                material = "white" if distance < 3.8 else "edge" if distance < 5.5 else "body"
+            else:  # cá đuôi gai xanh: dải tối dọc lưng, để lại mảng xanh giữa thân
+                y = math.sin(angle)
+                material = "mark" if -0.82 < y < -0.1 and -32 < x < 32 else "body"
+                if -24 < x < 9 and -0.68 < y < -0.38:
+                    material = "body"
+            light = round(clamp(0.70 - 0.25 * math.sin(angle) + 0.22 * math.cos(angle) * (cy - 0.5 * sy), 0.35, 1.15) * 4) / 4
             projected = [(px * 220 / (220 - pz), py * 220 / (220 - pz)) for px, py, pz in points]
             key = (material, round(light, 6))
             if key not in groups:
@@ -706,16 +714,16 @@ def draw_fish(c: Canvas, sp: dict, phase: float, detail: bool = True) -> None:
         c.fill(fish_fin(((-4, 0.8 * d), (-17, 1.16 * d), (-31, 0.42 * d), (-16, 0.74 * d)), -16, 0.3 * math.sin(phase)), fade(fin, 215))
     body = fish_body(d, sp.get("snout", False))
     # Lưới thực sự có toạ độ x/y/z và chiếu phối cảnh; giữ đường viền mượt và hoa văn của từng loài.
-    if sp.get("pattern") == "clown" and detail:
-        colors = {"body": sp["mid"], "white": (250, 250, 248), "edge": sp["edge"]}
-        for face, light, material in clown_mesh(d, phase):
+    if sp.get("pattern") in ("clown", "tang") and detail:
+        colors = {"body": sp["mid"], "white": (250, 250, 248), "edge": sp.get("edge", (20, 12, 8)), "mark": (6, 8, 22)}
+        for face, light, material in marked_fish_mesh(d, phase, sp["pattern"]):
             c.fill(face, shade(colors[material], light - 1))
     else:
         c.fill(body, Linear(0, -d, 0, d, ((0, sp["back"]), (0.5, sp["mid"]), (1, sp["belly"]))))
         paint_volume(c, body, sp["mid"], d, phase)
     c.save()
     c.clip(body)
-    if detail and sp.get("pattern") != "clown":
+    if detail and sp.get("pattern") not in ("clown", "tang"):
         fish_pattern(c, sp, d)
     c.fill(body, Linear(0, -d, 0, d, ((0, (255, 255, 255, 50)), (0.3, (255, 255, 255, 0)),
                                       (0.75, (0, 0, 0, 0)), (1, (0, 0, 0, 60)))))
@@ -760,6 +768,9 @@ def fish_pattern(c: Canvas, sp: dict, d: float) -> None:
 class Fish(Mover):
     def __init__(self, scene: Scene, kind: str, z: float, size: float, y: float, speed: float, home: float | None = None):
         super().__init__(scene, z, size, speed, y, turn=0.04 if home is None else 0.0)
+        # Sai khác dưới nửa đơn vị cảnh rất khó thấy ở taskbar nhưng tạo thêm nhiều sprite riêng.
+        self.size = max(1, round(self.size))
+        self.margin = self.size * 1.6
         self.sp, self.home = FISH[kind], home
         self.phase, self.amp, self.tilt = self.rng.uniform(0, TAU), self.rng.uniform(2, 6), 0.0
         if home is not None:
