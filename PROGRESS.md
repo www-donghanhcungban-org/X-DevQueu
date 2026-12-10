@@ -1,5 +1,11 @@
 # Bàn giao
 
+## Ô CPU/RAM
+
+- Mục tiêu: làm nổi ô và chữ, RAM hiển thị số nguyên; CPU và RAM xanh lá đến 70%, vàng trên 70–80%, cam `#FF8C00` trên 80–90%, đỏ trên 90%.
+- Đã thêm mép khối, thanh tải chuyển sáng/tối, nhãn đậm nổi, bóng chữ và tự thu font; chuyển đọc GHz sang PDH `Actual Frequency` do API cũ trả 2500 MHz cố định. Đã cài và khởi động lại widget, xác nhận cửa sổ tồn tại; bản đã cài đọc được khoảng 3367 MHz trong phép thử.
+- Kiểm tra: `bash scripts/gate.sh` xanh, 109 test đạt, 2 test Windows bỏ qua trên Bash; 15 test widget Windows đạt; coverage nhánh 100%; lint cục bộ chưa chạy vì thiếu ruff. Đã xem PNG tạo từ cùng bộ vẽ GDI+ cho các màu, nhãn đậm và `128/128G`. Computer Use không kết nối được native pipe nên chưa quan sát trực tiếp trên taskbar.
+
 ## Làm đẹp widget taskbar
 
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.

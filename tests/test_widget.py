@@ -18,11 +18,18 @@ class ResourceTests(unittest.TestCase):
         self.assertEqual(widget.cpu_busy(before, (400, 1200, 600)), 0.0)  # idle vượt tổng: chặn ở 0
         self.assertEqual(widget.cpu_busy(before, (100, 1200, 600)), 100.0)
 
+    def test_actual_frequency_uses_valid_per_processor_samples(self):
+        samples = [("0,0", 0, 3600.0), ("0,1", 1, 4200.0), ("_Total", 0, 9000.0),
+                   ("0,_Total", 0, 8000.0), ("0,2", 2, 7000.0), ("0,3", 0, float("nan")),
+                   ("0,4", 0, float("inf")), ("0,5", 0, -1.0), ("", 0, 6000.0)]
+        self.assertEqual(widget.max_actual_frequency(samples), 4200.0)
+        self.assertIsNone(widget.max_actual_frequency(samples[2:]))
+
     def test_boxes_are_windows_cpu_and_ram_only(self):
         boxes = widget.boxes(12.4, mem=self.MEM)
         self.assertEqual(len(boxes), 2)
         (cpu,), (ram,) = boxes
-        self.assertEqual((cpu[:2], ram[:2]), (("CPU", "12%"), ("RAM", "20.0/32G")))
+        self.assertEqual((cpu[:2], ram[:2]), (("CPU", "12%"), ("RAM", "20/32G")))
         self.assertAlmostEqual(cpu[3], 0.124)
         self.assertAlmostEqual(ram[3], 20 / 32)
         self.assertEqual(widget.boxes(None)[0][0][1], "--")
@@ -43,12 +50,31 @@ class ResourceTests(unittest.TestCase):
         self.assertTrue(widget.is_light((243, 243, 243)))
 
     def test_load_color_levels(self):
-        theme = widget.THEMES[False]
-        levels = [widget.load_color(f, theme) for f in (None, 0.1, 0.7, 0.9)]
-        self.assertEqual(len(set(levels)), 4)
+        for theme in widget.THEMES.values():
+            self.assertEqual(theme["orange"], (255, 140, 0))
+            levels = [widget.load_color(f, theme) for f in (None, 0, 0.701, 0.801, 0.901)]
+            self.assertEqual(len(set(levels)), 5)
+            for fraction, key in ((0, "green"), (0.199, "green"), (0.2, "green"), (0.7, "green"),
+                                  (0.701, "yellow"), (0.8, "yellow"), (0.801, "orange"),
+                                  (0.9, "orange"), (0.901, "red"), (1, "red")):
+                self.assertEqual(widget.load_color(fraction, theme), theme[key])
         self.assertEqual(widget.boxes(150.0)[0][0][3], 1.0)
         self.assertEqual(widget.boxes(None, mem=(0.0, 0.0))[1][0][1], "--")
         self.assertEqual(widget.boxes(None, mem=(None, 1.0))[1][0][1], "--")
+
+    def test_ram_values_do_not_have_decimal_places(self):
+        total = 32 * widget.GIB
+        value = widget.boxes(None, mem=(total, 11.6 * widget.GIB))[1][0][1]
+        self.assertEqual(value, "20/32G")
+
+    def test_cpu_and_ram_use_same_thresholds(self):
+        total = 1000 * widget.GIB
+        for percent, key in ((0, "green"), (19, "green"), (20, "green"), (70, "green"), (71, "yellow"),
+                             (80, "yellow"), (81, "orange"), (90, "orange"), (91, "red")):
+            with self.subTest(percent=percent):
+                cpu, ram = widget.boxes(percent, mem=(total, total * (100 - percent) / 100))
+                self.assertEqual(cpu[0][2], widget.THEMES[False][key])
+                self.assertEqual(ram[0][2], widget.THEMES[False][key])
 
 class ConfigTests(unittest.TestCase):
     def test_defaults_and_clamping(self):
@@ -86,7 +112,7 @@ class NatureLoaderTests(unittest.TestCase):
 class SystemReadersTests(unittest.TestCase):
     def test_worker_dependencies_exist(self):
         # `run()` gọi các hàm này ở luồng nền; thiếu một hàm thì hai ô CPU/RAM kẹt ở "--".
-        for name in ("system_cpu_times", "system_memory", "cpu_mhz", "system_is_light"):
+        for name in ("system_cpu_times", "system_memory", "ActualFrequency", "system_is_light"):
             self.assertTrue(callable(getattr(widget, name, None)), name)
 
     @unittest.skipUnless(__import__("sys").platform == "win32", "chỉ có trên Windows")
@@ -94,3 +120,21 @@ class SystemReadersTests(unittest.TestCase):
         times, mem = widget.system_cpu_times(), widget.system_memory()
         self.assertEqual(len(times), 3)
         self.assertGreater(mem[0], mem[1] > 0 and 0)
+
+    @unittest.skipUnless(__import__("sys").platform == "win32", "chỉ có trên Windows")
+    def test_actual_frequency_counter_when_available(self):
+        import time
+
+        try:
+            reader = widget.ActualFrequency()
+        except (OSError, AttributeError):
+            self.skipTest("PDH không khả dụng")
+        try:
+            self.assertIsNone(reader.sample())
+            time.sleep(0.25)
+            value = reader.sample()
+            if value is None:
+                self.skipTest("Windows không cung cấp bộ đếm Actual Frequency")
+            self.assertGreater(value, 0)
+        finally:
+            reader.close()
