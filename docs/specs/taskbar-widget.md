@@ -7,6 +7,7 @@ Một module duy nhất, `devqueue/widget.py`, chỉ dùng thư viện chuẩn (
 - Hai ô chữ nhật bo góc nhỏ, có viền, cao 32 px (theo DPI), luôn nổi trên cùng, không chiếm focus. Chuột phải mở menu **Làm mới / Đổi cảnh / Bật-tắt cảnh / Thoát**.
 - Khi cảnh thiên nhiên đang phủ taskbar, hai ô **trong suốt, không viền, không kẻ ngăn** (nền alpha 1 để vẫn nhận chuột): nhãn (CPU, RAM) và số xám ("0", "--") tô **xanh đậm theo màu nền taskbar** (`Panel.ink`), số liệu dùng bảng màu đậm của nền sáng (xanh lá, cam, đỏ), mọi chữ có quầng sáng mờ để đọc được trên cả cảnh tối; rãnh thanh tải sáng. Tắt cảnh (hay khi toàn màn hình) thì ô trở lại nền màu taskbar có viền.
 - Vẽ bằng GDI+ trên cửa sổ trong suốt từng điểm ảnh, khai báo DPI từng màn hình nên chữ và cạnh sắc nét. Tiêu đề, số và thanh trong mọi cột đều căn giữa.
+- Ô có góc bo mềm và viền nhẹ; tiêu đề nét thường làm nền cho số liệu đậm, bảng màu được chỉnh riêng cho nền sáng và tối. Thanh tải mảnh có đầu tròn; mức 0% để trống hoàn toàn.
 - Nền ô lấy mẫu màu taskbar thật ở mép trên taskbar, bên trái widget (không trúng biểu tượng ứng dụng); sáng/tối suy ra từ độ sáng của màu đó (dự phòng: giao diện hệ thống).
 - Widget tự neo sát mép trái khay (`TrayNotifyWnd`); `offsetX` là khoảng hở thêm.
 - Ô **CPU** và **RAM** theo dõi **Windows**, không phải WSL: CPU % toàn máy (`GetSystemTimes`), tiêu đề kèm xung nhịp hiện tại cao nhất của CPU (GHz, `CallNtPowerInformation`), RAM đã dùng/tổng G (`GlobalMemoryStatusEx`). Thanh dưới mỗi ô là mức tải; màu xanh lá < 60%, vàng < 85%, đỏ từ 85%.

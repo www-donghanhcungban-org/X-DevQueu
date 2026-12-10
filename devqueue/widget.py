@@ -31,13 +31,13 @@ GIB = 1024 ** 3
 
 # Bảng màu theo giao diện taskbar. Khoá "bg" khớp màu taskbar Windows 11 (tối #202020, sáng #F3F3F3).
 THEMES = {
-    False: {"bg": (32, 32, 32), "bg_alpha": 242, "border": (255, 255, 255), "border_alpha": 78,
-            "title": (170, 175, 190), "track": (255, 255, 255), "track_alpha": 34, "shine": 34,
-            "green": (80, 220, 160), "amber": (255, 190, 60), "red": (255, 95, 95), "blue": (90, 170, 255),
+    False: {"bg": (32, 32, 32), "bg_alpha": 242, "border": (255, 255, 255), "border_alpha": 48,
+            "title": (190, 198, 210), "track": (255, 255, 255), "track_alpha": 42, "shine": 24,
+            "green": (100, 225, 180), "amber": (255, 195, 100), "red": (255, 112, 120), "blue": (90, 170, 255),
             "grey": (150, 155, 170), "text": (240, 242, 248)},
-    True: {"bg": (243, 243, 243), "bg_alpha": 242, "border": (0, 0, 0), "border_alpha": 70,
-           "title": (88, 94, 110), "track": (0, 0, 0), "track_alpha": 28, "shine": 0,
-           "green": (16, 150, 100), "amber": (200, 120, 0), "red": (210, 45, 45), "blue": (20, 105, 220),
+    True: {"bg": (243, 243, 243), "bg_alpha": 242, "border": (0, 0, 0), "border_alpha": 42,
+           "title": (73, 82, 96), "track": (0, 0, 0), "track_alpha": 35, "shine": 0,
+           "green": (12, 126, 88), "amber": (166, 91, 0), "red": (190, 39, 55), "blue": (20, 105, 220),
            "grey": (110, 115, 130), "text": (28, 30, 38)},
 }
 
@@ -308,7 +308,7 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
     gp.GdipSetStringFormatAlign(fmt, 1)  # giữa theo chiều ngang
     gp.GdipSetStringFormatLineAlign(fmt, 1)  # giữa theo chiều dọc
     title_font, value_font = P(), P()
-    gp.GdipCreateFont(family, F(height * 0.25), 1, 2, ctypes.byref(title_font))  # bold, pixel
+    gp.GdipCreateFont(family, F(height * 0.24), 0, 2, ctypes.byref(title_font))  # regular, pixel
     gp.GdipCreateFont(family, F(height * 0.44), 1, 2, ctypes.byref(value_font))
 
     def label(value, font, rgb, x, y, wd, ht, glow=None):
@@ -330,7 +330,7 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
         light = True if clear else state["light"]
         theme = THEMES[light]
         gp.GdipGraphicsClear(gfx, 0)
-        x, radius, pad = 0.0, height * 0.10, height * 0.22
+        x, radius, pad = 0.0, height * 0.18, height * 0.24
         for columns, cell in zip(boxes(state["cpu"], light, state["mhz"], state["mem"]), widths):
             card = rounded(x + 0.5, 0.5, cell - 1, height - 1, radius)
             if clear:
@@ -360,12 +360,12 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
                     label(value, value_font, ink, left, height * 0.34, column_w, height * 0.40, glow)
                 else:
                     label(value, value_font, rgb, left, height * 0.34, column_w, height * 0.40, glow)
-                bar_h, bar_y, bar_w = max(3.0, height * 0.075), height * 0.80, column_w - pad * 2
+                bar_h, bar_y, bar_w = max(2.0, height * 0.07), height * 0.82, column_w - pad * 2
                 track = rounded(left + pad, bar_y, bar_w, bar_h, bar_h / 2)
                 # trên cảnh: rãnh sáng màu quầng, thấy được trên cả cảnh tối
                 fill(track, solid(glow, 140) if clear else solid(theme["track"], theme["track_alpha"]))
                 gp.GdipDeletePath(track)
-                if fraction is not None:
+                if fraction is not None and fraction > 0:
                     span = max(bar_h, bar_w * fraction)
                     bar = rounded(left + pad, bar_y, span, bar_h, bar_h / 2)
                     shade = tuple(min(255, c + 45) for c in rgb) if not light else rgb
