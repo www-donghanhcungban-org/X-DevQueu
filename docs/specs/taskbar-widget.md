@@ -31,7 +31,7 @@ Cả taskbar thành một cảnh thiên nhiên tràn viền: cá bơi, chim bay,
 - Hươu cao cổ có cổ dạng ống thuôn, đầu và cặp sừng theo cùng góc chiếu khi quay giữa hai hướng; hoa văn gắn theo các mặt lưới. Hai tư thế nhìn ngang vẫn dùng hình vẽ cũ.
 - Voi dùng thân, bốn chân, hai tai, vòi dạng ống và ngà theo cùng góc chiếu khi quay giữa hai hướng; hai tư thế nhìn ngang vẫn dùng hình vẽ cũ.
 - Cừu có thân, đầu, tai, chân và các cụm lông sáng tối theo góc chiếu khi quay giữa hai hướng; hai tư thế nhìn ngang vẫn dùng hình vẽ cũ.
-- Thỏ và sóc dùng thân, cổ, tai, bốn chân và đuôi phối cảnh khi quay giữa hai hướng, với đuôi xù của sóc; hai tư thế nhìn ngang vẫn dùng hình vẽ cũ.
+- Thỏ và sóc dùng cùng mô hình thân, cổ, tai, bốn chân và đuôi phối cảnh ở mọi góc, với đuôi xù của sóc và mặt trong tai thỏ.
 - Cá hề, cá đuôi gai xanh/vàng và cá thiên thần hoàng đế có hoa văn là vật liệu trên lưới thân; mắt được chiếu theo góc quay. Khi đổi hướng, cá và đàn cá mòi dùng lưới hai mặt quay theo góc nhìn, có loại mặt khuất, thân nhìn chính diện vẫn có độ dày; hai tư thế nhìn ngang vẫn dùng cách vẽ cũ. Cánh cá đuối dùng phép chiếu phối cảnh. Các phần khác của cá và các loài khác vẫn đang trong quá trình chuyển đổi.
 - Gốc cánh chim nằm trong ngực, gần gốc cổ; chim cổ ngắn cũng có phần nối giữa thân và đầu. Hai cánh vẫn giữ các khớp và chuyển động riêng khi vỗ và liệng. Khi chim quay hướng, thân, cánh, cổ và đầu dùng cùng camera phối cảnh; hai tư thế nhìn ngang vẫn dùng cách vẽ cũ.
 - Ngựa, ngựa vằn, hươu và linh dương có tư thế quay với thân theo tiết diện riêng, bốn chân chiếu theo chiều sâu và đầu/cổ cùng camera; sọc ngựa vằn bám trên lưới, gạc hươu và sừng linh dương theo hướng đầu. Hai góc nhìn ngang vẫn dùng hình cũ.

@@ -3373,6 +3373,10 @@ def draw_turning_hopper(c: Canvas, crouch: float, stretch: float, ear: float, wa
         outer = [ear_point(x, y, z) for x, y, z in ((-3, 2, 3), (-4, -length * 0.5, 3),
                                                      (-2, -length, 5), (3, -length, 10), (4, 2, 8))]
         c.fill(blob(outer), shade(fur, -0.15 if side * math.cos(yaw) < 0 else 0))
+        if not squirrel and side * math.cos(yaw) >= -0.15:
+            inner = [ear_point(x, y, z) for x, y, z in ((-1, -4, 4), (-2, -length * 0.6, 5),
+                                                         (0, -length * 0.82, 6), (2, -length * 0.5, 8), (2, -4, 7))]
+            c.fill(blob(inner), fade((220, 160, 160), 160))
     volume(head, fur)
     for side in (-1, 1):
         if side * math.cos(yaw) >= -0.15:
@@ -3384,51 +3388,16 @@ def draw_turning_hopper(c: Canvas, crouch: float, stretch: float, ear: float, wa
         limb(leg, fur)
 
 
-def draw_rabbit(c: Canvas, crouch: float, stretch: float, ear: float, colors: tuple, ears: float = 1.0) -> None:
-    """Thỏ (gốc toạ độ ở mặt đất): `crouch` 0..1 ngồi thu mình, `stretch` 0..1 duỗi người khi bật nhảy."""
-    fur, belly, dark = colors
-    c.save()
-    c.rotate(-12 * stretch)
-    hind_x = -26 - 18 * stretch
-    hind = ((-24, -18), (hind_x, -8 + 4 * stretch), (hind_x - 6 - 12 * stretch, -1))
-    c.fill(ribbon(hind, (14, 8, 5)), shade(fur, -0.15))
-    for face, light in tube_mesh(hind, (14, 8, 5)):
-        c.fill(face, shade(fur, light - 1.15))
-    body = blob([(28, -30 + 6 * stretch), (8, -40 + 8 * stretch), (-20, -38 + 10 * crouch), (-38, -24),
-                 (-36, -8), (-16, -2), (14, -6), (30, -16)])
-    c.fill(body, Linear(0, -40, 0, 0, ((0, fur), (0.65, mix(fur, belly, 0.3)), (1, belly))))
-    paint_volume(c, body, mix(fur, belly, 0.2), 18, stretch, x=-4, y=-20, width=0.8)
-    c.oval(-28, -20, 16, 14, Radial(-28, -22, 16, 14, ((0, shade(fur, 0.15)), (1, fade(fur, 0)))))
-    c.oval(-40, -24, 6, 6, (248, 246, 240))
-    fore = ((20, -14), (26 + 14 * stretch, -4 + 2 * stretch), (32 + 20 * stretch, -2))
-    c.fill(ribbon(fore, (7, 5, 4)), fur)
-    for face, light in tube_mesh(fore, (7, 5, 4)):
-        c.fill(face, shade(fur, light - 1))
-    hx, hy = 34 + 6 * stretch, -40 + 6 * stretch + 4 * crouch
-    for s, col in ((-1, shade(fur, -0.25)), (1, fur)):
-        c.save()
-        c.translate(hx - 4 + s * 2, hy - 8)
-        c.rotate(-18 + ear * 16 + 30 * stretch + s * 6)
-        c.scale(1, ears)
-        c.fill(blob([(0, 2), (-4, -16), (-2, -34), (3, -36), (5, -18), (4, 2)]), col)
-        if ears > 0.5:
-            c.fill(blob([(0.5, -2), (-1.5, -16), (0, -30), (2, -18), (2, -2)]), fade((220, 160, 160), 160))
-        c.restore()
-    head = blob([(hx - 12, hy), (hx - 6, hy - 10), (hx + 6, hy - 10), (hx + 14, hy - 2), (hx + 12, hy + 6),
-                 (hx, hy + 9), (hx - 10, hy + 6)])
-    c.fill(head, Linear(hx, hy - 10, hx, hy + 9, ((0, fur), (1, mix(fur, belly, 0.4)))))
-    paint_volume(c, head, fur, 10, 0, x=hx, y=hy, width=0.31)
-    eye(c, hx + 3, hy - 3, 2.6)
-    c.oval(hx + 13, hy + 1, 1.6, 1.3, dark)
-    c.restore()
+HOPPER_LOOKS: dict = {}
 
 
 class Hopper(Mover):
     """Thỏ, sóc: nhảy từng cú, nghỉ đánh hơi rồi nhảy tiếp."""
 
     def __init__(self, scene: Scene, z: float, size: float, ground: float, speed: float, colors: tuple, squirrel=False):
-        super().__init__(scene, z, size, speed, ground, turn=0.02)
+        super().__init__(scene, round(z, 1), size, speed, ground, turn=0.02)
         self.colors, self.squirrel = colors, squirrel
+        self.look = HOPPER_LOOKS.setdefault((colors, squirrel), object())
         self.hop, self.rest, self.height = 0.0, self.rng.uniform(0, 3), 0.0
 
     def update(self, dt, scene):
@@ -3451,28 +3420,14 @@ class Hopper(Mover):
         air = round(air * 6) / 6
         ear = round(math.sin(self.t * 3) * 3) / 3 if self.rest > 0 else 0.0
         wave = round(math.sin(self.t * 4) * (0.3 if self.rest > 0 else 1.0) * 4) / 4
+        if not self.squirrel:
+            wave = 0.0
         resting = self.rest > 0
         turn = round((1 - clamp(self.face, -1, 1)) * 6)
-        if 0 < turn < 12:
-            crouch = 1.0 if resting else 1 - air
-            c.sprite(self, (air, ear, wave, resting, turn),
-                     lambda k: draw_turning_hopper(k, crouch, air, ear, wave, self.colors, self.squirrel, turn * math.pi / 12),
-                     (-120, -120, 120, 20), self.x, self.y - self.height, self.size)
-        else:
-            c.sprite(self, (air, ear, wave, resting), lambda k: self.paint(k, air, ear, wave, resting),
-                     (-72, -96, 72, 6), self.x, self.y - self.height, self.size, self.face)
-
-    def paint(self, c, air, ear, wave, resting):
         crouch = 1.0 if resting else 1 - air
-        if self.squirrel:
-            fur = self.colors[0]
-            tail = ((-30, -12), (-50, -30 - 6 * air), (-46, -58 + 4 * wave), (-30, -66 + 6 * wave))
-            c.fill(ribbon(tail, (10, 20, 22, 10)),
-                   Linear(-40, -66, -40, -10, ((0, shade(fur, 0.2)), (1, fur))))
-            for face, light in tube_mesh(tail, (10, 20, 22, 10)):
-                c.fill(face, shade(fur, light - 1))
-        draw_rabbit(c, crouch, air, ear, self.colors, 0.4 if self.squirrel else 1.0)
-
+        c.sprite(self.look, (air, ear, wave, turn),
+                 lambda k: draw_turning_hopper(k, crouch, air, ear, wave, self.colors, self.squirrel, turn * math.pi / 12),
+                 (-120, -120, 120, 20), self.x, self.y - self.height, self.size)
 
 # ---------------------------------------------------------------- chim đi trên cát
 

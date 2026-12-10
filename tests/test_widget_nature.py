@@ -605,13 +605,17 @@ class BeastTest(unittest.TestCase):
         colors = ((166, 130, 96), (234, 220, 200), (28, 22, 18))
         for squirrel in (False, True):
             hopper = nature.Hopper(scene, 0, 40, 95, 10, colors, squirrel)
-            hopper.face = 0
-            captured = Sprites()
-            hopper.draw(captured)
-            self.assertEqual(captured.sprites[0][1][-1], 6)
+            for face in (-1, 0, 1):
+                hopper.face = face
+                captured = Sprites()
+                hopper.draw(captured)
+                self.assertEqual(captured.sprites[0][1][-1], round((1 - face) * 6))
+                scale = next(op for op in captured.ops if op[0] == "scale")
+                self.assertEqual(scale[1], scale[2])
+                self.assertGreater(scale[1], 0)
             left, top, right, bottom = captured.sprites[0][2]
             for air, ear, wave in ((0, -1, -1), (0.5, 0, 0), (1, 1, 1)):
-                for yaw in (step * math.pi / 12 for step in range(1, 12)):
+                for yaw in (step * math.pi / 12 for step in range(13)):
                     with self.subTest(squirrel=squirrel, air=air, yaw=yaw):
                         c = nature.Recorder()
                         nature.draw_turning_hopper(c, 1 - air, air, ear, wave, colors, squirrel, yaw)
