@@ -3,7 +3,7 @@
 ## Làm đẹp widget taskbar
 
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
-- Đã chỉnh ô kính và thanh tải; tạo lưới thân nhiều loài, nhiều đầu, chân, đuôi, vòi voi, vây rùa, cánh bướm, thân rong, san hô và thân cây có chiếu phối cảnh; vây đuôi cá xoay 3D. Thêm san hô, bọt biển, dừa, hoa rừng và cây keo; cài và khởi động lại widget, xác nhận cửa sổ tồn tại.
+- Đã chỉnh ô kính và thanh tải; tạo lưới thân nhiều loài, nhiều đầu, chân, đuôi, vòi voi, vây rùa, cánh bướm, thân rong, san hô, mũ nấm và thân cây có chiếu phối cảnh; vây đuôi cá và lá rong xoay 3D. Thêm san hô, bọt biển, dừa, hoa rừng và cây keo; cài và khởi động lại widget, xác nhận cửa sổ tồn tại.
 - Kiểm tra: `bash scripts/gate.sh` xanh, 93 test đạt, 1 test Windows bị bỏ qua; lint cục bộ bỏ qua vì chưa có ruff. Đã xem preview cả sáu cảnh và kiểm `git diff --check`.
 - Hiệu năng: sau khi chia sẻ ảnh đệm cá và giảm pha cá mòi, một lượt đo 60 khung biển 3840×120 không có mask icon trên Windows cho khung đầu 130 ms, median 9 ms, p95 28 ms; lượt trước tối ưu là 352/31/107 ms. Các lượt đo chịu ảnh hưởng tải máy. Rừng trước đó 306/20/54 ms; bờ biển 76/17/71 ms; thảo nguyên 121/21/65 ms. Cần đo lại cả mask, chuyển cảnh và các cảnh khác trước khi coi mục tiêu 20 FPS là đạt.
 - Còn mở: nhiều bộ phận, loài và nền vẫn là vector 2D; hình còn cách điệu. Cần tiếp tục lần lượt chuyển đổi, tăng độ chân thật, xem preview ở kích thước taskbar thật và kiểm widget ở các mức DPI, nền và cảnh khác nhau.

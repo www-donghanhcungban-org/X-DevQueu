@@ -489,7 +489,7 @@ def fish_mesh(depth: float, phase: float) -> tuple[tuple[tuple, float], ...]:
     Trả mặt đa giác theo thứ tự xa đến gần và hệ số sáng Lambert; camera ở phía +z.
     """
     rings, sides = 6, 8
-    yaw = 0.16 * math.sin(phase)
+    yaw = 0.26 * math.sin(phase)
     cy, sy = math.cos(yaw), math.sin(yaw)
     vertices = []
     for i in range(rings + 1):
@@ -510,7 +510,7 @@ def fish_mesh(depth: float, phase: float) -> tuple[tuple[tuple, float], ...]:
             angle = TAU * (j + 0.5) / sides
             if math.cos(angle) <= 0:
                 continue
-            light = clamp(0.70 - 0.25 * math.sin(angle) + 0.22 * math.cos(angle), 0.35, 1.15)
+            light = clamp(0.70 - 0.25 * math.sin(angle) + 0.22 * math.cos(angle) * (cy - 0.5 * sy), 0.35, 1.15)
             projected = [(x * 220 / (220 - z), y * 220 / (220 - z)) for x, y, z in points]
             faces.append((sum(p[2] for p in points) / 4, poly(projected), light))
     return tuple(merge_mesh_faces(faces))
@@ -2808,8 +2808,13 @@ class Ocean(Scene):
         for i in range(2, n, 2):
             px_, py_ = pts[i]
             s = 1 if i % 4 else -1
-            c.fill(blob([(px_, py_), (px_ + s * width * 1.8, py_ - 5), (px_ + s * width * 2.4, py_ - 9), (px_ + s * 1, py_ - 3)]),
-                   fade(shade(color, 0.1), 220))
+            leaf = butterfly_wing(((0, 0), (s * width * 1.8, -5), (s * width * 2.4, -9), (s, -3)),
+                                  0.35 + 0.25 * math.sin(sway + i), s)
+            c.save()
+            c.translate(px_, py_)
+            c.fill(leaf, Linear(0, 0, s * width * 2, -9,
+                                ((0, fade(shade(color, -0.15), 230)), (1, fade(shade(color, 0.3), 210)))))
+            c.restore()
 
     def paint_anemone(self, c, color, phase):
         for i in range(14):
@@ -2995,6 +3000,11 @@ class Forest(Scene):
             x, y = rng.uniform(0, w), rng.uniform(88, 98)
             c.stroke(poly([(x, y), (x, y - 4)], False), (236, 226, 210), 1.6)
             c.fill(blob([(x - 4, y - 3.5), (x, y - 7), (x + 4, y - 3.5)]), Linear(x, y - 7, x, y - 3, ((0, (210, 50, 40)), (1, (150, 30, 24)))))
+            c.save()
+            c.translate(x, y - 3.5)
+            for face, light in jelly_mesh(4, 3.5):
+                c.fill(face, shade((190, 42, 32), light - 1))
+            c.restore()
             c.oval(x - 1, y - 5.5, 0.6, 0.5, (255, 255, 255))
         for _ in range(int(w / 160) + 1):
             x, y = rng.uniform(0, w), rng.uniform(90, 100)
