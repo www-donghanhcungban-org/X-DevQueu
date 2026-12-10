@@ -937,6 +937,69 @@ def draw_turtle(c: Canvas, phase: float) -> None:
     flipper(-30, 8, 18 + 12 * stroke, 16, skin)
 
 
+@lru_cache(maxsize=128)
+def turning_ellipsoid(center: tuple, axes: tuple, yaw: float, grid: bool = False) -> tuple:
+    """Lưới elip khép kín có loại mặt khuất; dùng cho các bộ phận sinh vật biển."""
+    rings, sides = 12, 16
+    rows = []
+    for i in range(rings + 1):
+        t = math.pi * i / rings
+        x = center[0] - axes[0] * math.cos(t)
+        profile = max(0.01, math.sin(t))
+        rows.append([fish_turn_point((x, center[1] + axes[1] * profile * math.sin(TAU * j / sides),
+                                     center[2] + axes[2] * profile * math.cos(TAU * j / sides)), yaw)
+                     for j in range(sides)])
+    groups = {}
+    for i in range(rings):
+        for j in range(sides):
+            points = (rows[i][j], rows[i + 1][j], rows[i + 1][(j + 1) % sides], rows[i][(j + 1) % sides])
+            a = tuple(points[1][k] - points[0][k] for k in range(3))
+            b = tuple(points[3][k] - points[0][k] for k in range(3))
+            normal = (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+            cx, cy, cz = (sum(p[k] for p in points) / 4 for k in range(3))
+            if normal[0] * -cx + normal[1] * -cy + normal[2] * (220 - cz) <= 0:
+                continue
+            n = math.sqrt(sum(v * v for v in normal)) or 1
+            light = round(clamp(0.72 + (-0.3 * normal[0] - 0.6 * normal[1] + 0.8 * normal[2]) / n * 0.25, 0.35, 1.1) * 8) / 8
+            seam = grid and (i % 3 == 0 or j % 4 == 0)
+            groups.setdefault((light, seam), []).extend(poly([fish_project(point) for point in points]))
+    return tuple((tuple(shape), light, seam) for (light, seam), shape in groups.items())
+
+
+def draw_turning_turtle(c: Canvas, phase: float, yaw: float) -> None:
+    """Rùa quay với mai, đầu và bốn vây bơi cùng hệ chiếu phối cảnh."""
+    beat = math.sin(phase)
+
+    def project(points):
+        return blob([fish_project(fish_turn_point(point, yaw)) for point in points])
+
+    fins = []
+    for side in (-1, 1):
+        for x, reach in ((20, 36), (-28, 18)):
+            lift = beat * (15 if x > 0 else 5)
+            points = ((x, 5, side * 12), (x - 6, 17 + lift * 0.35, side * 22),
+                      (x - reach, 23 + lift, side * (22 + reach * 0.5)),
+                      (x - reach * 0.45, 4 + lift * 0.6, side * 19))
+            depth = sum(fish_turn_point(point, yaw)[2] for point in points) / len(points)
+            fins.append((depth, points))
+    fins.sort(key=lambda item: item[0])
+    for _, points in fins[:2]:
+        c.fill(project(points), (90, 84, 52))
+    tail = ((-39, 4, -2), (-52, 10, 0), (-39, 6, 2))
+    c.fill(project(tail), (96, 90, 56))
+    for shape, light, seam in turning_ellipsoid((-2, -8, 0), (43, 18, 23), yaw, True):
+        c.fill(shape, shade((118, 96, 55) if seam else (132, 108, 62), light - 1))
+    for shape, light, _ in turning_ellipsoid((48, -2, 0), (17, 7, 7), yaw):
+        c.fill(shape, shade((151, 143, 91), light - 1))
+    for side in (-1, 1):
+        position = fish_turn_point((53, -3, side * 5.5), yaw)
+        normal = fish_turn_point((0.3, -0.1, side * 0.9), yaw)
+        if normal[0] * -position[0] + normal[1] * -position[1] + normal[2] * (220 - position[2]) > 0:
+            eye(c, *fish_project(position), 1.8)
+    for _, points in fins[2:]:
+        c.fill(project(points), (151, 143, 91))
+
+
 class Turtle(Mover):
     def __init__(self, scene: Scene, z: float, size: float, speed: float, y: float):
         super().__init__(scene, z, size, speed, y, turn=0.004)
@@ -949,8 +1012,14 @@ class Turtle(Mover):
 
     def draw(self, c):
         q = quant(self.phase, 24)
-        c.sprite(self, q, lambda k: draw_turtle(k, q * TAU / 24), (-62, -42, 72, 52), self.x, self.y, self.size,
-                 self.face, -3 * math.sin(self.phase) * (1 if self.face > 0 else -1))
+        turn = round((1 - clamp(self.face, -1, 1)) * 6)
+        angle = -3 * math.sin(self.phase) * (1 if self.face > 0 else -1)
+        if 0 < turn < 12:
+            c.sprite(self, (q, turn), lambda k: draw_turning_turtle(k, q * TAU / 24, turn * math.pi / 12),
+                     (-100, -70, 100, 70), self.x, self.y, self.size, 1.0, angle)
+        else:
+            c.sprite(self, q, lambda k: draw_turtle(k, q * TAU / 24), (-62, -42, 72, 52), self.x, self.y, self.size,
+                     self.face, angle)
 
 
 class Jelly(Creature):

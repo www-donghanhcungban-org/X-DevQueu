@@ -757,6 +757,33 @@ class BeastTest(unittest.TestCase):
 
 
 class BirdAndSeaTest(unittest.TestCase):
+    def test_turtle_turns_with_volume_and_bounded_flippers(self):
+        scene = nature.make_scene("ocean", 1000, 3)
+        turtle = nature.Turtle(scene, 0.25, 60, 9, 40)
+        turtle.face = 0
+        captured = Sprites()
+        turtle.draw(captured)
+        self.assertEqual(captured.sprites[0][1][-1], 6)
+        self.assertEqual({seam for _, _, seam in nature.turning_ellipsoid((-2, -8, 0), (43, 18, 23), math.pi / 2, True)},
+                         {False, True})
+        for phase in (0, math.pi / 2, math.pi, 3 * math.pi / 2):
+            for yaw in (step * math.pi / 12 for step in range(1, 12)):
+                with self.subTest(phase=phase, yaw=yaw):
+                    c = nature.Recorder()
+                    nature.draw_turning_turtle(c, phase, yaw)
+                    self.assertEqual(c.depth, 0)
+                    for op in c.ops:
+                        if op[0] not in ("fill", "stroke"):
+                            continue
+                        for cmd in op[1]:
+                            if cmd[0] == "E":
+                                _, x, y, rx, ry = cmd
+                                points = ((x - rx, y - ry), (x + rx, y + ry))
+                            else:
+                                points = zip(cmd[1::2], cmd[2::2])
+                            for x, y in points:
+                                self.assertTrue(-100 < x < 100 and -70 < y < 70)
+
     def test_waders_turn_with_two_legs_and_fit_sprite(self):
         scene = nature.make_scene("shore", 1000, 3)
         for kind, sp in nature.WADERS.items():
