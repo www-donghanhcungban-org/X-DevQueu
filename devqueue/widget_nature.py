@@ -718,7 +718,7 @@ class Fish(Mover):
 
     def draw(self, c):
         q, d = quant(self.phase, 16), self.sp["depth"] * 50
-        c.sprite(self, q, lambda k: draw_fish(k, self.sp, q * TAU / 16), (-60, -1.4 * d - 3, 60, 1.3 * d + 3),
+        c.sprite(self.sp, q, lambda k: draw_fish(k, self.sp, q * TAU / 16), (-60, -1.4 * d - 3, 60, 1.3 * d + 3),
                  self.x, self.y, self.size, self.face, self.tilt)
 
 
@@ -728,7 +728,9 @@ class School(Mover):
     def __init__(self, scene: Scene, z: float, count: int, size: float, y: float, speed: float):
         super().__init__(scene, z, size, speed, y, turn=0.015)
         rng = self.rng
-        self.members = [(rng.uniform(-60, 60), rng.uniform(-11, 11), rng.uniform(0, TAU), rng.uniform(0.8, 1.15))
+        # Cá cùng cỡ, tư thế và lớp sương chia sẻ ảnh đệm; vẫn giữ nhiều kích cỡ trong đàn.
+        self.members = [(rng.uniform(-60, 60), rng.uniform(-11, 11), rng.uniform(0, TAU),
+                         round(rng.uniform(0.8, 1.15) * 10) / 10)
                         for _ in range(count)]
         self.margin, self.phase = 90 + self.size, 0.0
 
@@ -742,8 +744,8 @@ class School(Mover):
         for ox, oy, ph, s in self.members:
             x = self.x + ox + 4 * math.sin(self.t * 0.9 + ph)
             y = self.y + oy + 2.5 * math.sin(self.t * 1.3 + ph)
-            q = quant(self.phase + ph, 12)
-            c.sprite(self, q, lambda k, q=q: draw_fish(k, FISH["sardine"], q * TAU / 12, detail=False),
+            q = quant(self.phase + ph, 6)
+            c.sprite(self, q, lambda k, q=q: draw_fish(k, FISH["sardine"], q * TAU / 6, detail=False),
                      (-60, -d - 3, 60, d + 3), x, y, self.size * s, self.face)
 
 

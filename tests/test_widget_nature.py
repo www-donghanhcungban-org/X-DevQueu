@@ -258,6 +258,23 @@ class CreatureBehaviourTest(unittest.TestCase):
     def scene(self, name="ocean", width=1000, seed=3):
         return nature.make_scene(name, width, seed)
 
+    def test_fish_of_same_species_share_sprite_owner(self):
+        scene = self.scene()
+        a = nature.Fish(scene, "clown", 0.0, 20, 50, 10)
+        b = nature.Fish(scene, "clown", 0.0, 20, 50, 10)
+        other = nature.Fish(scene, "bluetang", 0.0, 20, 50, 10)
+        c = Sprites()
+        for fish in (a, b, other):
+            fish.draw(c)
+        self.assertIs(c.sprites[0][0], c.sprites[1][0])
+        self.assertIsNot(c.sprites[0][0], c.sprites[2][0])
+
+    def test_school_uses_reusable_size_buckets(self):
+        school = nature.School(self.scene(), 0.6, 80, 13, 40, 26)
+        sizes = {member[3] for member in school.members}
+        self.assertGreater(len(sizes), 1)
+        self.assertLessEqual(len(sizes), 5)
+
     def test_mover_wraps_around_both_edges(self):
         scene = self.scene()
         fish = nature.Fish(scene, "clown", 0.0, 20, 50, 10)
