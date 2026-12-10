@@ -600,6 +600,34 @@ class RigTest(unittest.TestCase):
 
 
 class BeastTest(unittest.TestCase):
+    def test_hoppers_turn_with_limbs_and_fit_sprite(self):
+        scene = nature.make_scene("forest", 1000, 3)
+        colors = ((166, 130, 96), (234, 220, 200), (28, 22, 18))
+        for squirrel in (False, True):
+            hopper = nature.Hopper(scene, 0, 40, 95, 10, colors, squirrel)
+            hopper.face = 0
+            captured = Sprites()
+            hopper.draw(captured)
+            self.assertEqual(captured.sprites[0][1][-1], 6)
+            left, top, right, bottom = captured.sprites[0][2]
+            for air, ear, wave in ((0, -1, -1), (0.5, 0, 0), (1, 1, 1)):
+                for yaw in (step * math.pi / 12 for step in range(1, 12)):
+                    with self.subTest(squirrel=squirrel, air=air, yaw=yaw):
+                        c = nature.Recorder()
+                        nature.draw_turning_hopper(c, 1 - air, air, ear, wave, colors, squirrel, yaw)
+                        self.assertEqual(c.depth, 0)
+                        for op in c.ops:
+                            if op[0] not in ("fill", "stroke"):
+                                continue
+                            for cmd in op[1]:
+                                if cmd[0] == "E":
+                                    _, x, y, rx, ry = cmd
+                                    points = ((x - rx, y - ry), (x + rx, y + ry))
+                                else:
+                                    points = zip(cmd[1::2], cmd[2::2])
+                                for x, y in points:
+                                    self.assertTrue(left < x < right and top < y < bottom)
+
     def test_elephant_turn_preserves_trunk_tusks_and_fits_sprite(self):
         scene = nature.make_scene("savanna", 1000, 3)
         animal = nature.Beast(scene, "elephant", 0, 40, 95)

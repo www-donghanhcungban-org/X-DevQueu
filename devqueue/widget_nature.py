@@ -3314,6 +3314,76 @@ class Beast(Mover):
             draw_turning_ungulate(c, self.sp, pose, self.coat, yaw)
 
 
+def draw_turning_hopper(c: Canvas, crouch: float, stretch: float, ear: float, wave: float, colors: tuple,
+                       squirrel: bool, yaw: float) -> None:
+    """Thỏ và sóc quay cùng thân, đầu, tai, bốn chân và đuôi trong không gian."""
+    fur, belly, dark = colors
+
+    def transform(p):
+        return rot(p, -12 * stretch)
+
+    def project(p, z=0):
+        x, y = transform(p)
+        return bird_camera(x, -y, z, yaw, 7)
+
+    def volume(points, color):
+        shape = tuple(transform(p) for p in points)
+        mesh = turning_beast_mesh(shape, yaw, "")
+        c.fill(tuple(cmd for part, _, _ in mesh for cmd in part), color)
+        for part, band, _ in mesh:
+            c.fill(part, mix(shade(color, -0.1), mix(color, belly, 0.25), band))
+
+    if squirrel:
+        tail = ((-28, -13), (-50, -30 - 6 * stretch), (-46, -58 + 4 * wave), (-30, -66 + 6 * wave))
+        volume(ribbon_outline(tail, (10, 20, 22, 10)), fur)
+    else:
+        tail = [(-45, -24), (-40, -30), (-34, -28), (-32, -23), (-36, -19), (-42, -19)]
+        volume(tail, (248, 246, 240))
+    hind_x = -26 - 18 * stretch
+    legs = []
+    for side in (-1, 1):
+        for points, widths in ((((-24, -18), (hind_x, -8 + 4 * stretch), (hind_x - 6 - 12 * stretch, -1)), (14, 8, 5)),
+                               (((20, -14), (26 + 14 * stretch, -4 + 2 * stretch), (32 + 20 * stretch, -2)), (7, 5, 4))):
+            projected = [project(p, side * 7) for p in points]
+            legs.append((sum(p[2] for p in projected) / len(projected), [p[:2] for p in projected], widths))
+    legs.sort(key=lambda item: item[0])
+
+    def limb(leg, color):
+        _, points, widths = leg
+        c.fill(ribbon(points, widths), color)
+        for shape, light in tube_mesh(tuple(points), widths):
+            c.fill(shape, shade(color, light - 1))
+
+    for leg in legs[:2]:
+        limb(leg, shade(fur, -0.18))
+    body = ((28, -30 + 6 * stretch), (8, -40 + 8 * stretch), (-20, -38 + 10 * crouch), (-38, -24),
+            (-36, -8), (-16, -2), (14, -6), (30, -16))
+    volume(body, fur)
+    hx, hy = 34 + 6 * stretch, -40 + 6 * stretch + 4 * crouch
+    volume(((18, -31 + 6 * stretch), (hx - 7, hy - 3), (hx - 1, hy + 4),
+            (25, -12 + 4 * stretch), (16, -16)), fur)
+    head = ((hx - 12, hy), (hx - 6, hy - 10), (hx + 6, hy - 10), (hx + 14, hy - 2),
+            (hx + 12, hy + 6), (hx, hy + 9), (hx - 10, hy + 6))
+    for side in (-1, 1):
+        length = 15 if squirrel else 36
+        angle = math.radians(-18 + ear * 16 + 30 * stretch + side * 6)
+        def ear_point(x, y, z):
+            dx, dy = rot((x, y), math.degrees(angle))
+            return project((hx - 4 + dx, hy - 8 + dy), side * z)[:2]
+        outer = [ear_point(x, y, z) for x, y, z in ((-3, 2, 3), (-4, -length * 0.5, 3),
+                                                     (-2, -length, 5), (3, -length, 10), (4, 2, 8))]
+        c.fill(blob(outer), shade(fur, -0.15 if side * math.cos(yaw) < 0 else 0))
+    volume(head, fur)
+    for side in (-1, 1):
+        if side * math.cos(yaw) >= -0.15:
+            p = project((hx + 3, hy - 3), side * 6)
+            eye(c, p[0], p[1], 2.2)
+    nose = project((hx + 13, hy + 1))
+    c.oval(nose[0], nose[1], 1.6, 1.3, dark)
+    for leg in legs[2:]:
+        limb(leg, fur)
+
+
 def draw_rabbit(c: Canvas, crouch: float, stretch: float, ear: float, colors: tuple, ears: float = 1.0) -> None:
     """Thỏ (gốc toạ độ ở mặt đất): `crouch` 0..1 ngồi thu mình, `stretch` 0..1 duỗi người khi bật nhảy."""
     fur, belly, dark = colors
@@ -3382,8 +3452,15 @@ class Hopper(Mover):
         ear = round(math.sin(self.t * 3) * 3) / 3 if self.rest > 0 else 0.0
         wave = round(math.sin(self.t * 4) * (0.3 if self.rest > 0 else 1.0) * 4) / 4
         resting = self.rest > 0
-        c.sprite(self, (air, ear, wave, resting), lambda k: self.paint(k, air, ear, wave, resting),
-                 (-72, -96, 72, 6), self.x, self.y - self.height, self.size, self.face)
+        turn = round((1 - clamp(self.face, -1, 1)) * 6)
+        if 0 < turn < 12:
+            crouch = 1.0 if resting else 1 - air
+            c.sprite(self, (air, ear, wave, resting, turn),
+                     lambda k: draw_turning_hopper(k, crouch, air, ear, wave, self.colors, self.squirrel, turn * math.pi / 12),
+                     (-120, -120, 120, 20), self.x, self.y - self.height, self.size)
+        else:
+            c.sprite(self, (air, ear, wave, resting), lambda k: self.paint(k, air, ear, wave, resting),
+                     (-72, -96, 72, 6), self.x, self.y - self.height, self.size, self.face)
 
     def paint(self, c, air, ear, wave, resting):
         crouch = 1.0 if resting else 1 - air
