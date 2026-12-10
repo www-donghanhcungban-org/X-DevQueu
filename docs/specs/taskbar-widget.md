@@ -10,7 +10,7 @@ Một module duy nhất, `devqueue/widget.py`, chỉ dùng thư viện chuẩn (
 - Ô có góc bo mềm, cạnh nổi và vệt sáng; nhãn CPU/RAM và số liệu in đậm có bóng. Chữ tự thu để không tràn khỏi ô. Thanh tải có đầu tròn và chuyển sắc; mức 0% để trống hoàn toàn.
 - Nền ô lấy mẫu màu taskbar thật ở mép trên taskbar, bên trái widget (không trúng biểu tượng ứng dụng); sáng/tối suy ra từ độ sáng của màu đó (dự phòng: giao diện hệ thống).
 - Widget tự neo sát mép trái khay (`TrayNotifyWnd`); `offsetX` là khoảng hở thêm.
-- Ô **CPU** và **RAM** theo dõi **Windows**, không phải WSL: CPU % toàn máy (`GetSystemTimes`), tiêu đề kèm xung nhịp cao nhất trong các luồng CPU theo bộ đếm PDH `Actual Frequency` của Windows (GHz, trung bình trong khoảng lấy mẫu); nếu máy không cung cấp bộ đếm thì không hiện GHz. RAM đã dùng/tổng G làm tròn số nguyên (`GlobalMemoryStatusEx`). Chữ số và thanh tải cùng màu: xanh lá đến 70%, vàng trên 70% đến 80%, cam 🟠 (`#FF8C00`) trên 80% đến 90%, đỏ trên 90%.
+- Ô **CPU** và **RAM** theo dõi **Windows**, không phải WSL: CPU % toàn máy (`GetSystemTimes`), tiêu đề kèm xung nhịp tổng hợp của Windows theo PDH `Actual Frequency` (GHz với hai số thập phân, trung bình trong khoảng lấy mẫu). Nếu không có `_Total`, dùng trung bình các bộ xử lý hợp lệ; nếu không có dữ liệu thì không hiện GHz. RAM đã dùng/tổng G làm tròn số nguyên (`GlobalMemoryStatusEx`). Chữ số và thanh tải cùng màu: xanh lá đến 70%, vàng trên 70% đến 80%, cam 🟠 (`#FF8C00`) trên 80% đến 90%, đỏ trên 90%.
 
 ## Cảnh thiên nhiên
 

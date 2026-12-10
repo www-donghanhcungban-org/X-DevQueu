@@ -93,7 +93,7 @@ def is_light(rgb: tuple[int, int, int]) -> bool:
 
 
 def ghz_text(mhz: float | None) -> str:
-    return "" if not mhz or mhz <= 0 else f"{mhz / 1000:.1f}GHz"
+    return "" if not mhz or mhz <= 0 else f"{mhz / 1000:.2f}GHz"
 
 
 def load_color(fraction: float | None, theme: dict) -> tuple[int, int, int]:
@@ -161,13 +161,19 @@ def system_memory() -> tuple[float, float] | None:  # pragma: no cover - chỉ c
     return float(status.total), float(status.available)
 
 
-def max_actual_frequency(samples) -> float | None:
-    """Mẫu (tên lõi, trạng thái PDH, MHz): bỏ tổng hợp và số không hợp lệ."""
+def aggregate_actual_frequency(samples) -> float | None:
+    """Ưu tiên giá trị tổng Windows; nếu thiếu thì tính trung bình các bộ xử lý hợp lệ."""
     import math
 
-    values = [value for name, status, value in samples
-              if name and "_total" not in name.lower() and status in (0, 1) and math.isfinite(value) and value > 0]
-    return max(values) if values else None
+    total, values = None, []
+    for name, status, value in samples:
+        if not name or status not in (0, 1) or not math.isfinite(value) or value <= 0:
+            continue
+        if name.lower() == "_total":
+            total = value
+        elif name.rsplit(",", 1)[-1].isdigit():
+            values.append(value)
+    return total if total is not None else math.fsum(values) / len(values) if values else None
 
 
 class ActualFrequency:  # pragma: no cover - PDH chỉ có trên Windows
@@ -224,8 +230,8 @@ class ActualFrequency:  # pragma: no cover - PDH chỉ có trên Windows
             if status != 0:
                 return None
             items = ct.cast(buffer, ct.POINTER(Item))
-            return max_actual_frequency((items[i].name, items[i].value.status, items[i].value.value)
-                                        for i in range(count.value))
+            return aggregate_actual_frequency((items[i].name, items[i].value.status, items[i].value.value)
+                                              for i in range(count.value))
         return None
 
     def close(self) -> None:

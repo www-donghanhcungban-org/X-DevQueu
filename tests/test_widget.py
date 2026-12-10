@@ -18,12 +18,14 @@ class ResourceTests(unittest.TestCase):
         self.assertEqual(widget.cpu_busy(before, (400, 1200, 600)), 0.0)  # idle vượt tổng: chặn ở 0
         self.assertEqual(widget.cpu_busy(before, (100, 1200, 600)), 100.0)
 
-    def test_actual_frequency_uses_valid_per_processor_samples(self):
-        samples = [("0,0", 0, 3600.0), ("0,1", 1, 4200.0), ("_Total", 0, 9000.0),
+    def test_actual_frequency_prefers_total_and_falls_back_to_valid_cores(self):
+        samples = [("0,0", 0, 3600.0), ("0,1", 1, 4200.0), ("_Total", 0, 3800.0),
                    ("0,_Total", 0, 8000.0), ("0,2", 2, 7000.0), ("0,3", 0, float("nan")),
                    ("0,4", 0, float("inf")), ("0,5", 0, -1.0), ("", 0, 6000.0)]
-        self.assertEqual(widget.max_actual_frequency(samples), 4200.0)
-        self.assertIsNone(widget.max_actual_frequency(samples[2:]))
+        self.assertEqual(widget.aggregate_actual_frequency(samples), 3800.0)
+        self.assertEqual(widget.aggregate_actual_frequency(samples[:2] + samples[3:]), 3900.0)
+        self.assertIsNone(widget.aggregate_actual_frequency(samples[3:]))
+        self.assertEqual(widget.aggregate_actual_frequency([("_TOTAL", 1, 2500.0)]), 2500.0)
 
     def test_boxes_are_windows_cpu_and_ram_only(self):
         boxes = widget.boxes(12.4, mem=self.MEM)
@@ -35,9 +37,9 @@ class ResourceTests(unittest.TestCase):
         self.assertEqual(widget.boxes(None)[0][0][1], "--")
 
     def test_ghz_in_cpu_title(self):
-        self.assertEqual(widget.boxes(5.0, mhz=3412.0)[0][0][0], "CPU 3.4GHz")
+        self.assertEqual(widget.boxes(5.0, mhz=3412.0)[0][0][0], "CPU 3.41GHz")
         self.assertEqual(widget.boxes(5.0, mhz=None)[0][0][0], "CPU")
-        self.assertEqual((widget.ghz_text(0), widget.ghz_text(None), widget.ghz_text(2000)), ("", "", "2.0GHz"))
+        self.assertEqual((widget.ghz_text(0), widget.ghz_text(None), widget.ghz_text(2000)), ("", "", "2.00GHz"))
 
     def test_light_and_dark_themes_differ(self):
         dark, light = widget.boxes(10.0, False), widget.boxes(10.0, True)
