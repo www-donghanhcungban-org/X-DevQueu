@@ -124,6 +124,10 @@ class ShapesTest(unittest.TestCase):
         self.assertNotEqual(front, nature.butterfly_wing(points, 0.7, -1))
         self.assertNotEqual(front, nature.butterfly_wing(points, 0.1, 1))
 
+    def test_fish_fin_rotates_in_depth(self):
+        points = ((0, 0), (-20, -12), (-15, 12))
+        self.assertNotEqual(nature.fish_fin(points, 0, 0), nature.fish_fin(points, 0, math.pi / 2))
+
     def test_colour_helpers(self):
         self.assertEqual(nature.mix((0, 0, 0), (100, 200, 50), 0.5), (50, 100, 25))
         self.assertEqual(nature.mix((0, 0, 0, 9), (10, 10, 10), 1), (10, 10, 10, 9))

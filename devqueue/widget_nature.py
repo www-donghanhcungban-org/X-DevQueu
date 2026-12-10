@@ -626,16 +626,27 @@ def tube_mesh(spine: tuple, widths: tuple) -> tuple[tuple[tuple, float], ...]:
     return tuple(merge_mesh_faces(faces))
 
 
+def fish_fin(points: tuple, root: float, phase: float) -> tuple:
+    """Xoay vây quanh cuống theo nhịp bơi, rồi chiếu về camera."""
+    angle = 0.85 * math.sin(phase)
+    projected = []
+    for x, y in points:
+        dx = x - root
+        z = -dx * math.sin(angle)
+        perspective = 220 / (220 - z)
+        projected.append((root + dx * math.cos(angle) * perspective, y * perspective))
+    return blob(projected)
+
+
 def draw_fish(c: Canvas, sp: dict, phase: float, detail: bool = True) -> None:
     """Cá nhìn ngang, mũi ở x=+50. Vây đuôi co giãn theo nhịp quẫy (cá quẫy đuôi theo chiều ngang)."""
     d = sp["depth"] * 50
-    flick = 0.6 + 0.4 * math.cos(phase)
     fin, tail_color = sp["fin"], sp.get("tail_color", sp["fin"])
     px, th = -35.0, d * 0.95
     shapes = {"fork": [(2, -0.16), (-21, -1.0), (-13, -0.22), (-10, 0), (-13, 0.22), (-21, 1.0), (2, 0.16)],
               "lunate": [(2, -0.16), (-18, -1.0), (-10, -0.34), (-8, 0), (-10, 0.34), (-18, 1.0), (2, 0.16)],
               "round": [(2, -0.18), (-12, -0.78), (-20, -0.34), (-21, 0), (-20, 0.34), (-12, 0.78), (2, 0.18)]}
-    tail = blob([(px + x * flick, y * (d if abs(y) < 0.2 else th)) for x, y in shapes[sp["tail"]]])
+    tail = fish_fin(tuple((px + x, y * (d if abs(y) < 0.2 else th)) for x, y in shapes[sp["tail"]]), px, phase)
     c.fill(tail, Linear(px, 0, px - 21, 0, ((0, shade(tail_color, -0.2)), (1, fade(tail_color, 225)))))
     if detail:
         c.fill(blob([(20, -0.88 * d), (6, -1.32 * d), (-14, -1.22 * d), (-31, -0.42 * d), (-12, -0.78 * d)]),
@@ -2391,14 +2402,20 @@ def draw_rabbit(c: Canvas, crouch: float, stretch: float, ear: float, colors: tu
     c.save()
     c.rotate(-12 * stretch)
     hind_x = -26 - 18 * stretch
-    c.fill(ribbon([(-24, -18), (hind_x, -8 + 4 * stretch), (hind_x - 6 - 12 * stretch, -1)], [14, 8, 5]), shade(fur, -0.15))
+    hind = ((-24, -18), (hind_x, -8 + 4 * stretch), (hind_x - 6 - 12 * stretch, -1))
+    c.fill(ribbon(hind, (14, 8, 5)), shade(fur, -0.15))
+    for face, light in tube_mesh(hind, (14, 8, 5)):
+        c.fill(face, shade(fur, light - 1.15))
     body = blob([(28, -30 + 6 * stretch), (8, -40 + 8 * stretch), (-20, -38 + 10 * crouch), (-38, -24),
                  (-36, -8), (-16, -2), (14, -6), (30, -16)])
     c.fill(body, Linear(0, -40, 0, 0, ((0, fur), (0.65, mix(fur, belly, 0.3)), (1, belly))))
     paint_volume(c, body, mix(fur, belly, 0.2), 18, stretch, x=-4, y=-20, width=0.8)
     c.oval(-28, -20, 16, 14, Radial(-28, -22, 16, 14, ((0, shade(fur, 0.15)), (1, fade(fur, 0)))))
     c.oval(-40, -24, 6, 6, (248, 246, 240))
-    c.fill(ribbon([(20, -14), (26 + 14 * stretch, -4 + 2 * stretch), (32 + 20 * stretch, -2)], [7, 5, 4]), fur)
+    fore = ((20, -14), (26 + 14 * stretch, -4 + 2 * stretch), (32 + 20 * stretch, -2))
+    c.fill(ribbon(fore, (7, 5, 4)), fur)
+    for face, light in tube_mesh(fore, (7, 5, 4)):
+        c.fill(face, shade(fur, light - 1))
     hx, hy = 34 + 6 * stretch, -40 + 6 * stretch + 4 * crouch
     for s, col in ((-1, shade(fur, -0.25)), (1, fur)):
         c.save()
@@ -2454,8 +2471,11 @@ class Hopper(Mover):
         crouch = 1.0 if resting else 1 - air
         if self.squirrel:
             fur = self.colors[0]
-            c.fill(ribbon([(-30, -12), (-50, -30 - 6 * air), (-46, -58 + 4 * wave), (-30, -66 + 6 * wave)], [10, 20, 22, 10]),
+            tail = ((-30, -12), (-50, -30 - 6 * air), (-46, -58 + 4 * wave), (-30, -66 + 6 * wave))
+            c.fill(ribbon(tail, (10, 20, 22, 10)),
                    Linear(-40, -66, -40, -10, ((0, shade(fur, 0.2)), (1, fur))))
+            for face, light in tube_mesh(tail, (10, 20, 22, 10)):
+                c.fill(face, shade(fur, light - 1))
         draw_rabbit(c, crouch, air, ear, self.colors, 0.4 if self.squirrel else 1.0)
 
 
