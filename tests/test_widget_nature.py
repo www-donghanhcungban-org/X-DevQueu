@@ -110,6 +110,13 @@ class ShapesTest(unittest.TestCase):
         self.assertNotEqual(bell, nature.jelly_mesh(34, 23))
         self.assertTrue(all(math.isfinite(value) for shape, _ in bell for cmd in shape for value in cmd[1:]))
 
+    def test_tube_mesh_follows_curved_spine(self):
+        spine = ((0, 0), (2, -8), (8, -12))
+        mesh = nature.tube_mesh(spine, (6, 4, 2))
+        self.assertGreater(len(mesh), 0)
+        self.assertNotEqual(mesh, nature.tube_mesh(spine, (3, 2, 1)))
+        self.assertTrue(all(math.isfinite(value) for shape, _ in mesh for cmd in shape for value in cmd[1:]))
+
     def test_colour_helpers(self):
         self.assertEqual(nature.mix((0, 0, 0), (100, 200, 50), 0.5), (50, 100, 25))
         self.assertEqual(nature.mix((0, 0, 0, 9), (10, 10, 10), 1), (10, 10, 10, 9))

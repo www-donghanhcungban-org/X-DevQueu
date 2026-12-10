@@ -1,8 +1,8 @@
 """Cảnh thiên nhiên động phủ cả taskbar: cá bơi, chim bay, thú chạy nhảy luồn qua các biểu tượng ứng dụng.
 
 Sáu cảnh luân phiên đúng mốc mỗi `natureMinutes` phút (mặc định 5): dưới nước, bờ biển, rừng, bầu trời,
-đồng cỏ, thảo nguyên; chuyển cảnh bằng hoà tan. Mọi hình là vector (đường cong Bézier, dải màu, đổ bóng) vẽ bằng
-GDI+, không cần ảnh hay thư viện ngoài. Biểu tượng ứng dụng trên taskbar được khoét đúng hình (không ô, không
+đồng cỏ, thảo nguyên; chuyển cảnh bằng hoà tan. Hình vector và lưới 3D chiếu phối cảnh được vẽ bằng GDI+,
+không cần ảnh hay thư viện ngoài. Biểu tượng ứng dụng trên taskbar được khoét đúng hình (không ô, không
 viền) để biểu tượng thật vẫn hiện và vẫn bấm được; chữ và biểu tượng trắng (khay, đồng hồ) được vẽ lại bằng màu
 xanh. Con vật ở xa lượn sau biểu tượng, con vật ở gần lướt trước. Phần mô tả cảnh (hình dạng, chuyển động) chỉ
 nói chuyện với lớp `Canvas` nên test được trên mọi hệ điều hành; phần vẽ thật (`GdipCanvas`, `Panel`) chỉ chạy
@@ -17,6 +17,7 @@ import math
 import random
 import sys
 from collections import namedtuple
+from functools import lru_cache
 from pathlib import Path
 
 TAU = math.tau
@@ -481,7 +482,8 @@ def merge_mesh_faces(faces: list) -> list[tuple[tuple, float]]:
     return [(shape, light) for shape, light in groups.values()]
 
 
-def fish_mesh(depth: float, phase: float) -> list[tuple[tuple, float]]:
+@lru_cache(maxsize=512)
+def fish_mesh(depth: float, phase: float) -> tuple[tuple[tuple, float], ...]:
     """Lưới thân cá 3D: mặt cắt elip, quay nhẹ theo nhịp bơi rồi chiếu phối cảnh.
 
     Trả mặt đa giác theo thứ tự xa đến gần và hệ số sáng Lambert; camera ở phía +z.
@@ -511,7 +513,7 @@ def fish_mesh(depth: float, phase: float) -> list[tuple[tuple, float]]:
             light = clamp(0.70 - 0.25 * math.sin(angle) + 0.22 * math.cos(angle), 0.35, 1.15)
             projected = [(x * 220 / (220 - z), y * 220 / (220 - z)) for x, y, z in points]
             faces.append((sum(p[2] for p in points) / 4, poly(projected), light))
-    return merge_mesh_faces(faces)
+    return tuple(merge_mesh_faces(faces))
 
 
 def coral_mesh(height: float, rng, depth: int) -> list[tuple[tuple, float]]:
@@ -556,16 +558,20 @@ def coral_mesh(height: float, rng, depth: int) -> list[tuple[tuple, float]]:
     return [(shape, light) for _, shape, light in sorted(faces, key=lambda face: face[0])]
 
 
-def paint_volume(c: Canvas, outline: tuple, color: tuple, depth: float, phase: float) -> None:
+def paint_volume(c: Canvas, outline: tuple, color: tuple, depth: float, phase: float,
+                 x: float = 0, y: float = 0, width: float = 1) -> None:
     """Chiếu lưới thể tích trong biên dạng riêng của loài; các chi tiết được vẽ tiếp ở phía trước."""
     c.save()
     c.clip(outline)
+    c.translate(x, y)
+    c.scale(width, 1)
     for face, light in fish_mesh(depth, phase):
         c.fill(face, shade(color, light - 1))
     c.restore()
 
 
-def jelly_mesh(width: float, height: float) -> list[tuple[tuple, float]]:
+@lru_cache(maxsize=64)
+def jelly_mesh(width: float, height: float) -> tuple[tuple[tuple, float], ...]:
     """Nửa cầu 3D trong suốt của sứa, nhìn hơi từ trên xuống."""
     rings, sides = 4, 8
     points = []
@@ -586,7 +592,38 @@ def jelly_mesh(width: float, height: float) -> list[tuple[tuple, float]]:
             projected = [(x * 220 / (220 - z), y * 220 / (220 - z)) for x, y, z in quad]
             light = clamp(0.7 + 0.25 * math.cos(TAU * (j + 0.5) / sides), 0.4, 1.0)
             faces.append((sum(p[2] for p in quad) / 4, poly(projected), light))
-    return merge_mesh_faces(faces)
+    return tuple(merge_mesh_faces(faces))
+
+
+@lru_cache(maxsize=128)
+def tube_mesh(spine: tuple, widths: tuple) -> tuple[tuple[tuple, float], ...]:
+    """Quét mặt cắt tròn 3D dọc một sống cong và chiếu phần quay về camera."""
+    sides = 8
+    rings = []
+    normals = []
+    for i, (x, y) in enumerate(spine):
+        before, after = spine[max(0, i - 1)], spine[min(len(spine) - 1, i + 1)]
+        dx, dy = after[0] - before[0], after[1] - before[1]
+        length = math.hypot(dx, dy) or 1.0
+        nx, ny = -dy / length, dx / length
+        ring = []
+        for j in range(sides):
+            angle = TAU * j / sides
+            radius = widths[i] / 2
+            ring.append((x + nx * radius * math.sin(angle), y + ny * radius * math.sin(angle),
+                         radius * math.cos(angle)))
+        rings.append(ring)
+        normals.append((nx, ny))
+    faces = []
+    for i in range(len(spine) - 1):
+        for j in (0, 1, 6, 7):
+            angle = TAU * (j + 0.5) / sides
+            points = [rings[i][j], rings[i + 1][j], rings[i + 1][(j + 1) % sides], rings[i][(j + 1) % sides]]
+            projected = [(x * 220 / (220 - z), y * 220 / (220 - z)) for x, y, z in points]
+            nx, ny = normals[i]
+            light = round(clamp(0.75 + (math.cos(angle) - (nx + ny) * math.sin(angle)) * 0.2, 0.4, 1.1) * 8) / 8
+            faces.append((sum(p[2] for p in points) / 4, poly(projected), light))
+    return tuple(merge_mesh_faces(faces))
 
 
 def draw_fish(c: Canvas, sp: dict, phase: float, detail: bool = True) -> None:
@@ -873,8 +910,11 @@ def draw_seahorse(c: Canvas, phase: float, color: tuple) -> None:
     """Cá ngựa đứng thẳng (gốc ở bụng), mõm ống, đuôi cuộn; vây lưng rung rất nhanh."""
     dark = shade(color, -0.35)
     spine = [(4, -38), (8, -28), (9, -16), (6, -4), (0, 6), (-2, 15), (2, 22), (8, 24), (10, 18), (6, 15)]
-    c.fill(ribbon(spine, [10, 14, 16, 15, 11, 8, 6, 4.5, 3.4, 1.6]), Linear(-6, 0, 14, 0, ((0, dark), (0.6, color),
+    widths = (10, 14, 16, 15, 11, 8, 6, 4.5, 3.4, 1.6)
+    c.fill(ribbon(spine, widths), Linear(-6, 0, 14, 0, ((0, dark), (0.6, color),
                                                                                          (1, shade(color, 0.3)))))
+    for face, light in tube_mesh(tuple(spine), widths):
+        c.fill(face, shade(color, light - 1))
     for i in range(1, 8):
         x, y = spine[i]
         c.stroke(poly([(x - 6 + i * 0.5, y - 1), (x + 6 - i * 0.6, y + 1)], False), fade(dark, 140), 0.7)
@@ -1212,6 +1252,7 @@ def bird_body(c: Canvas, sp: dict, glide: float, phase: float) -> None:
                  (-length * 0.3, -depth * 0.78), (-length * 0.52, -depth * 0.28), (-length * 0.55, depth * 0.1),
                  (-length * 0.3, depth * 0.66), (0, depth * 0.98), (length * 0.3, depth * 0.82)])
     c.fill(body, Linear(0, -depth, 0, depth, ((0, back), (0.5, mix(back, belly, 0.55)), (1, belly))))
+    paint_volume(c, body, mix(back, belly, 0.4), depth, phase * TAU, width=length / 84)
     c.save()
     c.clip(body)
     c.fill(body, Linear(0, -depth, 0, depth, ((0, (255, 255, 255, 40)), (0.35, (255, 255, 255, 0)), (0.75, (0, 0, 0, 0)),
@@ -1792,6 +1833,10 @@ def draw_beast(c: Canvas, sp: dict, pose: dict, coat: dict | None = None) -> Non
         outline += ellipses([(*along(p, q, 0.5), 5.5, 4.8) for p, q in zip(body, body[1:] + body[:1])][:11])
     top, bottom = min(p[1] for p in body), max(p[1] for p in body)
     c.fill(outline, Linear(0, top, 0, bottom, ((0, col["back"]), (0.45, col["side"]), (1, col["belly"]))))
+    left, right = min(p[0] for p in body), max(p[0] for p in body)
+    width = (right - left) / 84
+    paint_volume(c, outline, col["side"], (bottom - top) / 2, math.radians(tilt),
+                 x=(left + right) / 2 - width * 3, y=(top + bottom) / 2, width=width)
     c.save()
     c.clip(outline)
     paint_coat(c, sp, col, tf, top, bottom)
@@ -2304,6 +2349,7 @@ def draw_rabbit(c: Canvas, crouch: float, stretch: float, ear: float, colors: tu
     body = blob([(28, -30 + 6 * stretch), (8, -40 + 8 * stretch), (-20, -38 + 10 * crouch), (-38, -24),
                  (-36, -8), (-16, -2), (14, -6), (30, -16)])
     c.fill(body, Linear(0, -40, 0, 0, ((0, fur), (0.65, mix(fur, belly, 0.3)), (1, belly))))
+    paint_volume(c, body, mix(fur, belly, 0.2), 18, stretch, x=-4, y=-20, width=0.8)
     c.oval(-28, -20, 16, 14, Radial(-28, -22, 16, 14, ((0, shade(fur, 0.15)), (1, fade(fur, 0)))))
     c.oval(-40, -24, 6, 6, (248, 246, 240))
     c.fill(ribbon([(20, -14), (26 + 14 * stretch, -4 + 2 * stretch), (32 + 20 * stretch, -2)], [7, 5, 4]), fur)
@@ -2382,6 +2428,7 @@ def draw_wader(c: Canvas, sp: dict, step: float, peck: float, moving: float) -> 
     c.rotate(peck * 28)
     body = blob([(30, -12), (14, -22), (-14, -20), (-40, -10), (-54, -4), (-36, 4), (-6, 8), (22, 4)])
     c.fill(body, Linear(0, -22, 0, 8, ((0, back), (0.55, mix(back, belly, 0.5)), (1, belly))))
+    paint_volume(c, body, mix(back, belly, 0.4), 15, 0, x=-10, y=-7, width=1.0)
     c.fill(blob([(14, -18), (-12, -18), (-44, -8), (-20, -4), (8, -8)]), Linear(0, -20, 0, -4, ((0, sp["wing"]), (1, shade(sp["wing"], -0.15)))))
     if sp.get("tip"):
         c.fill(blob([(-30, -10), (-56, -6), (-40, -2)]), sp["tip"])
@@ -2443,6 +2490,7 @@ def draw_crab(c: Canvas, step: float, wave: float) -> None:
         c.stroke(poly([(cx - s * 2, cy - 14), (cx + s * 6, cy - 22 - 4 * claw)], False), shell, 4)
     body = blob([(-28, -14), (-22, -28), (0, -32), (22, -28), (28, -14), (14, -8), (-14, -8)])
     c.fill(body, Radial(0, -26, 34, 22, ((0, shade(shell, 0.3)), (0.6, shell), (1, dark))))
+    paint_volume(c, body, shell, 12, 0, y=-20, width=0.68)
     for s in (-1, 1):
         c.stroke(poly([(s * 6, -30), (s * 8, -40)], False), dark, 2.2)
         c.oval(s * 8, -41, 2.6, 2.6, (20, 14, 12))
@@ -2806,7 +2854,7 @@ class Forest(Scene):
         c.fill(rect(-1, -1, w + 2, 102), Linear(0, 0, 0, 100, ((0, (196, 222, 196)), (0.5, (146, 182, 148)), (1, (90, 120, 80)))))
         # Nhìn từ mặt đất: tán lá khép kín ở mép trên, thân cây lộ ra, càng xa càng mờ trong sương.
         layers = (((168, 196, 170), (150, 182, 150), 2.5, 22, 30), ((128, 160, 124), (96, 136, 90), 4.5, 34, 22),
-                  ((84, 70, 52), (52, 92, 50), 8, 70, 14))
+                  ((84, 70, 52), (52, 92, 50), 8, 58, 14))
         for trunk_tone, leaf_tone, trunk_w, gap, canopy in layers:
             crowns = [(x, rng.uniform(-6, canopy * 0.6), rng.uniform(14, 26), rng.uniform(8, canopy * 0.6))
                       for x in range(-20, int(w) + 40, 14)]
@@ -2818,6 +2866,11 @@ class Forest(Scene):
                        Linear(x - tw, 0, x + tw, 0, ((0, shade(trunk_tone, -0.25)), (0.65, shade(trunk_tone, 0.12)),
                                                      (1, shade(trunk_tone, -0.1)))))
                 if trunk_w > 6:
+                    c.save()
+                    c.translate(x, 0)
+                    for face, light in tube_mesh(((0, 0), (lean, 92)), (tw * 0.8, tw * 1.2)):
+                        c.fill(face, shade(trunk_tone, light - 1))
+                    c.restore()
                     for _ in range(9):
                         y = rng.uniform(canopy, 88)
                         c.stroke(poly([(x - tw * 0.3, y), (x + tw * 0.2, y + rng.uniform(1, 4))], False),
@@ -2849,6 +2902,14 @@ class Forest(Scene):
                 a = math.radians(-160 + i * 23)
                 end = (x + math.cos(a) * 12, y + math.sin(a) * 10)
                 c.fill(ribbon([(x, y), (lerp(x, end[0], 0.5), min(y, end[1]) - 3), end], [1.5, 3.5, 0.5]), (60, 110, 44))
+        for _ in range(int(w / 90) + 1):
+            x, y = rng.uniform(0, w), rng.uniform(88, 99)
+            h = rng.uniform(3, 6)
+            c.stroke(poly([(x, y), (x + 0.5, y - h)], False), (66, 112, 48), 0.6)
+            tone = rng.choice(((245, 222, 184), (235, 190, 155), (222, 205, 232)))
+            for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                c.oval(x + dx + 0.5, y - h + dy, 0.8, 0.8, tone)
+            c.oval(x + 0.5, y - h, 0.5, 0.5, (232, 183, 72))
 
     def tick(self, dt):
         for leaf in self.leaves:
