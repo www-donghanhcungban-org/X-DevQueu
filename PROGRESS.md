@@ -2,10 +2,11 @@
 
 ## Làm đẹp widget taskbar
 
-- Mục tiêu: tinh chỉnh giao diện hai ô CPU/RAM cho taskbar sáng, tối và cảnh thiên nhiên.
-- Đã chỉnh màu, nét chữ, góc bo, viền và thanh tải; mức 0% không còn vệt màu.
-- Kiểm tra: `bash scripts/gate.sh` xanh, 85 test đạt, 1 test Windows bị bỏ qua; lint cục bộ bỏ qua vì chưa có ruff. `git diff --check` sạch.
-- Còn mở: kiểm tra trực quan widget trên Windows thật với các mức DPI, nền sáng/tối và cảnh thiên nhiên; cần phiên Windows có taskbar để thực hiện.
+- Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
+- Đã chỉnh ô kính và thanh tải; tạo lưới thân cá, cá heo, cá mập, mai rùa, mũ sứa và san hô 3D có chiếu phối cảnh. Đã tăng mật độ san hô, cài và khởi động lại widget; xác nhận cửa sổ tồn tại.
+- Kiểm tra: `bash scripts/gate.sh` xanh, 88 test đạt, 1 test Windows bị bỏ qua; lint cục bộ bỏ qua vì chưa có ruff. Đã xem preview cảnh biển và kiểm `git diff --check`.
+- Hiệu năng: đo 60 khung biển 3840×120 không có mask icon trên Windows, khung đầu 430 ms, median 33 ms, p95 117 ms; bản trước lần lượt 183/29/85 ms trên cùng máy. Cần tối ưu cache và đo lại cả mask, chuyển cảnh, cảnh khác trước khi coi mục tiêu 20 FPS là đạt.
+- Còn mở: các bộ phận khác của loài biển, chim, bướm, thú, cua, cây cối và nền cảnh vẫn là vector 2D; cần tiếp tục lần lượt chuyển đổi, tăng độ chân thật, xem preview ở kích thước taskbar thật và kiểm widget ở các mức DPI, nền và cảnh khác nhau.
 
 Mục tiêu: repo chỉ giữ widget taskbar Windows (theo yêu cầu "xoá hết, chỉ giữ lại widget").
 

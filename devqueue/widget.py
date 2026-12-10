@@ -334,11 +334,18 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
         for columns, cell in zip(boxes(state["cpu"], light, state["mhz"], state["mem"]), widths):
             card = rounded(x + 0.5, 0.5, cell - 1, height - 1, radius)
             if clear:
-                fill(card, solid((0, 0, 0), 1))  # alpha 1: nhìn trong suốt nhưng vẫn nhận chuột (menu chuột phải)
+                # Kính mờ nhiều lớp tạo mặt nổi nhưng vẫn để cảnh phía sau hiện qua.
+                fill(card, gradient(0, 0, 0, height, (255, 255, 255, 185), (214, 231, 237, 115)))
             else:
                 fill(card, solid(state["bg"] or theme["bg"], 255 if state["bg"] else theme["bg_alpha"]))  # nền = màu taskbar
-                if theme["shine"]:
-                    fill(card, gradient(0, 0, 0, height, (255, 255, 255, theme["shine"]), (255, 255, 255, 3)))
+                fill(card, gradient(0, 0, 0, height, (255, 255, 255, 48 if not light else 80),
+                                    (0, 0, 0, 32 if not light else 18)))
+            if clear:
+                pen = P()
+                gp.GdipCreatePen1(argb((255, 255, 255), 180), F(max(1.0, scale)), 2, ctypes.byref(pen))
+                gp.GdipDrawPath(gfx, pen, card)
+                gp.GdipDeletePen(pen)
+            else:
                 pen = P()
                 gp.GdipCreatePen1(argb(theme["border"], theme["border_alpha"]), F(max(1.0, scale * 1.2)), 2,
                                   ctypes.byref(pen))

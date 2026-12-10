@@ -86,6 +86,30 @@ class TaskbarSpaceTest(unittest.TestCase):
 
 
 class ShapesTest(unittest.TestCase):
+    def test_fish_mesh_has_depth_and_moves_with_swimming(self):
+        still = nature.fish_mesh(25, 0)
+        turning = nature.fish_mesh(25, math.pi / 2)
+        self.assertEqual(len(still), 4)
+        self.assertEqual(len(turning), len(still))
+        self.assertNotEqual(still, turning)
+        for shape, light in turning:
+            self.assertTrue(all(math.isfinite(value) for cmd in shape for value in cmd[1:]))
+            self.assertGreaterEqual(light, 0.35)
+            self.assertLessEqual(light, 1.15)
+
+    def test_coral_mesh_is_seeded_and_projects_finite_faces(self):
+        mesh = nature.coral_mesh(24, random.Random(7), 4)
+        self.assertEqual(mesh, nature.coral_mesh(24, random.Random(7), 4))
+        self.assertEqual(len(mesh), 15 * 8)
+        self.assertTrue(all(math.isfinite(value) for shape, _ in mesh for cmd in shape for value in cmd[1:]))
+        self.assertEqual(nature.coral_mesh(24, random.Random(7), 0), [])
+
+    def test_jelly_bell_mesh_changes_with_pulse(self):
+        bell = nature.jelly_mesh(30, 26)
+        self.assertEqual(len(bell), 4)
+        self.assertNotEqual(bell, nature.jelly_mesh(34, 23))
+        self.assertTrue(all(math.isfinite(value) for shape, _ in bell for cmd in shape for value in cmd[1:]))
+
     def test_colour_helpers(self):
         self.assertEqual(nature.mix((0, 0, 0), (100, 200, 50), 0.5), (50, 100, 25))
         self.assertEqual(nature.mix((0, 0, 0, 9), (10, 10, 10), 1), (10, 10, 10, 9))

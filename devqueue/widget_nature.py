@@ -470,6 +470,125 @@ def fish_body(d: float, snout: bool) -> tuple:
                  (-34, 0.22 * d), (-18, 0.72 * d), (5, 0.98 * d), (30, 0.84 * d), (45, 0.42 * d)])
 
 
+def merge_mesh_faces(faces: list) -> list[tuple[tuple, float]]:
+    """Gộp các mặt cùng độ sáng thành một lệnh vẽ, theo thứ tự xa đến gần."""
+    groups = {}
+    for z, shape, light in sorted(faces, key=lambda face: face[0]):
+        key = round(light, 6)
+        if key not in groups:
+            groups[key] = [(), light]
+        groups[key][0] += shape
+    return [(shape, light) for shape, light in groups.values()]
+
+
+def fish_mesh(depth: float, phase: float) -> list[tuple[tuple, float]]:
+    """Lưới thân cá 3D: mặt cắt elip, quay nhẹ theo nhịp bơi rồi chiếu phối cảnh.
+
+    Trả mặt đa giác theo thứ tự xa đến gần và hệ số sáng Lambert; camera ở phía +z.
+    """
+    rings, sides = 4, 8
+    yaw = 0.16 * math.sin(phase)
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    vertices = []
+    for i in range(rings + 1):
+        x = -39 + 84 * i / rings
+        profile = max(0.02, math.sin(math.pi * i / rings) ** 0.65)
+        ring = []
+        for j in range(sides):
+            angle = TAU * j / sides
+            y = depth * profile * math.sin(angle)
+            z = depth * 0.55 * profile * math.cos(angle)
+            ring.append((x * cy + z * sy, y, -x * sy + z * cy))
+        vertices.append(ring)
+    faces = []
+    for i in range(rings):
+        for j in range(sides):
+            points = [vertices[i][j], vertices[i + 1][j], vertices[i + 1][(j + 1) % sides], vertices[i][(j + 1) % sides]]
+            # Chỉ vẽ nửa hướng về camera; mặt còn lại bị thân che.
+            angle = TAU * (j + 0.5) / sides
+            if math.cos(angle) <= 0:
+                continue
+            light = clamp(0.70 - 0.25 * math.sin(angle) + 0.22 * math.cos(angle), 0.35, 1.15)
+            projected = [(x * 220 / (220 - z), y * 220 / (220 - z)) for x, y, z in points]
+            faces.append((sum(p[2] for p in points) / 4, poly(projected), light))
+    return merge_mesh_faces(faces)
+
+
+def coral_mesh(height: float, rng, depth: int) -> list[tuple[tuple, float]]:
+    """Các nhánh san hô là ống 3D thuôn dần, chiếu lên mặt phẳng theo camera +z."""
+    segments = []
+
+    def branch(start, length, level):
+        if level == 0 or length < 2:
+            return
+        lean = math.radians(rng.uniform(-30, 30))
+        end = (start[0] + math.sin(lean) * length, start[1] - math.cos(lean) * length,
+               start[2] + rng.uniform(-0.35, 0.35) * length)
+        segments.append((start, end, 0.6 + level * 0.7))
+        for _ in range(2):
+            branch(end, length * rng.uniform(0.55, 0.75), level - 1)
+
+    branch((0.0, 0.0, 0.0), height, depth)
+    faces = []
+    sides = 8
+    for start, end, radius in segments:
+        dx, dy, dz = (end[i] - start[i] for i in range(3))
+        length = math.sqrt(dx * dx + dy * dy + dz * dz)
+        # Hai vector đơn vị vuông góc với trục nhánh.
+        horizontal = math.hypot(dx, dy)
+        u = (-dy / horizontal, dx / horizontal, 0.0)
+        v = (-dz * u[1] / length, dz * u[0] / length, horizontal / length)
+        rings = []
+        for center, r in ((start, radius), (end, radius * 0.62)):
+            ring = []
+            for j in range(sides):
+                angle = TAU * j / sides
+                normal = tuple(u[k] * math.cos(angle) + v[k] * math.sin(angle) for k in range(3))
+                ring.append(tuple(center[k] + r * normal[k] for k in range(3)))
+            rings.append(ring)
+        for j in range(sides):
+            angle = TAU * (j + 0.5) / sides
+            normal = tuple(u[k] * math.cos(angle) + v[k] * math.sin(angle) for k in range(3))
+            points = [rings[0][j], rings[1][j], rings[1][(j + 1) % sides], rings[0][(j + 1) % sides]]
+            projected = [(x * 240 / (240 - z), y * 240 / (240 - z)) for x, y, z in points]
+            light = clamp(0.7 + (-normal[0] - normal[1] + normal[2]) * 0.24, 0.32, 1.2)
+            faces.append((sum(p[2] for p in points) / 4, poly(projected), light))
+    return [(shape, light) for _, shape, light in sorted(faces, key=lambda face: face[0])]
+
+
+def paint_volume(c: Canvas, outline: tuple, color: tuple, depth: float, phase: float) -> None:
+    """Chiếu lưới thể tích trong biên dạng riêng của loài; các chi tiết được vẽ tiếp ở phía trước."""
+    c.save()
+    c.clip(outline)
+    for face, light in fish_mesh(depth, phase):
+        c.fill(face, shade(color, light - 1))
+    c.restore()
+
+
+def jelly_mesh(width: float, height: float) -> list[tuple[tuple, float]]:
+    """Nửa cầu 3D trong suốt của sứa, nhìn hơi từ trên xuống."""
+    rings, sides = 4, 8
+    points = []
+    for i in range(rings + 1):
+        theta = math.pi * 0.5 * i / rings
+        row = []
+        for j in range(sides):
+            phi = TAU * j / sides
+            x = width * math.sin(theta) * math.cos(phi)
+            z = width * 0.7 * math.sin(theta) * math.sin(phi)
+            y = -height * math.cos(theta) + z * 0.16
+            row.append((x, y, z))
+        points.append(row)
+    faces = []
+    for i in range(rings):
+        for j in range(sides):
+            quad = [points[i][j], points[i + 1][j], points[i + 1][(j + 1) % sides], points[i][(j + 1) % sides]]
+            projected = [(x * 220 / (220 - z), y * 220 / (220 - z)) for x, y, z in quad]
+            light = clamp(0.7 + 0.25 * math.cos(TAU * (j + 0.5) / sides), 0.4, 1.0)
+            faces.append((sum(p[2] for p in quad) / 4, poly(projected), light))
+    return merge_mesh_faces(faces)
+
+
 def draw_fish(c: Canvas, sp: dict, phase: float, detail: bool = True) -> None:
     """Cá nhìn ngang, mũi ở x=+50. Vây đuôi co giãn theo nhịp quẫy (cá quẫy đuôi theo chiều ngang)."""
     d = sp["depth"] * 50
@@ -487,6 +606,8 @@ def draw_fish(c: Canvas, sp: dict, phase: float, detail: bool = True) -> None:
         c.fill(blob([(-4, 0.8 * d), (-17, 1.16 * d), (-31, 0.42 * d), (-16, 0.74 * d)]), fade(fin, 215))
     body = fish_body(d, sp.get("snout", False))
     c.fill(body, Linear(0, -d, 0, d, ((0, sp["back"]), (0.5, sp["mid"]), (1, sp["belly"]))))
+    # Lưới thực sự có toạ độ x/y/z và chiếu phối cảnh; giữ đường viền mượt và hoa văn của từng loài.
+    paint_volume(c, body, sp["mid"], d, phase)
     c.save()
     c.clip(body)
     if detail:
@@ -596,6 +717,7 @@ def draw_turtle(c: Canvas, phase: float) -> None:
     c.fill(blob([(-42, 6), (-36, 9), (0, 12), (32, 9), (38, 6), (0, 8)]), (214, 198, 140))
     shell = blob([(-44, 4), (-38, -12), (-18, -24), (10, -26), (32, -16), (42, -2), (36, 7), (0, 9), (-30, 8)])
     c.fill(shell, Radial(-4, -14, 54, 34, ((0, (160, 132, 74)), (0.55, (112, 88, 46)), (1, (52, 42, 22)))))
+    paint_volume(c, shell, (124, 99, 54), 24, phase * 0.25)
     c.save()
     c.clip(shell)
     for scute in ([(-14, -22), (8, -24), (12, -10), (-10, -8)], [(-36, -10), (-14, -22), (-10, -8), (-32, 0)],
@@ -666,6 +788,8 @@ class Jelly(Creature):
                      (bw * 0.92, -bh * 0.5), (bw, 4), (bw * 0.5, 0.5), (0, 2), (-bw * 0.5, 0.5)])
         c.fill(bell, Radial(0, -bh * 0.55, bw * 1.25, bh * 1.35, ((0, fade(shade(self.color, 0.7), 200)),
                                                                    (0.65, fade(self.color, 120)), (1, fade(self.color, 50)))))
+        for face, light in jelly_mesh(bw, bh):
+            c.fill(face, fade(shade(self.color, light - 0.5), 30))
         for i in range(4):
             c.oval(lerp(-bw * 0.45, bw * 0.45, i / 3), -bh * 0.35, bw * 0.13, bh * 0.16, fade(shade(self.color, -0.35), 90))
         c.stroke(blob([(-bw * 0.8, -bh * 0.6), (0, -bh * 0.98), (bw * 0.8, -bh * 0.6)], closed=False),
@@ -704,6 +828,7 @@ def draw_dolphin(c: Canvas, phase: float) -> None:
     c.fill(blob([(x + 7, y - 10), (x - 1, y - 23), (x - 7, y - 25), (x - 5, y - 18), (x - 9, y - 9)]), shade(back, -0.1))
     outline = blob(body_outline(spine, top, bottom))
     c.fill(outline, Linear(0, -12, 0, 6, ((0, shade(back, -0.18)), (0.55, back), (1, shade(back, 0.12)))))
+    paint_volume(c, outline, back, 11, phase)
     c.save()
     c.clip(outline)
     belly_top = (-1.0, -1.6, 0.6, 1.8, 0.6, -1.6, -4.2, -3.2, -2.4)  # ranh bụng trắng chạy theo sống lưng
@@ -729,6 +854,11 @@ def draw_shark(c: Canvas, phase: float) -> None:
     body = blob([(52, 2), (46, -4), (30, -9), (10, -11), (-14, -8), (-34, -4), (-46, -2), (-50, 0), (-46, 2),
                  (-30, 4.5), (-8, 8), (14, 9), (34, 7), (46, 5)])
     c.fill(body, Linear(0, -11, 0, 9, ((0, shade(back, -0.1)), (0.45, back), (0.6, belly), (1, belly))))
+    paint_volume(c, body, back, 10, phase)
+    c.save()
+    c.clip(body)
+    c.fill(rect(-50, 3, 104, 9), Linear(0, 3, 0, 12, ((0, fade(belly, 0)), (1, belly))))
+    c.restore()
     c.fill(blob([(8, -10), (-2, -24), (-8, -25), (-6, -18), (-12, -8)]), Linear(0, -10, 0, -25, ((0, back), (0.6, back),
                                                                                                   (0.8, tip), (1, tip))))
     c.fill(blob([(-30, -4), (-34, -9), (-37, -8), (-36, -3)]), back)
@@ -2479,9 +2609,9 @@ class Ocean(Scene):
             c.fill(blob([(x - r, 92), (x - r * 0.7, 92 - r * 0.6), (x, 92 - r * 0.85), (x + r * 0.8, 92 - r * 0.5),
                          (x + r, 92), (x, 94)]), Radial(x - r * 0.3, 92 - r * 0.6, r * 1.4, r, ((0, (100, 112, 104)),
                                                                                                     (1, (40, 52, 54)))))
-        for _ in range(int(w / 180) + 1):
-            x, h = rng.uniform(0, w), rng.uniform(14, 26)
-            color = rng.choice(((214, 92, 120), (236, 140, 70), (170, 90, 200)))
+        for _ in range(int(w / 130) + 1):
+            x, h = rng.uniform(0, w), rng.uniform(10, 27)
+            color = rng.choice(((214, 92, 120), (236, 140, 70), (170, 90, 200), (224, 165, 116), (154, 110, 186)))
             self.coral(c, x, 90, h, color, rng, 4)
         for x, width, slant, ph in self.rays:  # tia nắng xuyên nước
             a = 30 + 14 * math.sin(ph)
@@ -2495,13 +2625,11 @@ class Ocean(Scene):
                          (120, 96, 50, 120), 0.8)
 
     def coral(self, c, x, y, h, color, rng, depth):
-        if depth == 0 or h < 2:
-            return
-        lean = rng.uniform(-25, 25)
-        ex, ey = x + math.sin(math.radians(lean)) * h, y - math.cos(math.radians(lean)) * h
-        c.stroke(poly([(x, y), (ex, ey)], False), shade(color, -0.1 * depth), 0.6 + depth * 0.7)
-        for _ in range(2):
-            self.coral(c, ex, ey, h * rng.uniform(0.55, 0.75), color, rng, depth - 1)
+        c.save()
+        c.translate(x, y)
+        for face, light in coral_mesh(h, rng, depth):
+            c.fill(face, shade(color, light - 1))
+        c.restore()
 
     def tick(self, dt):
         for b in self.bubbles:
