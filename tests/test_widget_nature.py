@@ -673,6 +673,9 @@ class BeastTest(unittest.TestCase):
             return max(xs) - min(xs)
         self.assertGreater(width(math.pi / 2), width(0) * 0.2)
         self.assertLess(width(math.pi / 2), width(0) * 0.6)
+        coarse = nature.turning_beast_mesh(body, math.pi / 2, "", 10, 10)
+        xs = [cmd[1] for shape, _, _ in coarse for cmd in shape if len(cmd) > 1]
+        self.assertGreater(max(xs) - min(xs), width(math.pi / 2) * 0.8)
         sp = nature.BEASTS["horse"]
         pose = nature.beast_pose(sp, "stand", 0)
         feet = [nature.beast_leg(sp, i, foot, lambda p: p)[-2] for i, foot in enumerate(pose["feet"])]

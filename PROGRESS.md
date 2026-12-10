@@ -24,6 +24,7 @@
 - Một lượt đo cùng điều kiện, có một manta ép quay: khung đầu 133 ms, median 13 ms, p95 33 ms; đây không phải phép đo đầy đủ hiệu năng thực tế.
 - Một lượt đo đồng cỏ 3840×120 không mask, bảy cừu ép quay: khung đầu 78 ms, median 15 ms, p95 53 ms; chưa đại diện hiệu năng taskbar thực tế.
 - Một lượt đo rừng 3840×120 không mask: trước khi đổi góc nhìn ngang thỏ/sóc 141/15/43 ms (khung đầu/median/p95), sau khi đổi và chia sẻ ảnh đệm là 247/23/53 ms. Có chi phí khởi tạo và khung hình tăng, cần tối ưu và đo thêm ở kích thước, mask thực tế.
+- Sau khi giảm mật độ lưới cho các phần nhỏ của thỏ/sóc và giữ lưới dày hơn ở đuôi sóc, một lượt đo cùng kịch bản là 198/15/45 ms. Đã xem lại ảnh ba góc; đây là phép đo đơn, chưa gồm mask và khung đầu vẫn chậm hơn bản trước.
 - Còn mở: hai tư thế cá, chim và thú nhìn ngang vẫn dùng cách vẽ cũ; các loài khác vẫn quay bằng co ngang/lật, nhiều bộ phận và nền còn vector 2D, hình còn cách điệu. Cần tiếp tục mô hình riêng từng nhóm, chuyển các phần còn lại và chuyển động sang 3D, tăng độ chân thật, xem preview kích thước taskbar thật và kiểm widget ở các mức DPI, nền và cảnh khác nhau.
 
 Mục tiêu: repo chỉ giữ widget taskbar Windows (theo yêu cầu "xoá hết, chỉ giữ lại widget").

@@ -2347,9 +2347,9 @@ def beast_sections(body: tuple, count: int = 20) -> tuple:
 
 
 @lru_cache(maxsize=256)
-def turning_beast_mesh(body: tuple, yaw: float, pattern: str) -> tuple:
+def turning_beast_mesh(body: tuple, yaw: float, pattern: str, count: int = 20, sides: int = 16) -> tuple:
     """Lưới thân theo dáng riêng của loài, hoa văn gắn theo toạ độ mặt thân."""
-    sections, sides, view = beast_sections(body), 16, 7.0
+    sections, view = beast_sections(body, count), 7.0
     rows = []
     for x, top, bottom in sections:
         mid, radius = (top + bottom) / 2, max(0.1, (bottom - top) / 2)
@@ -3326,16 +3326,16 @@ def draw_turning_hopper(c: Canvas, crouch: float, stretch: float, ear: float, wa
         x, y = transform(p)
         return bird_camera(x, -y, z, yaw, 7)
 
-    def volume(points, color):
+    def volume(points, color, count=10, sides=10):
         shape = tuple(transform(p) for p in points)
-        mesh = turning_beast_mesh(shape, yaw, "")
+        mesh = turning_beast_mesh(shape, yaw, "", count, sides)
         c.fill(tuple(cmd for part, _, _ in mesh for cmd in part), color)
         for part, band, _ in mesh:
             c.fill(part, mix(shade(color, -0.1), mix(color, belly, 0.25), band))
 
     if squirrel:
         tail = ((-28, -13), (-50, -30 - 6 * stretch), (-46, -58 + 4 * wave), (-30, -66 + 6 * wave))
-        volume(ribbon_outline(tail, (10, 20, 22, 10)), fur)
+        volume(ribbon_outline(tail, (10, 20, 22, 10)), fur, 16, 12)
     else:
         tail = [(-45, -24), (-40, -30), (-34, -28), (-32, -23), (-36, -19), (-42, -19)]
         volume(tail, (248, 246, 240))
