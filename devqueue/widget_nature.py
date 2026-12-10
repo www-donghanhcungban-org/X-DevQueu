@@ -764,6 +764,7 @@ def draw_turtle(c: Canvas, phase: float) -> None:
     c.restore()
     head = blob([(32, -2), (46, -9), (58, -9), (65, -4), (61, 2), (47, 4), (33, 6)])
     c.fill(head, Linear(48, -10, 48, 5, ((0, skin), (1, (196, 184, 126)))))
+    paint_volume(c, head, skin, 8, 0, x=49, y=-2, width=0.4)
     for x, y in ((44, -5), (50, -6), (55, -4), (47, -1)):
         c.oval(x, y, 1.6, 1.2, fade(dark, 120))
     eye(c, 57, -5, 1.8)
@@ -1276,6 +1277,7 @@ def bird_body(c: Canvas, sp: dict, glide: float, phase: float) -> None:
         c.oval(hx - r * 0.9, hy + r * 0.3, r * 1.1, r * 0.9, sp["ruff"])
     head = ellipse(hx, hy, r * 1.08, r * 0.92)
     c.fill(head, Linear(hx, hy - r, hx, hy + r, ((0, shade(sp["head"], 0.08)), (1, shade(sp["head"], -0.08)))))
+    paint_volume(c, head, sp["head"], r * 0.92, 0, x=hx, y=hy, width=r * 2.16 / 84)
     if sp.get("disc"):  # cú: đĩa mặt hình tim
         c.fill(blob([(hx + r * 0.2, hy - r * 0.7), (hx + r * 0.95, hy - r * 0.4), (hx + r * 1.0, hy + r * 0.5),
                      (hx + r * 0.4, hy + r * 0.9), (hx - r * 0.1, hy + r * 0.3)]), sp["disc"])
@@ -1377,6 +1379,17 @@ class Flock(Mover):
                      self.x + ox * self.face, self.y + oy + math.sin(self.t + lag * 10), self.size, self.face)
 
 
+def butterfly_wing(points: tuple, angle: float, side: int) -> tuple:
+    """Xoay mặt cánh trong không gian quanh thân rồi chiếu phối cảnh."""
+    projected = []
+    for x, y in points:
+        z = -y * math.sin(angle) * side
+        vertical = y * math.cos(angle) + z * 0.18
+        perspective = 180 / (180 - z)
+        projected.append((x * perspective, vertical * perspective))
+    return blob(projected)
+
+
 class Butterfly(Creature):
     """Bướm bay chập chờn: đường bay lắc ngẫu nhiên, cánh vỗ nhanh."""
 
@@ -1407,18 +1420,19 @@ class Butterfly(Creature):
 
     def draw(self, c):
         q = quant(self.phase, 10)
-        c.sprite(self, q, lambda k: self.paint(k, math.cos(q * TAU / 10)), (-36, -62, 48, 12), self.x, self.y,
+        c.sprite(self, q, lambda k: self.paint(k, q * TAU / 10), (-50, -80, 65, 20), self.x, self.y,
                  self.size, 1.0 if self.vx >= 0 else -1.0)
 
-    def paint(self, c, f):
+    def paint(self, c, phase):
         for far in (True, False):
-            k = (0.8 if far else 1.0) * (0.15 + 0.85 * f)
+            side = -1 if far else 1
+            angle = 0.72 + 0.68 * math.cos(phase)
             color = shade(self.color, -0.3) if far else self.color
             ox = 6 if far else 0
-            fore = blob([(ox, 0), (ox + 10, -26 * k), (ox + 34, -46 * k), (ox + 18, -54 * k), (ox - 6, -36 * k), (ox - 4, -8 * k)])
-            hind = blob([(ox - 2, 0), (ox - 12, -18 * k), (ox - 30, -30 * k), (ox - 26, -14 * k), (ox - 12, -2 * k)])
+            fore = butterfly_wing(((ox, 0), (ox + 10, -26), (ox + 34, -46), (ox + 18, -54), (ox - 6, -36), (ox - 4, -8)), angle, side)
+            hind = butterfly_wing(((ox - 2, 0), (ox - 12, -18), (ox - 30, -30), (ox - 26, -14), (ox - 12, -2)), angle, side)
             for wing in (hind, fore):
-                c.fill(wing, Linear(ox, 0, ox, -50 * k, ((0, shade(color, -0.2)), (0.6, color), (1, self.edge))))
+                c.fill(wing, Linear(ox, 0, ox, -50, ((0, shade(color, -0.2)), (0.6, color), (1, self.edge))))
                 c.stroke(wing, self.edge, 3.0)
         c.fill(ribbon([(28, -2), (10, 0), (-24, 2)], [9, 10, 5]), (40, 30, 20))
 
@@ -1583,6 +1597,8 @@ def draw_leg(c: Canvas, sp: dict, col: dict, end: str, far: bool, pivot, knee, f
     if far:
         upper, lower, hoof = shade(upper, -0.3), shade(lower, -0.3), shade(hoof, -0.3)
     c.fill(shape, Linear(pivot[0], pivot[1], fet[0], fet[1], ((0, upper), (0.5, mix(upper, lower, 0.65)), (1, lower))))
+    for face, light in tube_mesh((pivot, knee, fet), (w0, w1, w3)):
+        c.fill(face, shade(lower, light - 1))
     if not far:  # mép trước bắt sáng: chân tròn trịa
         c.fill(ribbon([(x + w * 0.2, y) for (x, y), w in zip((pivot, knee, fet), (w0, w1, w3))], [w0 * 0.3, w1 * 0.3, w3 * 0.25]),
                (255, 255, 255, 34))
@@ -1700,6 +1716,14 @@ MARKS: dict[str, list] = {}
 
 def paint_coat(c: Canvas, sp: dict, col: dict, tf, top: float, bottom: float) -> None:
     """Trong vùng thân (đã cắt): khối cơ bắt sáng, hoa văn, tối dần xuống bụng."""
+    # Vân lông ngắn, gộp vào một nét để vẫn giữ chi phí tạo sprite thấp.
+    if sp.get("pattern") != "wool":
+        strands = ()
+        for row in range(4):
+            y = lerp(top, bottom, (row + 0.5) / 4)
+            for x in range(-36, 37, 9):
+                strands += poly([(x + row * 2, y), (x + row * 2 + 3, y + 0.7)], False)
+        c.stroke(strands, fade(shade(col["side"], -0.45), 55), 0.45)
     for x, y, rx, ry in sp.get("muscles", ()):
         px, py = tf((x, y))
         c.oval(px, py, rx, ry, Radial(px, py - ry * 0.3, rx, ry, ((0, (255, 255, 255, 44)), (1, (255, 255, 255, 0)))))
@@ -1852,6 +1876,7 @@ def head_horse(c: Canvas, col: dict, pose: dict) -> None:
     head = blob([(0, -2), (8, -3.6), (17, -3), (26, -1.2), (32, 1), (35, 4), (35.5, 7), (34, 9.5), (30.5, 10.5),
                  (27, 9.8), (20, 11.4), (12, 15.4), (5, 16.4), (0.5, 13.6), (-2.2, 7), (-2, 1)])
     c.fill(head, Linear(10, -4, 12, 16, ((0, col["back"]), (0.45, coat), (1, mix(coat, col["belly"], 0.5)))))
+    paint_volume(c, head, coat, 10, 0, x=16, y=6, width=0.45)
     c.save()
     c.clip(head)
     c.oval(6, 9.5, 9, 7, Radial(6, 8, 9, 7, ((0, (255, 255, 255, 44)), (1, (255, 255, 255, 0)))))
@@ -1884,6 +1909,7 @@ def head_deer(c: Canvas, col: dict, pose: dict) -> None:
     head = blob([(0, -2), (6, -3.4), (12, -2.6), (18, -0.8), (21.6, 1.2), (22.2, 3.4), (20.6, 5), (17, 5.4),
                  (12, 6.6), (6, 8.6), (1, 8.2), (-1.6, 4), (-1, 0)])
     c.fill(head, Linear(8, -3, 8, 8, ((0, col["back"]), (0.5, coat), (1, mix(coat, col["belly"], 0.6)))))
+    paint_volume(c, head, coat, 6, 0, x=10, y=2, width=0.30)
     if col.get("face"):  # linh dương: vệt mặt sẫm, viền mắt trắng
         c.stroke(blob([(9, 1.2), (14, 2.6), (20, 3.2)], closed=False), col["face"], 1.4)
     c.oval(19.6, 4.6, 2.6, 1.3, (238, 232, 222))
@@ -1923,6 +1949,7 @@ def head_canine(c: Canvas, col: dict, pose: dict) -> None:
     head = blob([(0, -3), (6, -5.2), (11, -4.6), (14.5, -2.6), (20, -1.4), (24.2, -0.4), (25, 1.2), (23.6, 2.6),
                  (17, 3.6), (13, 5.6), (6, 8.6), (0, 8.2), (-2.2, 3)])
     c.fill(head, Linear(8, -5, 8, 8, ((0, col["back"]), (0.55, coat), (1, coat))))
+    paint_volume(c, head, coat, 7, 0, x=11, y=2, width=0.33)
     c.save()
     c.clip(head)
     c.fill(blob([(13, 2.2), (24, 2), (23, 3.4), (16, 4.6), (10, 7.4), (3, 9), (2, 5), (8, 3)]), col.get("cheek", col["belly"]))
@@ -1941,6 +1968,7 @@ def head_bear(c: Canvas, col: dict, pose: dict) -> None:
     head = blob([(0, -6), (8, -8.2), (15, -6.4), (20, -3), (27, -1.8), (30, 0.8), (29.6, 3.4), (24, 5), (17, 7.6),
                  (8, 11), (0, 9), (-3, 2)])
     c.fill(head, Linear(10, -8, 10, 10, ((0, col["back"]), (0.6, coat), (1, shade(coat, -0.1)))))
+    paint_volume(c, head, coat, 10, 0, x=13, y=2, width=0.4)
     c.save()
     c.clip(head)
     c.oval(25, 2.4, 7, 4.6, Radial(25, 2.4, 7, 4.6, ((0, col.get("muzzle", shade(coat, 0.3))), (1, fade(coat, 0)))))
@@ -1956,6 +1984,7 @@ def head_boar(c: Canvas, col: dict, pose: dict) -> None:
     head = blob([(0, -6), (10, -6.4), (20, -3.8), (30, -1), (34, 0), (34.6, 3.6), (30, 4.6), (22, 7.6), (12, 11),
                  (3, 11), (-2.4, 4)])
     c.fill(head, Linear(10, -6, 10, 11, ((0, col["back"]), (0.6, coat), (1, shade(coat, -0.15)))))
+    paint_volume(c, head, coat, 9, 0, x=16, y=3, width=0.45)
     c.oval(34.2, 1.8, 1.4, 2.5, (96, 66, 60))
     c.fill(ribbon([(27, 4.6), (29.6, 2.6), (30.6, 0.0)], [1.8, 1.3, 0.4]), (238, 230, 210))
     eye(c, 17, -2.6, 1.1)
@@ -1974,6 +2003,7 @@ def head_elephant(c: Canvas, col: dict, pose: dict) -> None:
     head = blob([(-4, -10), (6, -18), (18, -19), (27, -14), (32, -4), (33, 6), (28, 13), (18, 16), (8, 15), (-2, 10),
                  (-6, 0)])
     c.fill(head, Linear(10, -19, 10, 16, ((0, col["back"]), (0.5, skin), (1, shade(skin, -0.12)))))
+    paint_volume(c, head, skin, 18, 0, x=13, y=-1, width=0.47)
     if col.get("tusks", True):
         c.fill(ribbon([(24, 12), (31, 19), (38, 22), (42, 21)], [4.2, 3.6, 2.6, 1]), (240, 232, 210))
     eye(c, 17, -3, 1.4)
@@ -1991,6 +2021,7 @@ def head_giraffe(c: Canvas, col: dict, pose: dict) -> None:
     head = blob([(0, -3), (8, -4.2), (16, -3), (23, -1.2), (26, 1.4), (25.6, 4), (22, 5.2), (14, 6.2), (6, 7.2),
                  (0, 6.2), (-2.2, 2)])
     c.fill(head, Linear(8, -4, 8, 7, ((0, shade(coat, -0.15)), (0.6, coat), (1, mix(coat, col["belly"], 0.5)))))
+    paint_volume(c, head, coat, 6, 0, x=12, y=2, width=0.34)
     c.oval(24.6, 1.6, 1.0, 0.7, (40, 30, 26))
     eye(c, 10, -0.6, 2.0)
     c.fill(blob([(1, -1), (-6, -4.4), (-9, -2.6), (-4, 0.6)]), shade(coat, -0.1))
@@ -2002,6 +2033,7 @@ def head_cat(c: Canvas, col: dict, pose: dict) -> None:
     head = blob([(0, -6), (7, -7.6), (13, -6.2), (17, -3.4), (21, -1.6), (22.6, 1.4), (21.6, 4), (18, 5.2), (14, 8),
                  (6, 9.6), (0, 8), (-3, 2)])
     c.fill(head, Linear(8, -7, 8, 9, ((0, col["back"]), (0.55, coat), (1, coat))))
+    paint_volume(c, head, coat, 9, 0, x=10, y=1, width=0.31)
     c.save()
     c.clip(head)
     c.fill(blob([(14, 2.6), (22, 2.4), (21, 4.4), (16, 6), (10, 8.4), (8, 5)]), col.get("cheek", col["belly"]))
@@ -2021,6 +2053,7 @@ def head_sheep(c: Canvas, col: dict, pose: dict) -> None:
     head = blob([(0, -3), (6, -4), (12, -3), (17, -1), (20, 1.5), (19.6, 4), (16, 5.6), (10, 6.6), (4, 7), (0, 5),
                  (-1.6, 1)])
     c.fill(head, Linear(8, -4, 8, 7, ((0, shade(face, 0.15)), (1, face))))
+    paint_volume(c, head, face, 6, 0, x=9, y=2, width=0.27)
     eye(c, 9, -0.6, 1.2, (60, 50, 30))
     c.oval(19, 1.6, 0.8, 0.6, (14, 12, 12))
     c.fill(ellipses([(-1, -2.4, 4.4, 4), (3, -4, 3.6, 2.6)]), col["side"])
@@ -2363,8 +2396,10 @@ def draw_rabbit(c: Canvas, crouch: float, stretch: float, ear: float, colors: tu
         if ears > 0.5:
             c.fill(blob([(0.5, -2), (-1.5, -16), (0, -30), (2, -18), (2, -2)]), fade((220, 160, 160), 160))
         c.restore()
-    c.fill(blob([(hx - 12, hy), (hx - 6, hy - 10), (hx + 6, hy - 10), (hx + 14, hy - 2), (hx + 12, hy + 6),
-                 (hx, hy + 9), (hx - 10, hy + 6)]), Linear(hx, hy - 10, hx, hy + 9, ((0, fur), (1, mix(fur, belly, 0.4)))))
+    head = blob([(hx - 12, hy), (hx - 6, hy - 10), (hx + 6, hy - 10), (hx + 14, hy - 2), (hx + 12, hy + 6),
+                 (hx, hy + 9), (hx - 10, hy + 6)])
+    c.fill(head, Linear(hx, hy - 10, hx, hy + 9, ((0, fur), (1, mix(fur, belly, 0.4)))))
+    paint_volume(c, head, fur, 10, 0, x=hx, y=hy, width=0.31)
     eye(c, hx + 3, hy - 3, 2.6)
     c.oval(hx + 13, hy + 1, 1.6, 1.3, dark)
     c.restore()
@@ -2434,7 +2469,9 @@ def draw_wader(c: Canvas, sp: dict, step: float, peck: float, moving: float) -> 
         c.fill(blob([(-30, -10), (-56, -6), (-40, -2)]), sp["tip"])
     hx, hy = 30 + peck * 6, -26 + peck * 10
     c.fill(ribbon([(20, -12), (hx - 4, hy + 2)], [16, 10]), mix(back, belly, 0.6))
-    c.oval(hx, hy, 9, 8, Linear(hx, hy - 8, hx, hy + 8, ((0, sp.get("head", back)), (1, belly))))
+    head = ellipse(hx, hy, 9, 8)
+    c.fill(head, Linear(hx, hy - 8, hx, hy + 8, ((0, sp.get("head", back)), (1, belly))))
+    paint_volume(c, head, sp.get("head", back), 8, 0, x=hx, y=hy, width=18 / 84)
     c.fill(poly([(hx + 6, hy - 2), (hx + 6 + sp["bill"], hy + 1.5), (hx + 6, hy + 3)]), sp["beak"])
     eye(c, hx + 2, hy - 2, 1.8)
     c.restore()
@@ -2482,9 +2519,13 @@ def draw_crab(c: Canvas, step: float, wave: float) -> None:
             knee = (s * (30 + i * 5), -24 + i * 3 - lift)
             foot = (s * (38 + i * 6), -lift * 0.3)
             c.stroke(poly([hip, knee, foot], False), shade(dark, -0.1 * i), 3.2)
+            for face, light in tube_mesh((hip, knee, foot), (3.2, 3.0, 1.5)):
+                c.fill(face, shade(dark, light - 1 - 0.1 * i))
         claw = wave if s > 0 else 0.3 * wave
         arm = [(s * 16, -20), (s * 30, -30 - 8 * claw), (s * 30, -42 - 10 * claw)]
         c.stroke(poly(arm, False), dark, 5)
+        for face, light in tube_mesh(tuple(arm), (5, 5, 4)):
+            c.fill(face, shade(shell, light - 1))
         cx, cy = arm[-1]
         c.oval(cx, cy - 6, 8, 9, Radial(cx - 2, cy - 9, 9, 10, ((0, shade(shell, 0.25)), (1, shell))))
         c.stroke(poly([(cx - s * 2, cy - 14), (cx + s * 6, cy - 22 - 4 * claw)], False), shell, 4)
@@ -2781,17 +2822,27 @@ class Shore(Scene):
         for _ in range(int(w / 140) + 1):
             x, y = rng.uniform(0, w), rng.uniform(80, 98)
             c.fill(blob([(x - 3, y), (x, y - 3), (x + 3, y), (x, y + 1)]), Linear(x, y - 3, x, y + 1, ((0, (252, 236, 226)), (1, (214, 170, 150)))))
-        for _ in range(max(1, int(w / 900))):
-            self.palm(c, rng.choice((rng.uniform(10, 60), rng.uniform(w - 60, w - 10))), 90, rng)
+        for i in range(max(2, int(w / 600))):
+            edge = rng.uniform(10, 60) + (i // 2) * 45
+            self.palm(c, edge if i % 2 == 0 else w - edge, 90, rng)
 
     def palm(self, c, x, y, rng):
         pts = [(x, y), (x + 4, y - 25), (x + 12, y - 50), (x + 22, y - 72)]
         c.fill(ribbon(pts, [7, 5.5, 4.5, 3.5]), Linear(x - 4, 0, x + 6, 0, ((0, (90, 66, 40)), (1, (150, 116, 72)))))
+        c.save()
+        c.translate(x, y)
+        for face, light in tube_mesh(((0, 0), (4, -25), (12, -50), (22, -72)), (7, 5.5, 4.5, 3.5)):
+            c.fill(face, shade((132, 99, 62), light - 1))
+        c.restore()
         for i in range(1, 12):
             k = i / 12
             px_, py_ = lerp(x, x + 22, k ** 1.4), lerp(y, y - 72, k)
             c.stroke(poly([(px_ - 3, py_), (px_ + 3, py_ - 1)], False), (70, 50, 30, 150), 0.8)
         top = pts[-1]
+        for dx, dy in ((-2, 3), (2, 4), (0, 7)):
+            c.oval(top[0] + dx, top[1] + dy, 2.1, 2.5,
+                   Radial(top[0] + dx - 0.5, top[1] + dy - 0.7, 2.4, 2.7,
+                          ((0, (130, 100, 54)), (1, (65, 55, 32)))))
         for angle in (-160, -130, -100, -60, -25, 5, 30, 150):
             r = math.radians(angle)
             end = (top[0] + math.cos(r) * 34, top[1] + math.sin(r) * 18 + 12)

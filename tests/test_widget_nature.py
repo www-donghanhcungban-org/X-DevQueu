@@ -117,6 +117,12 @@ class ShapesTest(unittest.TestCase):
         self.assertNotEqual(mesh, nature.tube_mesh(spine, (3, 2, 1)))
         self.assertTrue(all(math.isfinite(value) for shape, _ in mesh for cmd in shape for value in cmd[1:]))
 
+    def test_butterfly_wings_project_differently_with_angle_and_side(self):
+        points = ((0, 0), (10, -20), (-5, -15))
+        front = nature.butterfly_wing(points, 0.7, 1)
+        self.assertNotEqual(front, nature.butterfly_wing(points, 0.7, -1))
+        self.assertNotEqual(front, nature.butterfly_wing(points, 0.1, 1))
+
     def test_colour_helpers(self):
         self.assertEqual(nature.mix((0, 0, 0), (100, 200, 50), 0.5), (50, 100, 25))
         self.assertEqual(nature.mix((0, 0, 0, 9), (10, 10, 10), 1), (10, 10, 10, 9))
