@@ -16,11 +16,13 @@
 - Sư tử và báo săn quay phối cảnh với đầu và đuôi riêng, đốm bám lưới và vệt mặt báo. Đã xem ảnh GDI+ ba góc và kiểm các dáng bước, chạy và cúi; hai tư thế nhìn ngang vẫn dùng hình cũ.
 - Hươu cao cổ quay với cổ ống thuôn theo trục, đầu, sừng, chân và hoa văn chiếu cùng góc; xem ảnh GDI+ ba góc và hai dáng, kiểm các dáng và giới hạn ảnh đệm. Hai tư thế nhìn ngang vẫn dùng hình cũ, hoa văn còn cách điệu.
 - Voi quay với thân, đầu, bốn chân, hai tai, ngà tùy chọn và vòi uốn dạng ống theo cùng camera. Đã xem ảnh GDI+ ba góc, hai dáng và kiểm giới hạn qua tư thế bước và cúi; hai tư thế nhìn ngang vẫn dùng hình cũ.
+- Cừu quay với thân, mặt tối, tai, chân và các cụm lông sáng tối theo góc nhìn; đã xem ảnh GDI+ ba góc và kiểm giới hạn qua các dáng. Hình vẫn cách điệu, hai tư thế nhìn ngang dùng hình cũ.
 - Kiểm tra: `bash scripts/gate.sh` xanh, 118 test đạt, 2 test Windows bị bỏ qua; coverage nhánh 100% theo lệnh CI; lint cục bộ bỏ qua vì chưa có ruff. Đã xem preview cả sáu cảnh và các góc quay của cá, cá heo, cá mập, cá đuối, rùa, chim, ngựa, hươu, linh dương, cáo, sói; có test giới hạn sprite, chân, vây và gạc/sừng. Computer Use không kết nối được native pipe nên chưa xác nhận trực quan trực tiếp trên taskbar.
 - Python Windows chạy riêng 76 test cảnh đều đạt. Chạy toàn bộ test bằng Python Windows trước đó có 11 lỗi ở bộ test dọn nhánh vì script shell trong bản sao thử nghiệm có CRLF; cùng bộ test chạy qua Bash trong gate thì đạt. Không sửa script dọn nhánh ngoài phạm vi thay đổi cảnh.
 - Hiệu năng: một lượt đo 60 khung biển 3840×120 không có mask icon, ép rùa quay, khung đầu 146 ms, median 15 ms, p95 39 ms. Lượt bờ biển ép chim đi bộ quay là 127/15/62 ms trước khi thu nhỏ ảnh đệm chim; lượt rừng ép cáo/sói quay là 330/32/88 ms. Cần tiếp tục tối ưu và đo mask/chuyển cảnh.
 - Một lượt đo cùng điều kiện, có một manta ép quay: khung đầu 133 ms, median 13 ms, p95 33 ms; đây không phải phép đo đầy đủ hiệu năng thực tế.
-- Còn mở: hai tư thế cá, chim và thú nhìn ngang vẫn dùng cách vẽ cũ; cừu và các loài khác vẫn quay bằng co ngang/lật, nhiều bộ phận và nền còn vector 2D, hình còn cách điệu. Cần tiếp tục mô hình riêng từng nhóm, chuyển các phần còn lại và chuyển động sang 3D, tăng độ chân thật, xem preview kích thước taskbar thật và kiểm widget ở các mức DPI, nền và cảnh khác nhau.
+- Một lượt đo đồng cỏ 3840×120 không mask, bảy cừu ép quay: khung đầu 78 ms, median 15 ms, p95 53 ms; chưa đại diện hiệu năng taskbar thực tế.
+- Còn mở: hai tư thế cá, chim và thú nhìn ngang vẫn dùng cách vẽ cũ; các loài khác vẫn quay bằng co ngang/lật, nhiều bộ phận và nền còn vector 2D, hình còn cách điệu. Cần tiếp tục mô hình riêng từng nhóm, chuyển các phần còn lại và chuyển động sang 3D, tăng độ chân thật, xem preview kích thước taskbar thật và kiểm widget ở các mức DPI, nền và cảnh khác nhau.
 
 Mục tiêu: repo chỉ giữ widget taskbar Windows (theo yêu cầu "xoá hết, chỉ giữ lại widget").
 
