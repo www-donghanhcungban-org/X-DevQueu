@@ -218,6 +218,27 @@ class ShapesTest(unittest.TestCase):
 
 
 class CanvasTest(unittest.TestCase):
+    def test_gdi_path_batches_polygons_and_preserves_mixed_segments(self):
+        class FakeGdi:
+            def __init__(self):
+                self.calls = []
+
+            def __getattr__(self, name):
+                def call(*args):
+                    self.calls.append((name, args))
+                return call
+
+        gp = FakeGdi()
+        canvas = nature.GdipCanvas(gp, None)
+        shape = (("M", 0, 0), ("L", 2, 0), ("L", 1, 2), ("Z",),
+                 ("M", 4, 4), ("L", 5, 4), ("C", 6, 4, 6, 5, 7, 5), ("L", 8, 5), ("Z",),
+                 ("E", 10, 10, 2, 3))
+        canvas.path(shape)
+        self.assertEqual([name for name, _ in gp.calls], ["GdipCreatePath", "GdipAddPathPolygon",
+                         "GdipStartPathFigure", "GdipAddPathLine2", "GdipAddPathBeziers", "GdipAddPathLine2",
+                         "GdipClosePathFigure", "GdipStartPathFigure", "GdipAddPathEllipse"])
+        polygon = gp.calls[1][1][1]
+        self.assertEqual(list(polygon), [0, 0, 2, 0, 1, 2])
     def test_fog_tints_every_kind_of_paint(self):
         c = nature.Recorder()
         c.fog = ((200, 200, 200), 0.5)

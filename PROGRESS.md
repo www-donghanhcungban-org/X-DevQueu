@@ -3,15 +3,15 @@
 ## Ô CPU/RAM
 
 - Mục tiêu: làm nổi ô và chữ, RAM hiển thị số nguyên; CPU và RAM xanh lá đến 70%, vàng trên 70–80%, cam `#FF8C00` trên 80–90%, đỏ trên 90%.
-- Đã thêm mép khối, thanh tải chuyển sáng/tối, nhãn đậm nổi, bóng chữ và tự thu font; chuyển đọc GHz sang PDH `Actual Frequency` do API cũ trả 2500 MHz cố định. Đã cài và khởi động lại widget, xác nhận cửa sổ tồn tại; bản đã cài đọc được khoảng 3367 MHz trong phép thử.
-- Kiểm tra: `bash scripts/gate.sh` xanh, 109 test đạt, 2 test Windows bỏ qua trên Bash; 15 test widget Windows đạt; coverage nhánh 100%; lint cục bộ chưa chạy vì thiếu ruff. Đã xem PNG tạo từ cùng bộ vẽ GDI+ cho các màu, nhãn đậm và `128/128G`. Computer Use không kết nối được native pipe nên chưa quan sát trực tiếp trên taskbar.
+- Đã thêm mép khối, thanh tải chuyển sáng/tối, nhãn đậm nổi, bóng chữ và tự thu font. GHz đọc PDH `Actual Frequency`, dùng `_Total` hoặc trung bình lõi hợp lệ nếu không có tổng, hiển thị hai chữ số thập phân: lấy max từng lõi trước đó thường làm tròn thành 2,5 GHz. Đã cài và khởi động lại, xác nhận cửa sổ tồn tại; bản cài đọc được 3,93 GHz trong phép thử.
+- Kiểm tra: `bash scripts/gate.sh` xanh, 113 test đạt, 2 test Windows bỏ qua trên Bash; 15 test widget Windows đạt; coverage nhánh 100%; lint cục bộ chưa chạy vì thiếu ruff. Đã xem PNG cùng bộ vẽ GDI+ ở size 24/32/44 và `128/128G`. Computer Use không kết nối được native pipe nên chưa quan sát trực tiếp trên taskbar.
 
 ## Làm đẹp widget taskbar
 
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
 - Đã chỉnh ô kính và thanh tải; tạo lưới thân nhiều loài, nhiều đầu, chân, đuôi, vòi voi, vây rùa, cánh bướm, thân rong, san hô, mũ nấm và thân cây có chiếu phối cảnh. Cá, chim, ngựa, ngựa vằn, hươu, linh dương, cáo và sói quay 3D ở tư thế trung gian; hươu/linh dương giữ gạc/sừng, cáo/sói có mõm, tai và đuôi riêng. Thêm san hô, bọt biển, dừa, hoa rừng và cây keo; cài và khởi động lại widget, xác nhận cửa sổ tồn tại.
 - Kiểm tra: `bash scripts/gate.sh` xanh, 112 test đạt, 2 test Windows bị bỏ qua; coverage nhánh 100% theo lệnh CI; lint cục bộ bỏ qua vì chưa có ruff. Đã xem preview cả sáu cảnh và các góc quay của cá, chim, ngựa, hươu, linh dương, cáo, sói; có test giới hạn sprite, chân và gạc/sừng. Computer Use không kết nối được native pipe nên chưa xác nhận trực quan trực tiếp trên taskbar.
-- Hiệu năng: một lượt đo 60 khung rừng 3840×120 không có mask icon, ép cáo/sói quay đồng thời, khung đầu 362 ms, median 40 ms, p95 109 ms. Đã thu vùng ảnh đệm còn khoảng 46–49% diện tích cũ cho cáo/sói, nhưng kịch bản ép quay vẫn nặng; cần tiếp tục tối ưu, đo cả mask, chuyển cảnh và các cảnh khác.
+- Hiệu năng: đã gộp các đoạn GDI+ liên tiếp và đa giác thành lệnh vẽ; sáu ảnh preview trước/sau trùng SHA-256. Một lượt đo 60 khung rừng 3840×120 không có mask icon, ép cáo/sói quay đồng thời, khung đầu 330 ms, median 32 ms, p95 88 ms (lượt trước 362/40/109 ms). Đã thu vùng ảnh đệm còn khoảng 46–49% diện tích cũ cho cáo/sói; kịch bản ép quay vẫn nặng, cần tiếp tục tối ưu và đo mask/chuyển cảnh.
 - Còn mở: hai tư thế cá, chim và thú nhìn ngang vẫn dùng cách vẽ cũ; gấu, voi, hươu cao cổ, sư tử, báo, cừu và các loài khác vẫn quay bằng co ngang/lật, nhiều bộ phận và nền còn vector 2D, hình còn cách điệu. Cần tiếp tục mô hình riêng từng nhóm, chuyển các phần còn lại và chuyển động sang 3D, tăng độ chân thật, xem preview kích thước taskbar thật và kiểm widget ở các mức DPI, nền và cảnh khác nhau.
 
 Mục tiêu: repo chỉ giữ widget taskbar Windows (theo yêu cầu "xoá hết, chỉ giữ lại widget").

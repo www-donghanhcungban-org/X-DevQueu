@@ -3796,6 +3796,7 @@ def gdiplus():  # pragma: no cover - chỉ có trên Windows
     signatures = {
         "GdiplusStartup": [P, P, P], "GdiplusShutdown": [P], "GdipCreatePath": [I, P], "GdipDeletePath": [P],
         "GdipStartPathFigure": [P], "GdipClosePathFigure": [P], "GdipAddPathLine": [P, F, F, F, F],
+        "GdipAddPathLine2": [P, P, I], "GdipAddPathPolygon": [P, P, I],
         "GdipAddPathBezier": [P, F, F, F, F, F, F, F, F], "GdipAddPathEllipse": [P, F, F, F, F],
         "GdipAddPathArc": [P, F, F, F, F, F, F], "GdipFillPath": [P, P, P], "GdipDrawPath": [P, P, P],
         "GdipCreateSolidFill": [UI, P], "GdipCreateLineBrush": [P, P, UI, UI, I, P], "GdipSetLinePresetBlend": [P, P, P, I],
@@ -3939,10 +3940,27 @@ class GdipCanvas(Canvas):  # pragma: no cover - chỉ có trên Windows
         path = ct.c_void_p()
         gp.GdipCreatePath(1, ct.byref(path))  # FillModeWinding: các hình chồng nhau hợp lại
         x = y = 0.0
-        run = None  # các đoạn Bézier liền nhau gửi một lần (GdipAddPathBeziers) cho đỡ tốn lời gọi ctypes
-        for cmd in shape:
+        run = None  # các đoạn Bézier liên tiếp
+        lines = None  # các đoạn thẳng liên tiếp, gửi một lần qua GdipAddPathLine2
+        skip = 0
+        for index, cmd in enumerate(shape):
+            if index < skip:
+                continue
             op = cmd[0]
+            if op == "M" and not run and not lines:
+                end = index + 1
+                while end < len(shape) and shape[end][0] == "L":
+                    end += 1
+                if end < len(shape) and shape[end][0] == "Z" and end - index >= 3:
+                    points = [coordinate for part in shape[index:end] for coordinate in part[1:3]]
+                    gp.GdipAddPathPolygon(path, (ct.c_float * len(points))(*points), len(points) // 2)
+                    x, y = points[-2:]
+                    skip = end + 1
+                    continue
             if op == "C":
+                if lines:
+                    gp.GdipAddPathLine2(path, (ct.c_float * len(lines))(*lines), len(lines) // 2)
+                    lines = None
                 if run is None:
                     run = [x, y]
                 run.extend(cmd[1:7])
@@ -3951,11 +3969,17 @@ class GdipCanvas(Canvas):  # pragma: no cover - chỉ có trên Windows
             if run:
                 gp.GdipAddPathBeziers(path, (ct.c_float * len(run))(*run), len(run) // 2)
                 run = None
+            if op == "L":
+                if lines is None:
+                    lines = [x, y]
+                lines.extend(cmd[1:3])
+                x, y = cmd[1], cmd[2]
+                continue
+            if lines:
+                gp.GdipAddPathLine2(path, (ct.c_float * len(lines))(*lines), len(lines) // 2)
+                lines = None
             if op == "M":
                 gp.GdipStartPathFigure(path)
-                x, y = cmd[1], cmd[2]
-            elif op == "L":
-                gp.GdipAddPathLine(path, x, y, cmd[1], cmd[2])
                 x, y = cmd[1], cmd[2]
             elif op == "Z":
                 gp.GdipClosePathFigure(path)
@@ -3965,6 +3989,8 @@ class GdipCanvas(Canvas):  # pragma: no cover - chỉ có trên Windows
                 gp.GdipAddPathEllipse(path, cx - rx, cy - ry, rx * 2, ry * 2)
         if run:
             gp.GdipAddPathBeziers(path, (ct.c_float * len(run))(*run), len(run) // 2)
+        if lines:
+            gp.GdipAddPathLine2(path, (ct.c_float * len(lines))(*lines), len(lines) // 2)
         return path
 
     def brush(self, paint):
