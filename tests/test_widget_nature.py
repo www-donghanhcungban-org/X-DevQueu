@@ -757,6 +757,34 @@ class BeastTest(unittest.TestCase):
 
 
 class BirdAndSeaTest(unittest.TestCase):
+    def test_waders_turn_with_two_legs_and_fit_sprite(self):
+        scene = nature.make_scene("shore", 1000, 3)
+        for kind, sp in nature.WADERS.items():
+            wader = nature.Wader(scene, kind, 0, 30, 90, 20)
+            wader.face = 0
+            captured = Sprites()
+            wader.draw(captured)
+            self.assertEqual(captured.sprites[0][1][-1], 6)
+            left, top, right, bottom = captured.sprites[0][2]
+            for step in (0, 0.25, 0.5, 0.75):
+                for peck in (0, 1):
+                    for yaw in (math.pi / 12, math.pi / 2, 11 * math.pi / 12):
+                        with self.subTest(kind=kind, step=step, peck=peck, yaw=yaw):
+                            c = nature.Recorder()
+                            nature.draw_turning_wader(c, sp, step, peck, 1, yaw)
+                            self.assertEqual(c.depth, 0)
+                            for op in c.ops:
+                                if op[0] not in ("fill", "stroke"):
+                                    continue
+                                for cmd in op[1]:
+                                    if cmd[0] == "E":
+                                        _, x, y, rx, ry = cmd
+                                        points = ((x - rx, y - ry), (x + rx, y + ry))
+                                    else:
+                                        points = zip(cmd[1::2], cmd[2::2])
+                                    for x, y in points:
+                                        self.assertTrue(left < x < right and top < y < bottom)
+
     def test_turning_birds_keep_thickness_and_fit_sprite(self):
         sp = nature.BIRDS["eagle"]
         def width(yaw):

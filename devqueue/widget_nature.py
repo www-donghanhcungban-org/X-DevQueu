@@ -3029,6 +3029,58 @@ def draw_wader(c: Canvas, sp: dict, step: float, peck: float, moving: float) -> 
     c.restore()
 
 
+def draw_turning_wader(c: Canvas, sp: dict, step: float, peck: float, moving: float, yaw: float) -> None:
+    """Chim chạy trên cát: chân, thân, cánh và đầu chiếu trong cùng camera khi quay."""
+    leg, hip = sp["leg"], (0.0, -sp["leg"])
+
+    def transform(point):
+        x, y = rot(point, peck * 28)
+        return x + hip[0], y + hip[1]
+
+    def project(point, z=0):
+        return bird_camera(point[0], -point[1], z, yaw, 7)
+
+    legs = []
+    for i, side in ((0.5, -1), (0.0, 1)):
+        swing = math.sin((step + i) * TAU) * moving
+        foot = (swing * leg * 0.45, -max(0.0, math.cos((step + i) * TAU)) * leg * 0.25 * moving)
+        knee, foot = ik(hip, foot, leg * 0.55, leg * 0.55, forward=False)
+        points = [project(point, side * 4) for point in (hip, knee, foot)]
+        legs.append((points[0][2], side, [point[:2] for point in points]))
+    for _, side, points in sorted(legs, key=lambda item: item[0]):
+        color = shade(sp["legs"], -0.25) if side * math.cos(yaw) < -0.1 else sp["legs"]
+        for face, light in tube_mesh(tuple(points), (3.2, 2.7, 1.8)):
+            c.fill(face, shade(color, light - 1))
+
+    body_points = ((30, -12), (14, -22), (-14, -20), (-40, -10), (-54, -4), (-36, 4), (-6, 8), (22, 4))
+    body = tuple(transform(point) for point in body_points)
+    for shape, band, _ in turning_beast_mesh(body, yaw, ""):
+        c.fill(shape, mix(sp["back"], sp["belly"], band))
+    side = 1 if math.cos(yaw) >= 0 else -1
+    wing = [(14, -18), (-12, -18), (-44, -8), (-20, -4), (8, -8)]
+    c.fill(blob([project(transform(point), side * 7)[:2] for point in wing]), sp["wing"])
+    if sp.get("tip"):
+        tip = ((-30, -10), (-56, -6), (-40, -2))
+        c.fill(blob([project(transform(point), side * 7)[:2] for point in tip]), sp["tip"])
+
+    hx, hy = 30 + peck * 6, -26 + peck * 10
+    neck = tuple(transform(point) for point in ((16, -14), (hx - 5, hy - 3), (hx + 2, hy + 4), (20, -5)))
+    for shape, band, _ in turning_beast_mesh(neck, yaw, ""):
+        c.fill(shape, mix(sp["back"], sp["belly"], band))
+    head = tuple(transform((hx + dx, hy + dy)) for dx, dy in
+                 ((-9, 0), (-6, -6), (0, -8), (6, -6), (9, 0), (6, 6), (0, 8), (-6, 6)))
+    for shape, band, _ in turning_beast_mesh(head, yaw, ""):
+        c.fill(shape, mix(sp.get("head", sp["back"]), sp["belly"], band))
+    bill = [project(transform((hx + 6, hy - 2)), -2)[:2],
+            project(transform((hx + 6 + sp["bill"], hy + 1)), 0)[:2],
+            project(transform((hx + 6, hy + 2)), 2)[:2]]
+    c.fill(poly(bill), sp["beak"])
+    for side in (-1, 1):
+        if side * math.cos(yaw) >= -0.15:
+            p = project(transform((hx + 2, hy - 2)), side * 5)
+            eye(c, p[0], p[1], 1.8)
+
+
 WADERS = {
     "gull": dict(leg=26, back=(236, 238, 242), belly=(255, 255, 255), wing=(168, 178, 190), tip=(26, 26, 30),
                  legs=(232, 170, 90), beak=(246, 196, 40), bill=12),
@@ -3057,8 +3109,14 @@ class Wader(Mover):
     def draw(self, c):
         shadow(c, self.x, self.y, self.size * 0.3)
         q, peck, move = quant(self.step, 12, 1.0), round(self.peck * 4) / 4, round(self.move * 4) / 4
-        c.sprite(self, (q, peck, move), lambda k: draw_wader(k, self.sp, q / 12, peck, move),
-                 (-60, -self.sp["leg"] - 52, 64, 6), self.x, self.y, self.size, self.face)
+        turn = round((1 - clamp(self.face, -1, 1)) * 6)
+        if 0 < turn < 12:
+            c.sprite(self, (q, peck, move, turn), lambda k: draw_turning_wader(k, self.sp, q / 12, peck, move,
+                                                                               turn * math.pi / 12),
+                     (-72, -self.sp["leg"] - 48, 72, 14), self.x, self.y, self.size)
+        else:
+            c.sprite(self, (q, peck, move), lambda k: draw_wader(k, self.sp, q / 12, peck, move),
+                     (-60, -self.sp["leg"] - 52, 64, 6), self.x, self.y, self.size, self.face)
 
 
 def draw_crab(c: Canvas, step: float, wave: float) -> None:
