@@ -757,6 +757,33 @@ class BeastTest(unittest.TestCase):
 
 
 class BirdAndSeaTest(unittest.TestCase):
+    def test_swimmers_turn_with_volume_inside_sprite(self):
+        scene = nature.make_scene("ocean", 1000, 3)
+        for kind in ("dolphin", "shark"):
+            swimmer = nature.Swimmer(scene, kind, 0.25, 60, 40, 9)
+            swimmer.face = 0
+            captured = Sprites()
+            swimmer.draw(captured)
+            self.assertEqual(captured.sprites[0][1][-1], 6)
+            left, top, right, bottom = captured.sprites[0][2]
+            for phase in (0, math.pi / 2, math.pi, 3 * math.pi / 2):
+                for yaw in (step * math.pi / 12 for step in range(1, 12)):
+                    with self.subTest(kind=kind, phase=phase, yaw=yaw):
+                        c = nature.Recorder()
+                        nature.draw_turning_swimmer(c, kind, phase, yaw)
+                        self.assertEqual(c.depth, 0)
+                        for op in c.ops:
+                            if op[0] not in ("fill", "stroke"):
+                                continue
+                            for cmd in op[1]:
+                                if cmd[0] == "E":
+                                    _, x, y, rx, ry = cmd
+                                    points = ((x - rx, y - ry), (x + rx, y + ry))
+                                else:
+                                    points = zip(cmd[1::2], cmd[2::2])
+                                for x, y in points:
+                                    self.assertTrue(left < x < right and top < y < bottom)
+
     def test_turtle_turns_with_volume_and_bounded_flippers(self):
         scene = nature.make_scene("ocean", 1000, 3)
         turtle = nature.Turtle(scene, 0.25, 60, 9, 40)

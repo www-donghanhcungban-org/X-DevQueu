@@ -1141,6 +1141,70 @@ def draw_shark(c: Canvas, phase: float) -> None:
     c.stroke(blob([(48, 4), (42, 5.5), (37, 5)], closed=False), (50, 56, 60, 140), 0.7)
 
 
+@lru_cache(maxsize=256)
+def turning_swimmer_mesh(kind: str, phase: float, yaw: float) -> tuple:
+    """Thân 3D cá heo/cá mập; cá heo uốn dọc, cá mập quẫy ngang."""
+    rings, sides = 16, 16
+    rows = []
+    for i in range(rings + 1):
+        t = i / rings
+        x = -50 + 102 * t
+        profile = max(0.02, math.sin(math.pi * t) ** 0.72)
+        bend = (1 - t) ** 2
+        center_y = 7 * bend * math.sin(phase - (1 - t) * 2) if kind == "dolphin" else 0
+        center_z = 7 * bend * math.sin(phase - (1 - t) * 2) if kind == "shark" else 0
+        rows.append([fish_turn_point((x, center_y + 11 * profile * math.sin(TAU * j / sides),
+                                      center_z + 8 * profile * math.cos(TAU * j / sides)), yaw)
+                     for j in range(sides)])
+    groups = {}
+    for i in range(rings):
+        for j in range(sides):
+            points = (rows[i][j], rows[i + 1][j], rows[i + 1][(j + 1) % sides], rows[i][(j + 1) % sides])
+            a = tuple(points[1][k] - points[0][k] for k in range(3))
+            b = tuple(points[3][k] - points[0][k] for k in range(3))
+            normal = (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+            cx, cy, cz = (sum(p[k] for p in points) / 4 for k in range(3))
+            if normal[0] * -cx + normal[1] * -cy + normal[2] * (220 - cz) <= 0:
+                continue
+            n = math.sqrt(sum(v * v for v in normal)) or 1
+            light = round(clamp(0.72 + (-0.3 * normal[0] - 0.6 * normal[1] + 0.8 * normal[2]) / n * 0.25, 0.35, 1.1) * 8) / 8
+            belly = math.sin(TAU * (j + 0.5) / sides) > 0.4
+            groups.setdefault((light, belly), []).extend(poly([fish_project(point) for point in points]))
+    return tuple((tuple(shape), light, belly) for (light, belly), shape in groups.items())
+
+
+def draw_turning_swimmer(c: Canvas, kind: str, phase: float, yaw: float) -> None:
+    """Cá heo và cá mập quay với vây, đuôi và thân trong cùng hệ chiếu."""
+    back, belly = ((96, 108, 122), (228, 232, 234)) if kind == "dolphin" else ((112, 126, 134), (234, 238, 238))
+
+    def project(points):
+        return blob([fish_project(fish_turn_point(point, yaw)) for point in points])
+
+    fins = []
+    for side in (-1, 1):
+        points = ((14, 3, side * 5), (4, 10, side * 14), (-12, 16, side * 22), (-3, 5, side * 7))
+        fins.append((sum(fish_turn_point(p, yaw)[2] for p in points) / len(points), points))
+    fins.sort(key=lambda item: item[0])
+    c.fill(project(fins[0][1]), shade(back, -0.25))
+    c.fill(project(((8, -9, 0), (-2, -24, 0), (-8, -25, 0), (-12, -8, 0))), shade(back, -0.15))
+    if kind == "dolphin":
+        y = 7 * math.sin(phase - 2)
+        tail = ((-48, y - 2, 0), (-62, y - 4, -18), (-69, y, -20), (-60, y + 2, 0),
+                (-69, y, 20), (-62, y - 4, 18), (-48, y + 2, 0))
+    else:
+        z = 7 * math.sin(phase - 2)
+        tail = ((-48, -2, z), (-66, -20, z), (-70, -24, z), (-59, 0, z), (-65, 11, z), (-48, 2, z))
+    c.fill(project(tail), shade(back, -0.12))
+    for shape, light, underside in turning_swimmer_mesh(kind, phase, yaw):
+        c.fill(shape, shade(belly if underside else back, light - 1))
+    c.fill(project(fins[1][1]), shade(back, -0.08))
+    for side in (-1, 1):
+        position = fish_turn_point((35, -2, side * 5), yaw)
+        normal = fish_turn_point((0.45, -0.2, side * 0.8), yaw)
+        if normal[0] * -position[0] + normal[1] * -position[1] + normal[2] * (220 - position[2]) > 0:
+            eye(c, *fish_project(position), 1.4)
+
+
 def draw_seahorse(c: Canvas, phase: float, color: tuple) -> None:
     """Cá ngựa đứng thẳng (gốc ở bụng), mõm ống, đuôi cuộn; vây lưng rung rất nhanh."""
     dark = shade(color, -0.35)
@@ -1234,8 +1298,14 @@ class Swimmer(Mover):
             y = self.y0 + oy + self.bob * math.sin(wave)
             tilt = pitch(self.bob * 0.7 * math.cos(wave), self.speed, self.face, 22)
             q = quant(self.phase + lag * 2, 24)
-            c.sprite(self, q, lambda k, q=q: self.paint(k, q * TAU / 24), self.bounds,
-                     self.x + ox * self.size / 100 * self.face, y, self.size, self.face, tilt)
+            turn = round((1 - clamp(self.face, -1, 1)) * 6)
+            x = self.x + ox * self.size / 100 * self.face
+            if self.kind in ("dolphin", "shark") and 0 < turn < 12:
+                c.sprite(self, (q, turn), lambda k, q=q: draw_turning_swimmer(k, self.kind, q * TAU / 24, turn * math.pi / 12),
+                         (-100, -65, 100, 65), x, y, self.size, 1.0, tilt)
+            else:
+                c.sprite(self, q, lambda k, q=q: self.paint(k, q * TAU / 24), self.bounds,
+                         x, y, self.size, self.face, tilt)
 
 
 class Seahorse(Creature):
