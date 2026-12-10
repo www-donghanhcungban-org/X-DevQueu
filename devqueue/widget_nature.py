@@ -1229,49 +1229,84 @@ def draw_seahorse(c: Canvas, phase: float, color: tuple) -> None:
     c.fill(blob([(9, -36), (5, -32), (8, -30)]), fade(shade(color, 0.4), 170))
 
 
-def draw_manta(c: Canvas, phase: float) -> None:
-    """Cá đuối manta nhìn chếch từ trên: đôi vây ngực vỗ như cánh chim, chót vây trễ nhịp."""
-    top, under = (40, 46, 62), (232, 234, 236)
-    e, yaw = math.radians(50), 0.25
-    ce, se = math.cos(e), math.sin(e)
+@lru_cache(maxsize=288)
+def manta_turn_geometry(phase: float, yaw: float) -> tuple:
+    """Mặt thân và hai vây manta trong cùng không gian, sắp theo độ sâu camera."""
+    elevation = math.radians(50)
+    ce, se = math.cos(elevation), math.sin(elevation)
 
-    def project(x, r, a1, a2, side):
-        rw = 26.0
-        if r <= rw:
-            y, z = r * math.sin(a1), r * math.cos(a1)
-        else:
-            y = rw * math.sin(a1) + (r - rw) * math.sin(a2)
-            z = rw * math.cos(a1) + (r - rw) * math.cos(a2)
-        z *= side
-        distance = y * se + z * ce
-        perspective = 240 / (240 - distance)
-        return ((x + yaw * z) * perspective, -(y * ce - z * se) * perspective)
+    def camera(point):
+        x, y, z = fish_turn_point(point, yaw)
+        return x, y * ce + z * se, -y * se + z * ce
 
-    wing = ((22, 6), (4, 30), (-12, 58), (-16, 56), (-18, 32), (-22, 8))
-    beat = math.sin(phase)
-    a1, a2 = math.radians(24 * beat), math.radians(34 * math.sin(phase - 0.7))
+    def project(point):
+        x, y, z = point
+        scale = 240 / (240 - z)
+        return x * scale, y * scale
+
+    faces = []
+
+    def face(points, color):
+        points = tuple(camera(p) for p in points)
+        faces.append((sum(p[2] for p in points) / len(points),
+                      tuple(poly([project(p) for p in points])), color))
+
+    top, underside = (48, 56, 70), (210, 215, 220)
+    beat, trailing = math.sin(phase), math.sin(phase - 0.7)
     for side in (-1, 1):
-        pts = [project(x, r, a1, a2, side) for x, r in wing]
-        visible_top = math.sin(e - side * a1) > 0
-        color = top if visible_top else under
-        if side < 0:
-            color = shade(color, -0.25)
-        c.fill(blob(pts, tension=0.7), Linear(0, 0, pts[2][0], pts[2][1], ((0, color), (1, shade(color, -0.15)))))
-        if side < 0:
-            body = blob([project(x, r, 0, 0, 1) for x, r in ((26, 0), (20, 7), (-12, 9), (-24, 4), (-26, 0))] +
-                        [project(x, r, 0, 0, -1) for x, r in ((-24, 4), (-12, 9), (20, 7))])
-            c.stroke(blob([project(-24, 0, 0, 0, 1), (-44, 2), (-60, 6)], closed=False), shade(top, -0.2), 1.4)
-            c.fill(body, Linear(0, -8, 0, 8, ((0, shade(top, 0.1)), (1, top))))
-            for dz in (-1, 1):
-                fx, fy = project(26, 6, 0, 0, dz)
-                c.fill(blob([(fx - 2, fy - 1.5), (fx + 7, fy - 1), (fx + 6, fy + 1.5), (fx - 2, fy + 1.5)]),
-                       shade(top, -0.1))
-    c.oval(*project(6, 14, a1, a2, 1), 5, 3, fade(under, 150))
+        def wing(x, radius):
+            inner, outer = min(radius, 26), max(0, radius - 26)
+            a, b = math.radians(24 * beat), math.radians(34 * trailing)
+            return (x, -inner * math.sin(a) - outer * math.sin(b),
+                    side * (inner * math.cos(a) + outer * math.cos(b)))
+
+        root = (wing(22, 6), wing(4, 30), wing(-18, 32), wing(-22, 8))
+        tip = (wing(4, 30), wing(-12, 58), wing(-16, 56), wing(-18, 32))
+        for section in (root, tip):
+            a, b, d = (camera(section[i]) for i in (0, 1, 3))
+            # Pháp tuyến hướng lên của mặt vây quyết định mặt trên hay mặt bụng nhìn thấy.
+            cross_z = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0])
+            color = top if cross_z * side > 0 else underside
+            face(section, shade(color, -0.12 if side < 0 else 0.0))
+
+    rings, sides = 10, 12
+    rows = []
+    for i in range(rings + 1):
+        angle = math.pi * i / rings
+        x, radius = -2 - 25 * math.cos(angle), max(0.01, math.sin(angle))
+        rows.append([(x, 5 * radius * math.sin(TAU * j / sides),
+                      11 * radius * math.cos(TAU * j / sides)) for j in range(sides)])
+    for i in range(rings):
+        for j in range(sides):
+            points = (rows[i][j], rows[i + 1][j], rows[i + 1][(j + 1) % sides], rows[i][(j + 1) % sides])
+            a, b, d = (camera(points[k]) for k in (0, 1, 3))
+            if (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]) <= 0:
+                continue
+            light = 0.09 * math.cos(TAU * (j + 0.5) / sides)
+            face(points, shade(top if math.sin(TAU * (j + 0.5) / sides) < 0.4 else underside, light))
+
+    for side in (-1, 1):
+        face(((20, -1, side * 5), (32, -2, side * 10), (35, 0, side * 8), (25, 2, side * 3)), top)
+        face(((5, -4, side * 3), (13, -3, side * 4), (14, -2, side * 7), (7, -3, side * 6)), (132, 140, 148))
+    faces.sort(key=lambda item: item[0])
+    tail = tuple(project(camera(p)) for p in ((-23, 0, 0), (-42, 1, 0), (-65, 3, 0)))
+    body = tuple(project(camera(p)) for p in ((-27, 0, 0), (-19, 0, -9), (2, 0, -11), (22, 0, -5),
+                                               (23, 0, 0), (22, 0, 5), (2, 0, 11), (-19, 0, 9)))
+    return tail, body, tuple((shape, color) for _, shape, color in faces)
+
+
+def draw_turning_manta(c: Canvas, phase: float, yaw: float) -> None:
+    """Manta quay liên tục; vây ngực quạt độc lập theo nhịp trong không gian."""
+    tail, body, faces = manta_turn_geometry(phase, yaw)
+    c.stroke(poly(tail, closed=False), (33, 39, 49), 1.4)
+    c.fill(blob(body), (48, 56, 70))
+    for shape, color in faces:
+        c.fill(shape, color)
 
 SWIMMERS = {  # vẽ, khung ảnh đệm, nhịp quẫy (rad/giây), biên độ nhấp nhô
     "dolphin": (draw_dolphin, (-76, -30, 62, 22), 4.0, 9.0),
     "shark": (draw_shark, (-80, -30, 56, 26), 2.4, 3.0),
-    "manta": (draw_manta, (-90, -78, 70, 78), 1.5, 5.0),
+    "manta": (None, (-100, -90, 100, 90), 1.5, 5.0),
 }
 
 
@@ -1300,7 +1335,10 @@ class Swimmer(Mover):
             q = quant(self.phase + lag * 2, 24)
             turn = round((1 - clamp(self.face, -1, 1)) * 6)
             x = self.x + ox * self.size / 100 * self.face
-            if self.kind in ("dolphin", "shark") and 0 < turn < 12:
+            if self.kind == "manta":
+                c.sprite(self, (q, turn), lambda k, q=q: draw_turning_manta(k, q * TAU / 24, turn * math.pi / 12),
+                         (-100, -90, 100, 90), x, y, self.size, 1.0, tilt)
+            elif self.kind in ("dolphin", "shark") and 0 < turn < 12:
                 c.sprite(self, (q, turn), lambda k, q=q: draw_turning_swimmer(k, self.kind, q * TAU / 24, turn * math.pi / 12),
                          (-100, -65, 100, 65), x, y, self.size, 1.0, tilt)
             else:

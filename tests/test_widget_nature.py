@@ -757,6 +757,31 @@ class BeastTest(unittest.TestCase):
 
 
 class BirdAndSeaTest(unittest.TestCase):
+    def test_manta_turns_without_flattening_and_fits_sprite(self):
+        scene = nature.make_scene("ocean", 1000, 3)
+        manta = nature.Swimmer(scene, "manta", 0.25, 60, 40, 9)
+        for face in (-1, 0, 1):
+            manta.face = face
+            captured = Sprites()
+            manta.draw(captured)
+            self.assertEqual(captured.sprites[0][1][-1], round((1 - face) * 6))
+            scale = next(op for op in captured.ops if op[0] == "scale")
+            self.assertEqual(scale[1], scale[2])
+            self.assertGreater(scale[1], 0)
+        left, top, right, bottom = captured.sprites[0][2]
+        for phase in (step * math.pi / 4 for step in range(8)):
+            for yaw in (step * math.pi / 12 for step in range(13)):
+                with self.subTest(phase=phase, yaw=yaw):
+                    c = nature.Recorder()
+                    nature.draw_turning_manta(c, phase, yaw)
+                    self.assertEqual(c.depth, 0)
+                    for op in c.ops:
+                        if op[0] not in ("fill", "stroke"):
+                            continue
+                        for cmd in op[1]:
+                            for x, y in zip(cmd[1::2], cmd[2::2]):
+                                self.assertTrue(left < x < right and top < y < bottom)
+
     def test_swimmers_turn_with_volume_inside_sprite(self):
         scene = nature.make_scene("ocean", 1000, 3)
         for kind in ("dolphin", "shark"):
