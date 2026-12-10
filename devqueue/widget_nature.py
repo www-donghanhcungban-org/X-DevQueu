@@ -704,6 +704,82 @@ def fish_feature(x: float, y: float, depth: float, phase: float) -> tuple[float,
     return rotated_x * perspective, y * perspective
 
 
+def fish_turn_point(point: tuple, yaw: float) -> tuple[float, float, float]:
+    """Quay điểm trong không gian quanh trục đứng; camera ở z = 220."""
+    x, y, z = point
+    return x * math.cos(yaw) - z * math.sin(yaw), y, x * math.sin(yaw) + z * math.cos(yaw)
+
+
+def fish_project(point: tuple) -> tuple[float, float]:
+    x, y, z = point
+    k = 220 / (220 - z)
+    return x * k, y * k
+
+
+@lru_cache(maxsize=256)
+def turning_fish_mesh(depth: float, yaw: float, pattern: str) -> tuple:
+    """Lưới kín hai mặt của cá khi quay đầu; loại mặt khuất theo pháp tuyến sau khi quay."""
+    rings, sides = 16, 12
+    rows = []
+    for i in range(rings + 1):
+        x = -39 + 84 * i / rings
+        profile = max(0.02, math.sin(math.pi * i / rings) ** 0.65)
+        rows.append([fish_turn_point((x, depth * profile * math.sin(TAU * j / sides),
+                                     depth * 0.55 * profile * math.cos(TAU * j / sides)), yaw)
+                     for j in range(sides)])
+    groups = {}
+    for i in range(rings):
+        x = -39 + 84 * (i + 0.5) / rings
+        for j in range(sides):
+            p = (rows[i][j], rows[i + 1][j], rows[i + 1][(j + 1) % sides], rows[i][(j + 1) % sides])
+            a = tuple(p[1][k] - p[0][k] for k in range(3))
+            b = tuple(p[3][k] - p[0][k] for k in range(3))
+            normal = (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+            cx, cy, cz = (sum(q[k] for q in p) / 4 for k in range(3))
+            if normal[0] * -cx + normal[1] * -cy + normal[2] * (220 - cz) <= 0:
+                continue
+            n = math.sqrt(sum(v * v for v in normal)) or 1
+            light = round(clamp(0.7 + (-0.3 * normal[0] - 0.6 * normal[1] + 0.8 * normal[2]) / n * 0.25, 0.35, 1.1) * 4) / 4
+            latitude = math.sin(TAU * (j + 0.5) / sides)
+            if pattern == "clown":
+                distance = min(abs(x - center) for center in (-27, 4, 33))
+                material = "white" if distance < 4 else "edge" if distance < 6 else "body"
+            elif pattern == "tang":
+                material = "mark" if -0.82 < latitude < -0.1 and -32 < x < 32 else "body"
+            elif pattern == "spine":
+                material = "mark" if -35 < x < -28 and abs(latitude) < 0.3 else "body"
+            elif pattern == "emperor":
+                material = "mark" if j % 2 == 0 and -35 < x < 30 else "body"
+            else:
+                material = "body"
+            key = (material, light)
+            groups.setdefault(key, []).extend(poly([fish_project(q) for q in p]))
+    return tuple((tuple(shape), light, material) for (material, light), shape in groups.items())
+
+
+def draw_turning_fish(c: Canvas, sp: dict, phase: float, yaw: float, detail: bool = True) -> None:
+    """Vẽ cá lúc quay bằng cùng camera cho thân, vây và mắt hai bên."""
+    d, pattern = sp["depth"] * 50, sp.get("pattern", "")
+    colors = {"body": sp["mid"], "white": (250, 250, 248), "edge": sp.get("edge", (20, 12, 8)),
+              "mark": {"spine": (250, 250, 240), "emperor": (255, 212, 70)}.get(pattern, (6, 8, 22))}
+    tail_sway = 8 * math.sin(phase)
+    def projected(points):
+        return blob([fish_project(fish_turn_point(point, yaw)) for point in points])
+    tail = ((-34, -3, 0), (-56, -d * 0.85, tail_sway), (-50, 0, tail_sway),
+            (-56, d * 0.85, tail_sway), (-34, 3, 0))
+    c.fill(projected(tail), sp.get("tail_color", sp["fin"]))
+    if detail:
+        c.fill(projected(((-30, -d * 0.6, 0), (-14, -d * 1.25, 0), (8, -d * 1.3, 0), (20, -d * 0.75, 0))), sp["fin"])
+    for shape, light, material in turning_fish_mesh(d, yaw, pattern if detail else ""):
+        c.fill(shape, shade(colors[material], light - 1))
+    if detail:
+        for side in (-1, 1):
+            eye3 = fish_turn_point((34, -d * 0.23, side * d * 0.2), yaw)
+            normal = fish_turn_point((0.65, -0.2, side * 0.75), yaw)
+            if normal[0] * -eye3[0] + normal[1] * -eye3[1] + normal[2] * (220 - eye3[2]) > 0:
+                eye(c, *fish_project(eye3), max(2.4, d * 0.15), iris=(210, 190, 120))
+
+
 def draw_fish(c: Canvas, sp: dict, phase: float, detail: bool = True) -> None:
     """Cá nhìn ngang, mũi ở x=+50. Vây đuôi co giãn theo nhịp quẫy (cá quẫy đuôi theo chiều ngang)."""
     d = sp["depth"] * 50
@@ -777,8 +853,13 @@ class Fish(Mover):
 
     def draw(self, c):
         q, d = quant(self.phase, 16), self.sp["depth"] * 50
-        c.sprite(self.sp, q, lambda k: draw_fish(k, self.sp, q * TAU / 16), (-60, -1.4 * d - 3, 60, 1.3 * d + 3),
-                 self.x, self.y, self.size, self.face, self.tilt)
+        turn = round((1 - clamp(self.face, -1, 1)) * 6)
+        if 0 < turn < 12:
+            c.sprite(self.sp, (q, turn), lambda k: draw_turning_fish(k, self.sp, q * TAU / 16, turn * math.pi / 12),
+                     (-80, -1.6 * d - 5, 80, 1.6 * d + 5), self.x, self.y, self.size, 1.0, self.tilt)
+        else:
+            c.sprite(self.sp, q, lambda k: draw_fish(k, self.sp, q * TAU / 16), (-60, -1.4 * d - 3, 60, 1.3 * d + 3),
+                     self.x, self.y, self.size, 1.0 if turn == 0 else -1.0, self.tilt)
 
 
 class School(Mover):
@@ -804,8 +885,14 @@ class School(Mover):
             x = self.x + ox + 4 * math.sin(self.t * 0.9 + ph)
             y = self.y + oy + 2.5 * math.sin(self.t * 1.3 + ph)
             q = quant(self.phase + ph, 6)
-            c.sprite(self, q, lambda k, q=q: draw_fish(k, FISH["sardine"], q * TAU / 6, detail=False),
-                     (-60, -d - 3, 60, d + 3), x, y, self.size * s, self.face)
+            turn = round((1 - clamp(self.face, -1, 1)) * 6)
+            if 0 < turn < 12:
+                c.sprite(self, (q, turn), lambda k, q=q: draw_turning_fish(k, FISH["sardine"], q * TAU / 6,
+                                                                           turn * math.pi / 12, detail=False),
+                         (-80, -d - 5, 80, d + 5), x, y, self.size * s)
+            else:
+                c.sprite(self, q, lambda k, q=q: draw_fish(k, FISH["sardine"], q * TAU / 6, detail=False),
+                         (-60, -d - 3, 60, d + 3), x, y, self.size * s, 1.0 if turn == 0 else -1.0)
 
 
 def draw_turtle(c: Canvas, phase: float) -> None:

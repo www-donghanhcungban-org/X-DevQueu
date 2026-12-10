@@ -152,6 +152,18 @@ class ShapesTest(unittest.TestCase):
         self.assertNotEqual(nature.fish_fin(points, 0, 0), nature.fish_fin(points, 0, math.pi / 2))
         self.assertNotEqual(nature.fish_feature(39, -5, 23, 0), nature.fish_feature(39, -5, 23, math.pi / 2))
 
+    def test_turning_fish_keeps_front_view_thickness(self):
+        def width(yaw):
+            mesh = nature.turning_fish_mesh(23, yaw, "clown")
+            xs = [cmd[1] for shape, _, _ in mesh for cmd in shape if len(cmd) > 1]
+            return max(xs) - min(xs)
+        self.assertGreater(width(math.pi / 2), width(0) * 0.2)
+        self.assertLess(width(math.pi / 2), width(0) * 0.5)
+        self.assertAlmostEqual(width(0), width(math.pi), places=5)
+        for pattern in ("clown", "tang", "spine", "emperor", ""):
+            for yaw in (math.pi / 4, math.pi / 2, 3 * math.pi / 4):
+                self.assertTrue(nature.turning_fish_mesh(23, yaw, pattern))
+
     def test_colour_helpers(self):
         self.assertEqual(nature.mix((0, 0, 0), (100, 200, 50), 0.5), (50, 100, 25))
         self.assertEqual(nature.mix((0, 0, 0, 9), (10, 10, 10), 1), (10, 10, 10, 9))
@@ -299,6 +311,16 @@ class CreatureBehaviourTest(unittest.TestCase):
         sizes = {member[3] for member in school.members}
         self.assertGreater(len(sizes), 1)
         self.assertLessEqual(len(sizes), 5)
+
+    def test_fish_and_school_use_turn_pose_in_middle(self):
+        scene = self.scene()
+        fish = nature.Fish(scene, "clown", 0, 20, 50, 10)
+        school = nature.School(scene, 0.6, 3, 13, 40, 26)
+        for animal in (fish, school):
+            animal.face = 0
+            c = Sprites()
+            animal.draw(c)
+            self.assertTrue(all(isinstance(sprite[1], tuple) and sprite[1][1] == 6 for sprite in c.sprites))
 
     def test_mover_wraps_around_both_edges(self):
         scene = self.scene()
