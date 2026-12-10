@@ -97,6 +97,13 @@ class ShapesTest(unittest.TestCase):
             self.assertGreaterEqual(light, 0.35)
             self.assertLessEqual(light, 1.15)
 
+    def test_clown_stripes_are_part_of_rotating_mesh(self):
+        still = nature.clown_mesh(23, 0)
+        turned = nature.clown_mesh(23, math.pi / 2)
+        self.assertEqual({material for _, _, material in still}, {"body", "white", "edge"})
+        self.assertNotEqual(still, turned)
+        self.assertTrue(all(math.isfinite(value) for shape, _, _ in turned for cmd in shape for value in cmd[1:]))
+
     def test_coral_mesh_is_seeded_and_projects_finite_faces(self):
         mesh = nature.coral_mesh(24, random.Random(7), 4)
         self.assertEqual(mesh, nature.coral_mesh(24, random.Random(7), 4))
@@ -131,6 +138,7 @@ class ShapesTest(unittest.TestCase):
     def test_fish_fin_rotates_in_depth(self):
         points = ((0, 0), (-20, -12), (-15, 12))
         self.assertNotEqual(nature.fish_fin(points, 0, 0), nature.fish_fin(points, 0, math.pi / 2))
+        self.assertNotEqual(nature.fish_feature(39, -5, 23, 0), nature.fish_feature(39, -5, 23, math.pi / 2))
 
     def test_colour_helpers(self):
         self.assertEqual(nature.mix((0, 0, 0), (100, 200, 50), 0.5), (50, 100, 25))

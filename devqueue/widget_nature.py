@@ -521,6 +521,39 @@ def fish_mesh(depth: float, phase: float) -> tuple[tuple[tuple, float], ...]:
     return tuple(merge_mesh_faces(faces, convex=True))
 
 
+@lru_cache(maxsize=32)
+def clown_mesh(depth: float, phase: float) -> tuple[tuple[tuple, float, str], ...]:
+    """Bề mặt cá hề với ba dải trắng viền đen được gắn vào từng mặt 3D."""
+    rings, sides = 24, 8
+    yaw = 0.26 * math.sin(phase)
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    vertices = []
+    for i in range(rings + 1):
+        x = -39 + 84 * i / rings
+        profile = max(0.02, math.sin(math.pi * i / rings) ** 0.65)
+        row = []
+        for j in range(sides):
+            a = TAU * j / sides
+            y, z = depth * profile * math.sin(a), depth * 0.55 * profile * math.cos(a)
+            row.append((x * cy + z * sy, y, -x * sy + z * cy))
+        vertices.append(row)
+    groups = {}
+    for i in range(rings):
+        x = -39 + 84 * (i + 0.5) / rings
+        distance = min(abs(x - center) for center in (-27, 4, 33))
+        material = "white" if distance < 3.8 else "edge" if distance < 5.5 else "body"
+        for j in (0, 1, 6, 7):
+            points = [vertices[i][j], vertices[i + 1][j], vertices[i + 1][(j + 1) % sides], vertices[i][(j + 1) % sides]]
+            angle = TAU * (j + 0.5) / sides
+            light = clamp(0.70 - 0.25 * math.sin(angle) + 0.22 * math.cos(angle) * (cy - 0.5 * sy), 0.35, 1.15)
+            projected = [(px * 220 / (220 - pz), py * 220 / (220 - pz)) for px, py, pz in points]
+            key = (material, round(light, 6))
+            if key not in groups:
+                groups[key] = [(), light]
+            groups[key][0] += poly(projected)
+    return tuple((shape, light, material) for (material, _), (shape, light) in groups.items())
+
+
 def coral_mesh(height: float, rng, depth: int) -> list[tuple[tuple, float]]:
     """Các nhánh san hô là ống 3D thuôn dần, chiếu lên mặt phẳng theo camera +z."""
     segments = []
@@ -646,6 +679,17 @@ def fish_fin(points: tuple, root: float, phase: float) -> tuple:
     return blob(projected)
 
 
+def fish_feature(x: float, y: float, depth: float, phase: float) -> tuple[float, float]:
+    """Chiếu một điểm bám mặt ngoài thân cá theo cùng góc quay với lưới."""
+    yaw = 0.26 * math.sin(phase)
+    profile = max(0.02, math.sin(math.pi * clamp((x + 39) / 84)) ** 0.65)
+    z = depth * 0.55 * profile
+    rotated_x = x * math.cos(yaw) + z * math.sin(yaw)
+    rotated_z = -x * math.sin(yaw) + z * math.cos(yaw)
+    perspective = 220 / (220 - rotated_z)
+    return rotated_x * perspective, y * perspective
+
+
 def draw_fish(c: Canvas, sp: dict, phase: float, detail: bool = True) -> None:
     """Cá nhìn ngang, mũi ở x=+50. Vây đuôi co giãn theo nhịp quẫy (cá quẫy đuôi theo chiều ngang)."""
     d = sp["depth"] * 50
@@ -661,12 +705,17 @@ def draw_fish(c: Canvas, sp: dict, phase: float, detail: bool = True) -> None:
                fade(fin, 225))
         c.fill(fish_fin(((-4, 0.8 * d), (-17, 1.16 * d), (-31, 0.42 * d), (-16, 0.74 * d)), -16, 0.3 * math.sin(phase)), fade(fin, 215))
     body = fish_body(d, sp.get("snout", False))
-    c.fill(body, Linear(0, -d, 0, d, ((0, sp["back"]), (0.5, sp["mid"]), (1, sp["belly"]))))
     # Lưới thực sự có toạ độ x/y/z và chiếu phối cảnh; giữ đường viền mượt và hoa văn của từng loài.
-    paint_volume(c, body, sp["mid"], d, phase)
+    if sp.get("pattern") == "clown" and detail:
+        colors = {"body": sp["mid"], "white": (250, 250, 248), "edge": sp["edge"]}
+        for face, light, material in clown_mesh(d, phase):
+            c.fill(face, shade(colors[material], light - 1))
+    else:
+        c.fill(body, Linear(0, -d, 0, d, ((0, sp["back"]), (0.5, sp["mid"]), (1, sp["belly"]))))
+        paint_volume(c, body, sp["mid"], d, phase)
     c.save()
     c.clip(body)
-    if detail:
+    if detail and sp.get("pattern") != "clown":
         fish_pattern(c, sp, d)
     c.fill(body, Linear(0, -d, 0, d, ((0, (255, 255, 255, 50)), (0.3, (255, 255, 255, 0)),
                                       (0.75, (0, 0, 0, 0)), (1, (0, 0, 0, 60)))))
@@ -679,7 +728,8 @@ def draw_fish(c: Canvas, sp: dict, phase: float, detail: bool = True) -> None:
         k = d / 22
         c.fill(fish_fin(((0, -2 * k), (-13 * k, -4 * k), (-18 * k, 1.5 * k), (-11 * k, 5 * k), (0, 3 * k)), 0, phase), fade(fin, 175))
         c.restore()
-    eye(c, 39 if not sp.get("snout") else 40, -0.24 * d, max(2.4, d * 0.15), iris=(210, 190, 120))
+    ex, ey = fish_feature(39 if not sp.get("snout") else 40, -0.24 * d, d, phase)
+    eye(c, ex, ey, max(2.4, d * 0.15), iris=(210, 190, 120))
 
 
 def fish_pattern(c: Canvas, sp: dict, d: float) -> None:
