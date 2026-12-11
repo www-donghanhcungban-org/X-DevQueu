@@ -1082,6 +1082,7 @@ class BirdAndSeaTest(unittest.TestCase):
                         c = nature.Recorder()
                         nature.draw_turning_swimmer(c, kind, phase, yaw)
                         self.assertEqual(c.depth, 0)
+                        self.assertEqual(sum(op[0] == "fill" and isinstance(op[2], nature.Linear) for op in c.ops), 2)
                         for op in c.ops:
                             if op[0] not in ("fill", "stroke"):
                                 continue

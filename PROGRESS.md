@@ -9,6 +9,7 @@
 ## Làm đẹp widget taskbar
 
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
+- Vây ngực cá heo và cá mập có chuyển sáng theo góc quay; xem GDI+ ba góc, kiểm 13 góc và các pha. Gate 135 test (3 bỏ qua), coverage 100%, đã cài lại; cần đo hiệu năng toàn cảnh.
 - Tối ưu phép chiếu lưới thú: 208 lưới giống chính xác; đo riêng median 81–84 xuống 60–61 ms, toàn cảnh thảo nguyên 3840×120 có mask trung vị 14–16 ms, p95 dao động 58–68 ms. Gate 135 test (3 bỏ qua), coverage 100%, đã cài lại.
 - Dựng cỏ bằng danh sách thay nối tuple: GDI+ trùng pixel 32 pha ở 1536×48, 3840×120. Đo Recorder riêng khi máy tải, median đồng cỏ 1,5–2,4 xuống 0,8–1,1 ms; thảo nguyên 2,2–2,7 xuống 1,0–1,5 ms. Gate 135 test (3 bỏ qua), đã cài lại.
 - Thu vùng đệm cỏ đồng cỏ/thảo nguyên phía ngoài taskbar: ảnh 32 pha giống pixel ở 1536×48 và 3840×120; đệm đủ pha giảm 14,56 xuống 13,15 MB. Đo đơn có mask tổng hợp thảo nguyên median/p95 40,6/136,3 xuống 35,4/110,1 ms; tải máy thay đổi. Gate 135 test (3 bỏ qua), đã cài lại.
@@ -28,7 +29,6 @@
 - Nhánh `feat/tiep-tuc-3d`: cua có mai 3D với đốm sáng, chân theo chiều sâu, càng và xoay nhẹ; đã xem ba góc và cài lại. Cá ngựa 3D: đầu cùng camera và nối cổ, vạch theo hướng; đã xem ba góc GDI+, còn cách điệu. Dựng lệnh Recorder sau làm nóng: 0,11 ms/lần; chưa đo khung hình Windows. Gate xanh: 128 test, 2 bỏ qua. Đã xem GDI+ cảnh bờ biển và ba góc cua; còn cần kiểm trên taskbar Windows và tiếp tục các phần 3D bên dưới.
 - Đã chỉnh ô kính và thanh tải; thêm mô hình có phối cảnh cho nhiều loài, cây, rong, san hô và nấm. Thêm bọt biển, dừa và hoa rừng; đã cài và khởi động widget.
 - Thỏ và sóc dùng một mô hình thân, cổ, tai, bốn chân và đuôi ở mọi góc; thêm mặt trong tai thỏ, dùng chung ảnh đệm cho các con cùng màu và tầng xa. Đã xem ảnh GDI+ ba góc và kiểm giới hạn khi nghỉ, nhảy; hình còn cách điệu.
-- Kiểm tra: gate xanh, 126 test đạt, 2 test Windows bị bỏ qua; coverage nhánh 100%; lint cục bộ thiếu ruff. Đã xem preview sáu cảnh và nhiều góc các loài, kiểm giới hạn sprite; Computer Use lỗi native pipe nên chưa quan sát trực tiếp trên taskbar.
 - Còn mở: các loài đã chuyển vẫn còn cách điệu; các loài khác vẫn quay bằng co ngang/lật, nhiều bộ phận và nền còn vector 2D, hình còn cách điệu. Cần tiếp tục chuyển đổi, tăng độ chân thật, xem preview kích thước taskbar thật và kiểm widget ở các mức DPI, nền và cảnh khác nhau.
 
 Mục tiêu: repo chỉ giữ widget taskbar Windows (theo yêu cầu "xoá hết, chỉ giữ lại widget").

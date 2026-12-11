@@ -1159,12 +1159,19 @@ def draw_turning_swimmer(c: Canvas, kind: str, phase: float, yaw: float) -> None
     def project(points):
         return blob([fish_project(fish_turn_point(point, yaw)) for point in points])
 
+    def pectoral(points, color):
+        projected = [fish_project(fish_turn_point(point, yaw)) for point in points]
+        root, tip = projected[0], projected[2]
+        c.fill(blob(projected), Linear(root[0], root[1], tip[0], tip[1],
+                                       ((0, shade(color, -0.18)), (0.55, color), (1, shade(color, 0.15)))))
+        c.stroke(blob([root, projected[1], tip], closed=False), fade(shade(color, 0.4), 85), 0.6)
+
     fins = []
     for side in (-1, 1):
         points = ((14, 3, side * 5), (4, 10, side * 14), (-12, 16, side * 22), (-3, 5, side * 7))
         fins.append((sum(fish_turn_point(p, yaw)[2] for p in points) / len(points), points))
     fins.sort(key=lambda item: item[0])
-    c.fill(project(fins[0][1]), shade(back, -0.25))
+    pectoral(fins[0][1], shade(back, -0.25))
     c.fill(project(((8, -9, 0), (-2, -24, 0), (-8, -25, 0), (-12, -8, 0))), shade(back, -0.15))
     if kind == "shark":
         c.fill(project(((-2, -24, 0), (-8, -25, 0), (-7, -19, 0), (0, -21, 0))), (24, 26, 30))
@@ -1185,7 +1192,7 @@ def draw_turning_swimmer(c: Canvas, kind: str, phase: float, yaw: float) -> None
         c.fill(tuple(cmd for shape, _, _ in snout for cmd in shape), back)
         for shape, light, _ in snout:
             c.fill(shape, shade(back, light - 1))
-    c.fill(project(fins[1][1]), shade(back, -0.08))
+    pectoral(fins[1][1], shade(back, -0.08))
     for side in (-1, 1):
         position = fish_turn_point((35, -2, side * 5), yaw)
         normal = fish_turn_point((0.45, -0.2, side * 0.8), yaw)
