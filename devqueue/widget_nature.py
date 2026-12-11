@@ -4457,7 +4457,17 @@ class Shore(Scene):
                  for x in range(-60, int(self.w) + 120, 60)]
         c.fill(blob(front, closed=False) + (("L", front[-1][0], 60), ("L", front[0][0], 60), ("Z",)),
                Linear(0, 60, 0, 74, ((0, (120, 196, 204, 200)), (1, (200, 236, 236, 90)))))
-        c.stroke(blob(front, closed=False), (255, 255, 255, 230), 1.6)
+        # Bọt thưa dần về phía biển, gom hình để chỉ tô một lần mỗi khung.
+        foam = []
+        for i in range(int(self.w / 15) + 1):
+            x = i * 15 + 3 * math.sin(i * 2.4)
+            segment = min(int((x + 60) / 60), len(front) - 2)
+            a, b = front[segment], front[segment + 1]
+            y = lerp(a[1], b[1], (x - a[0]) / (b[0] - a[0]))
+            drift = 0.5 + 0.5 * math.sin(i * 4.2 + t * 0.8)
+            foam.append((x, y - 0.4 - drift * 1.8, 2.2 + drift * 2.2, 0.3 + drift * 0.2))
+        c.stroke(blob(front, closed=False), (244, 254, 250, 145), 0.9)
+        c.fill(ellipses(foam), (246, 255, 252, 105))
 
 
 def draw_falling_leaf(c: Canvas, color: tuple, tilt: float) -> None:

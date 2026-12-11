@@ -675,7 +675,8 @@ class CreatureBehaviourTest(unittest.TestCase):
         shore.behind(first)
         shore.t = math.pi / 3
         shore.behind(second)
-        reflections = [op for op in second.ops if op[0] == "fill" and op[1][0][0] == "E"]
+        reflections = [op for op in second.ops if op[0] == "fill" and isinstance(op[2], tuple)
+                       and op[2][:3] == (255, 237, 184)]
         self.assertEqual(len(reflections), 1)
         self.assertEqual(len(reflections[0][1]), 2)
         self.assertAlmostEqual(reflections[0][1][0][1], shore.sun_x)
