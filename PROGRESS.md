@@ -9,6 +9,7 @@
 ## Làm đẹp widget taskbar
 
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
+- Thu vùng đệm cỏ đồng cỏ/thảo nguyên phía ngoài taskbar: ảnh 32 pha giống pixel ở 1536×48 và 3840×120; đệm đủ pha giảm 14,56 xuống 13,15 MB. Đo đơn có mask tổng hợp thảo nguyên median/p95 40,6/136,3 xuống 35,4/110,1 ms; tải máy thay đổi. Gate 135 test (3 bỏ qua), đã cài lại.
 - Bầu trời có tia nắng trong nền đệm; xem GDI+, đã cài lại. Gate 135 test (3 bỏ qua), coverage nhánh 100%.
 - Đồng bộ `origin/main`: ba hàm đọc CPU/RAM/giao diện trùng bản sửa; giữ Actual Frequency và test tương ứng. Windows 15 test widget + 1 test GDI+ đạt; gate 135 test (3 bỏ qua Linux). PR #32 đã chuyển base sang main; CI đang chạy.
 - Manta có vây chuyển sáng theo bốn đoạn, xem ba góc GDI+, đã cài lại. Gate 135 test (3 bỏ qua), coverage 100%; đo đơn 1920×48 khi máy tải, median trước/sau 36,1/35,8 ms, p95 98/92 ms, cần đo lại.
@@ -22,7 +23,6 @@
 - Sứa có xúc tu xếp quanh chuông theo chiều sâu, vẽ lớp trước/sau; đã xem bốn pha GDI+, kiểm vùng đệm 20 pha. Gate xanh 131 test (2 bỏ qua), đã cài lại; cần đo hiệu năng cảnh biển.
 - Bướm có thân, gân, đốm và râu phối cảnh, quay mượt theo hướng bay; xem GDI+ ba góc, hai nhịp, kiểm vùng đệm 13 góc. Gate xanh 130 test (2 bỏ qua), đã cài lại. Đo đơn thêm chi tiết đồng cỏ 1920×48 không mask: median 27,1/26,0 ms, p95 114/104 ms; máy tải cao, cần đo lại.
 - Đã cài và khởi động lại bản hiện tại, giữ config; checksum cảnh khớp, cửa sổ widget và thiên nhiên tồn tại, lớp thiên nhiên hiện tại 1536×48. Đã xem taskbar thảo nguyên thực tế ở 3840×120, biểu tượng và ô CPU/RAM hiện; chưa kiểm DPI khác.
-- Thu tiếp ảnh đệm ngang thú săn và lợn rừng: 7,58 xuống 7,30 MB ở 1920×48; p95 dao động, chưa chứng minh nhanh hơn. Kiểm nhiều tư thế, xem GDI+, gate 129 test (2 bỏ qua), đã cài lại.
 - Cáo, sói, gấu, lợn rừng, báo săn đã dùng 3D ở cả hai hướng; xem ảnh GDI+, kiểm giới hạn và cài lại. Sư tử đã có bờm 3D và dùng mô hình quay ở mọi hướng; xem GDI+, gate 129 test (2 bỏ qua), đã cài lại.
 - Nhánh `feat/tiep-tuc-3d`: cua có mai 3D với đốm sáng, chân theo chiều sâu, càng và xoay nhẹ; đã xem ba góc và cài lại. Cá ngựa 3D: đầu cùng camera và nối cổ, vạch theo hướng; đã xem ba góc GDI+, còn cách điệu. Dựng lệnh Recorder sau làm nóng: 0,11 ms/lần; chưa đo khung hình Windows. Gate xanh: 128 test, 2 bỏ qua. Đã xem GDI+ cảnh bờ biển và ba góc cua; còn cần kiểm trên taskbar Windows và tiếp tục các phần 3D bên dưới.
 - Đã chỉnh ô kính và thanh tải; thêm mô hình có phối cảnh cho nhiều loài, cây, rong, san hô và nấm. Thêm bọt biển, dừa và hoa rừng; đã cài và khởi động widget.

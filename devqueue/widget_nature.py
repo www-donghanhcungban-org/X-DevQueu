@@ -4412,7 +4412,7 @@ class Meadow(Scene):
 
     def front(self, c):
         q = quant(self.t * 1.4, 32)
-        c.sprite(self, ("grass", q), lambda k: self.paint_grass(k, q * TAU / 32), (-2, 80, self.w + 2, 104), 0, 0)
+        c.sprite(self, ("grass", q), lambda k: self.paint_grass(k, q * TAU / 32), (-2, 80, self.w + 2, 101), 0, 0)
 
     def paint_grass(self, c, sway_phase):
         shape = ()
@@ -4516,7 +4516,7 @@ class Savanna(Scene):
 
     def front(self, c):
         q = quant(self.t * 1.2, 32)
-        c.sprite(self, ("grass", q), lambda k: self.paint_grass(k, q * TAU / 32), (-2, 80, self.w + 2, 104), 0, 0)
+        c.sprite(self, ("grass", q), lambda k: self.paint_grass(k, q * TAU / 32), (-2, 80, self.w + 2, 101), 0, 0)
 
     def paint_grass(self, c, sway_phase):
         for part, top, bottom in ((self.grass[::2], (236, 206, 128), (170, 130, 62)),
