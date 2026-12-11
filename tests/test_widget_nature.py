@@ -613,6 +613,21 @@ class CreatureBehaviourTest(unittest.TestCase):
     def scene(self, name="ocean", width=1000, seed=3):
         return nature.make_scene(name, width, seed)
 
+    def test_anemones_share_sprite_only_when_colours_match(self):
+        scene = self.scene()
+        pink = (236, 120, 170)
+        same_pink = tuple(list(pink))
+        purple = (190, 120, 230)
+        self.assertIsNot(pink, same_pink)
+        scene.kelp = []
+        scene.anemones = [[100, pink], [200, same_pink], [300, purple]]
+        c = Sprites()
+        scene.behind(c)
+        self.assertEqual(len(c.sprites), 3)
+        self.assertIs(c.sprites[0][0], c.sprites[1][0])
+        self.assertIsNot(c.sprites[0][0], c.sprites[2][0])
+        self.assertEqual(c.sprites[0][1:], c.sprites[1][1:])
+
     def test_fish_of_same_species_share_sprite_owner(self):
         scene = self.scene()
         a = nature.Fish(scene, "clown", 0.0, 20, 50, 10)

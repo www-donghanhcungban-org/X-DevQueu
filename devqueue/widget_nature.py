@@ -4616,6 +4616,7 @@ class Ocean(Scene):
                      for _ in range(int(w / 110))]
         self.anemones = [[rng.uniform(60, w - 60), rng.choice(((236, 120, 170), (190, 120, 230), (250, 160, 110)))]
                          for _ in range(max(1, n))]
+        self.anemone_owners = {}
         self.rays = [(rng.uniform(0, w), rng.uniform(14, 34), rng.uniform(10, 30), rng.uniform(0, TAU))
                      for _ in range(int(w / 260) + 2)]
         self.bubbles = [[rng.uniform(0, w), rng.uniform(0, 100), rng.uniform(0.8, 2.2), rng.uniform(0, TAU)]
@@ -4743,7 +4744,8 @@ class Ocean(Scene):
                 self.draw_kelp(c, kelp)
         for anemone in self.anemones:
             q = quant(self.t * 1.1, 24)
-            c.sprite(anemone, q, lambda k, a=anemone, q=q: self.paint_anemone(k, a[1], q * TAU / 24), (-24, -32, 24, 2),
+            owner = self.anemone_owners.setdefault(anemone[1], anemone[1])
+            c.sprite(owner, q, lambda k, a=anemone, q=q: self.paint_anemone(k, a[1], q * TAU / 24), (-24, -32, 24, 2),
                      anemone[0], 92)
 
     def draw_kelp(self, c, kelp):

@@ -15,16 +15,13 @@
 - Càng cua có lòng và ngón 3D, sắp lớp theo độ sâu; kiểm 300 tư thế. Gộp mặt kề: 100 ảnh GDI+ giống pixel; median 13,41 xuống 11,85 ms, cài lại. Gate 150 test (5 bỏ qua), Windows 3 test đạt.
 - Đuôi sáu loài ăn cỏ lắc 3D; lưới vằn ngựa vằn mịn hơn. Xem GDI+, kiểm tư thế, cài lại. Gate 151 test (5 bỏ qua), coverage 100%, Windows đạt.
 - Hoa văn hươu cao cổ thành mảng liên tục trên thân và cổ; 52 ảnh GDI+ trước/sau gộp mặt trùng pixel, cài lại. Gate 153 test (6 bỏ qua), coverage 100%, Windows 4 test đạt.
-- Cá có mang, tia đuôi theo phép quay; xem GDI+, cài lại.
 - Chân thú được đổi kích thước theo phối cảnh và tô tối theo thứ tự che khuất; xem GDI+, cài lại. Gate 159 test (6 bỏ qua), Windows 4 test, coverage 100%.
 - Đuôi sư tử, báo, cáo, sói, lợn rừng và voi có 3D; xem GDI+, cài lại.
 - Tai thú săn, thú rừng đổi lớp và hiện lòng tai theo góc quay; xem GDI+ 6 loài × 5 góc, cài lại. Còn kiểm widget thực tế và DPI.
 - Chân thỏ, sóc thành ống 3D; đuôi sóc cong và lắc theo chiều sâu. Xem GDI+, cài lại.
 - Vây lưng cá ngựa quay 3D, tia vây đổi lớp; xem GDI+ 5 góc, 4 pha, cài lại. Đo sprite lại bằng canvas đúng phiên bản: median 2,68–2,71 → 2,38–2,78 ms, dao động lớn.
 - Sao biển có mặt nổi, gờ năm tay và cạnh dày; xem GDI+ nhiều góc, preview biển 1920×48, cài lại. Dựng nền median 221–225 → 235–240 ms (6 mẫu/lượt).
-- Chim bay có đầu elipsoid và cổ ống cùng camera; xem GDI+ 6 loài × 5 góc, cài lại.
 - Vây rùa có hai mặt, sống nổi và loại mặt khuất; xem GDI+ 5 góc × 4 pha, cài lại. Sprite median 4,82–5,05 → 5,23–5,38 ms.
-- Đuôi chim bay có sống nổi, mặt lông và gân quay theo camera; xem GDI+, cài lại.
 - Mắt và mảng mặt chim bám elipsoid và bị che theo camera; mắt cú hướng trước. Xem GDI+, cài lại.
 - Chân mòng biển, chim dẽ đi bộ là ống 3D, ngón đổi kích thước theo chiều sâu; xem GDI+ 5 góc, hai tư thế, cài lại. Gate bản PR 169 test (6 bỏ qua), coverage 100%, Windows 127 test đạt. Bờ biển 1920×48 median 11,81–12,23 → 11,02–11,57 ms, p95 34,07–34,35 → 34,19–35,50 ms; lượt khác dao động lớn.
 - Vây ngực cá heo, cá mập có hai mặt, nghiêng theo nhịp, xếp lớp theo chiều sâu; xem GDI+ 5 góc, cài lại. Gate bản PR 170 test (6 bỏ qua), coverage 100%, Windows 128 test đạt. Biển 1920×48 median 12,87–13,36 → 12,20–12,72 ms, p95 32,30–34,32 → 31,37–37,59 ms.
@@ -36,6 +33,7 @@
 - Vỏ sò nền biển có mặt lồi, gờ 3D và nhiều góc đặt; xem GDI+ 5 góc, cài lại. Dựng nền 1920×48: median 150,53–152,28 → 126,54–131,97 ms (6 mẫu/lượt; dao động). Gate 175 test (6 bỏ qua), coverage 100%, Windows 133 test đạt.
 - Đuôi cá riêng lẻ có hai mặt và sống nổi theo tiếp tuyến thân; xem GDI+ 5 góc, 2 pha, cài lại. Biển 3840×120 không mask: median 33,78–36,10 → 33,18–35,25 ms, p95 65,56–85,11 → 68,48–77,68 ms (60 khung/lượt, tải dao động). Gate 176 test (6 bỏ qua), coverage 100%, Windows 134 test đạt.
 - Hải quỳ có 14 xúc tu ống 3D, xếp lớp quanh gốc và lắc theo dòng nước; xem GDI+ 12 pha, cài lại. Gate 177 test (6 bỏ qua), coverage 100%, Windows 135 test đạt. Biển 3840×120 không mask: median 28,30–32,12 → 35,31–36,04 ms, p95 62,53–80,21 → 77,10–88,32 ms (60 khung/lượt; dao động).
+- Hải quỳ cùng màu chia sẻ ảnh đệm theo cảnh; 48 khung GDI+ giống pixel, 6 hải quỳ/2 màu: 66 → 22 ảnh đệm. Thời gian 4K dao động lớn, chưa kết luận tốc độ. Gate 178 test (6 bỏ qua), coverage 100%, Windows 136 test đạt; cài lại.
 - PR #32 nháp.
 
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
