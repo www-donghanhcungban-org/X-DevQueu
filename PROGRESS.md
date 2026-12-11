@@ -9,6 +9,7 @@
 ## Làm đẹp widget taskbar
 
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
+- Đồng bộ `origin/main`: ba hàm đọc CPU/RAM/giao diện trùng bản sửa; giữ Actual Frequency và test tương ứng. Windows 15 test widget + 1 test GDI+ đạt; gate 135 test (3 bỏ qua Linux). PR nháp cần đổi base sang main sau khi đẩy nhánh.
 - Manta có vây chuyển sáng theo bốn đoạn, xem ba góc GDI+, đã cài lại. Gate 135 test (3 bỏ qua), coverage 100%; đo đơn 1920×48 khi máy tải, median trước/sau 36,1/35,8 ms, p95 98/92 ms, cần đo lại.
 - Biển thêm vệt sáng chuyển động, gộp theo độ sáng; xem GDI+, đã cài lại. Gate 135 test (3 bỏ qua), coverage 100%; đo xen kẽ 1920×48 khi máy tải: median trước/sau 34–35/33–34 ms, p95 91–93/94–98 ms; cần đo lại.
 - Mai rùa có đốm bám bề mặt và ẩn theo góc; vây có chuyển sáng và đường gân; xem GDI+ ba góc, hai nhịp, kiểm giới hạn. Gate 134 test (3 bỏ qua), coverage 100%, đã cài lại; cần đo hiệu năng khi máy ổn định.
@@ -26,7 +27,6 @@
 - Đã chỉnh ô kính và thanh tải; thêm mô hình có phối cảnh cho nhiều loài, cây, rong, san hô và nấm. Thêm bọt biển, dừa và hoa rừng; đã cài và khởi động widget.
 - Hươu cao cổ quay với cổ ống thuôn theo trục, đầu, sừng, chân và hoa văn chiếu cùng góc; xem ảnh GDI+ ba góc và hai dáng, kiểm các dáng và giới hạn ảnh đệm. Hai hướng ngang đã chuyển sang 3D; hoa văn còn cách điệu.
 - Voi quay với thân, đầu, bốn chân, hai tai, ngà tùy chọn và vòi uốn dạng ống theo cùng camera. Đã xem ảnh GDI+ ba góc, hai dáng và kiểm giới hạn qua tư thế bước và cúi; hai hướng ngang đã chuyển sang 3D.
-- Cừu quay với thân, mặt tối, tai, chân và các cụm lông sáng tối theo góc nhìn; đã xem ảnh GDI+ ba góc và kiểm giới hạn qua các dáng. Hình vẫn cách điệu; hai hướng ngang đã dùng 3D.
 - Thỏ và sóc dùng một mô hình thân, cổ, tai, bốn chân và đuôi ở mọi góc; thêm mặt trong tai thỏ, dùng chung ảnh đệm cho các con cùng màu và tầng xa. Đã xem ảnh GDI+ ba góc và kiểm giới hạn khi nghỉ, nhảy; hình còn cách điệu.
 - Kiểm tra: gate xanh, 126 test đạt, 2 test Windows bị bỏ qua; coverage nhánh 100%; lint cục bộ thiếu ruff. Đã xem preview sáu cảnh và nhiều góc các loài, kiểm giới hạn sprite; Computer Use lỗi native pipe nên chưa quan sát trực tiếp trên taskbar.
 - Còn mở: các loài đã chuyển vẫn còn cách điệu; các loài khác vẫn quay bằng co ngang/lật, nhiều bộ phận và nền còn vector 2D, hình còn cách điệu. Cần tiếp tục chuyển đổi, tăng độ chân thật, xem preview kích thước taskbar thật và kiểm widget ở các mức DPI, nền và cảnh khác nhau.
