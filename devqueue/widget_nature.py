@@ -1076,81 +1076,10 @@ class Jelly(Creature):
 
 # ---------------------------------------------------------------- cá heo, cá mập, cá đuối, cá ngựa
 
-def body_outline(spine, top, bottom) -> list:
-    """Viền thân dọc một sống lưng cong: mỗi điểm sống có bề dày trên/dưới riêng (thân cá heo, cá mập)."""
-    upper, lower, n = [], [], len(spine)
-    for i, (x, y) in enumerate(spine):
-        ax, ay = spine[max(i - 1, 0)]
-        bx, by = spine[min(i + 1, n - 1)]
-        length = math.hypot(bx - ax, by - ay) or 1.0
-        nx, ny = (by - ay) / length, -(bx - ax) / length  # pháp tuyến hướng lên (sống lưng đi từ mũi về đuôi)
-        upper.append((x - nx * top[i], y - ny * top[i]))
-        lower.append((x + nx * bottom[i], y + ny * bottom[i]))
-    return upper + lower[::-1]
-
-
-def draw_dolphin(c: Canvas, phase: float) -> None:
-    """Cá heo mũi chai nhìn ngang, mõm bên phải: thân uốn lên xuống, vây đuôi đập dọc như cá voi."""
-    back, belly = (96, 108, 122), (228, 232, 234)
-    spine = [(52 - k * 12.5, 7 * (k / 8) ** 2.2 * math.sin(phase - k * 0.28)) for k in range(9)]
-    top = (0.8, 7.5, 11.5, 12, 11, 9, 6, 3.2, 2.2)
-    bottom = (1.4, 3.4, 8.5, 11, 10.5, 8, 5, 3, 2.2)
-    end, before = spine[-1], spine[-2]
-    slope = math.degrees(math.atan2(end[1] - before[1], before[0] - end[0]))
-    c.save()
-    c.translate(*end)
-    c.rotate(-slope + 26 * math.cos(phase - 2.4))
-    c.fill(blob([(3, -2), (-11, -5), (-18, -2.2), (-14, 0), (-18, 2.2), (-11, 5), (3, 2)]), shade(back, -0.08))
-    c.restore()
-    x, y = spine[4]
-    c.fill(blob([(x + 7, y - 10), (x - 1, y - 23), (x - 7, y - 25), (x - 5, y - 18), (x - 9, y - 9)]), shade(back, -0.1))
-    outline = blob(body_outline(spine, top, bottom))
-    c.fill(outline, Linear(0, -12, 0, 6, ((0, shade(back, -0.18)), (0.55, back), (1, shade(back, 0.12)))))
-    paint_volume(c, outline, back, 11, phase)
-    c.save()
-    c.clip(outline)
-    belly_top = (-1.0, -1.6, 0.6, 1.8, 0.6, -1.6, -4.2, -3.2, -2.4)  # ranh bụng trắng chạy theo sống lưng
-    c.fill(blob(body_outline(spine, belly_top, [v + 1 for v in bottom])), Linear(0, -2, 0, 11, ((0, mix(back, belly, 0.7)),
-                                                                                              (0.3, belly), (1, belly))))
-    c.fill(rect(-60, -14, 120, 9), Linear(0, -14, 0, -5, ((0, (255, 255, 255, 0)), (1, (255, 255, 255, 40)))))
-    c.restore()
-    x, y = spine[2]
-    c.fill(blob([(x + 2, y + 6), (x - 9, y + 15), (x - 13, y + 16), (x - 6, y + 9)]), shade(back, -0.15))
-    c.stroke(blob([(51, 1.6), (44, 2.6), (37, 1.6)], closed=False), (40, 46, 52, 170), 0.8)
-    eye(c, 35, -0.6, 1.3)
-    c.oval(22, -11.2, 1.0, 0.5, (40, 46, 52, 160))
-
-
-def draw_shark(c: Canvas, phase: float) -> None:
-    """Cá mập vây đen rạn san hô: đuôi lệch (thuỳ trên dài), vây lưng cao chót đen, năm khe mang."""
-    back, belly, tip = (112, 126, 134), (234, 238, 238), (24, 26, 30)
-    sweep = 0.72 + 0.28 * math.cos(phase)  # đuôi quẫy ngang: nhìn ngang thấy thuỳ đuôi co giãn
-    s = sweep
-    c.fill(blob([(-44, -2.5), (-56, -8), (-66 - 6 * s, -17 - 4 * s), (-71 - 8 * s, -22 - 4 * s), (-66 - 2 * s, -12),
-                 (-59, -1), (-63 - 4 * s, 8 + 2 * s), (-60 - 4 * s, 11 + 2 * s), (-51, 4), (-44, 2)], tension=0.45),
-           Linear(-44, 0, -76, 0, ((0, back), (0.75, back), (1, tip))))
-    body = blob([(52, 2), (46, -4), (30, -9), (10, -11), (-14, -8), (-34, -4), (-46, -2), (-50, 0), (-46, 2),
-                 (-30, 4.5), (-8, 8), (14, 9), (34, 7), (46, 5)])
-    c.fill(body, Linear(0, -11, 0, 9, ((0, shade(back, -0.1)), (0.45, back), (0.6, belly), (1, belly))))
-    paint_volume(c, body, back, 10, phase)
-    c.save()
-    c.clip(body)
-    c.fill(rect(-50, 3, 104, 9), Linear(0, 3, 0, 12, ((0, fade(belly, 0)), (1, belly))))
-    c.restore()
-    c.fill(blob([(8, -10), (-2, -24), (-8, -25), (-6, -18), (-12, -8)]), Linear(0, -10, 0, -25, ((0, back), (0.6, back),
-                                                                                                  (0.8, tip), (1, tip))))
-    c.fill(blob([(-30, -4), (-34, -9), (-37, -8), (-36, -3)]), back)
-    c.fill(blob([(24, 6), (12, 20), (6, 21), (10, 10)]), Linear(16, 6, 8, 21, ((0, back), (0.7, back), (1, tip))))
-    for k in range(5):
-        c.stroke(blob([(29 - k * 2.4, -3), (28 - k * 2.4, 0), (29 - k * 2.4, 3)], closed=False), (60, 70, 76, 150), 0.6)
-    eye(c, 40, -3, 1.4, (60, 70, 70))
-    c.stroke(blob([(48, 4), (42, 5.5), (37, 5)], closed=False), (50, 56, 60, 140), 0.7)
-
-
 @lru_cache(maxsize=256)
 def turning_swimmer_mesh(kind: str, phase: float, yaw: float) -> tuple:
     """Thân 3D cá heo/cá mập; cá heo uốn dọc, cá mập quẫy ngang."""
-    rings, sides = 16, 16
+    rings, sides = 12, 12
     rows = []
     for i in range(rings + 1):
         t = i / rings
@@ -1193,6 +1122,8 @@ def draw_turning_swimmer(c: Canvas, kind: str, phase: float, yaw: float) -> None
     fins.sort(key=lambda item: item[0])
     c.fill(project(fins[0][1]), shade(back, -0.25))
     c.fill(project(((8, -9, 0), (-2, -24, 0), (-8, -25, 0), (-12, -8, 0))), shade(back, -0.15))
+    if kind == "shark":
+        c.fill(project(((-2, -24, 0), (-8, -25, 0), (-7, -19, 0), (0, -21, 0))), (24, 26, 30))
     if kind == "dolphin":
         y = 7 * math.sin(phase - 2)
         tail = ((-48, y - 2, 0), (-62, y - 4, -18), (-69, y, -20), (-60, y + 2, 0),
@@ -1201,14 +1132,31 @@ def draw_turning_swimmer(c: Canvas, kind: str, phase: float, yaw: float) -> None
         z = 7 * math.sin(phase - 2)
         tail = ((-48, -2, z), (-66, -20, z), (-70, -24, z), (-59, 0, z), (-65, 11, z), (-48, 2, z))
     c.fill(project(tail), shade(back, -0.12))
-    for shape, light, underside in turning_swimmer_mesh(kind, phase, yaw):
+    mesh = turning_swimmer_mesh(kind, phase, yaw)
+    c.fill(tuple(cmd for shape, _, _ in mesh for cmd in shape), back)
+    for shape, light, underside in mesh:
         c.fill(shape, shade(belly if underside else back, light - 1))
+    if kind == "dolphin":
+        snout = turning_ellipsoid((49, 0, 0), (10, 2.5, 3), yaw)
+        c.fill(tuple(cmd for shape, _, _ in snout for cmd in shape), back)
+        for shape, light, _ in snout:
+            c.fill(shape, shade(back, light - 1))
     c.fill(project(fins[1][1]), shade(back, -0.08))
     for side in (-1, 1):
         position = fish_turn_point((35, -2, side * 5), yaw)
         normal = fish_turn_point((0.45, -0.2, side * 0.8), yaw)
         if normal[0] * -position[0] + normal[1] * -position[1] + normal[2] * (220 - position[2]) > 0:
             eye(c, *fish_project(position), 1.4)
+            if kind == "shark":
+                marks = []
+                for k in range(5):
+                    points = ((29 - 2.4 * k, -3, side * 5), (28 - 2.4 * k, 0, side * 6),
+                              (29 - 2.4 * k, 3, side * 5))
+                    marks.extend(blob([fish_project(fish_turn_point(p, yaw)) for p in points], closed=False))
+                c.stroke(tuple(marks), (60, 70, 76, 150), 0.7)
+            else:
+                mouth = ((43, 1.5, side * 2), (50, 1.7, side * 2), (56, 1.2, side))
+                c.stroke(blob([fish_project(fish_turn_point(p, yaw)) for p in mouth], closed=False), (40, 46, 52, 170), 0.8)
 
 
 def draw_seahorse(c: Canvas, phase: float, color: tuple) -> None:
@@ -1309,10 +1257,10 @@ def draw_turning_manta(c: Canvas, phase: float, yaw: float) -> None:
     for shape, color in faces:
         c.fill(shape, color)
 
-SWIMMERS = {  # vẽ, khung ảnh đệm, nhịp quẫy (rad/giây), biên độ nhấp nhô
-    "dolphin": (draw_dolphin, (-76, -30, 62, 22), 4.0, 9.0),
-    "shark": (draw_shark, (-80, -30, 56, 26), 2.4, 3.0),
-    "manta": (None, (-100, -90, 100, 90), 1.5, 5.0),
+SWIMMERS = {  # nhịp quẫy (rad/giây), biên độ nhấp nhô
+    "dolphin": (4.0, 9.0),
+    "shark": (2.4, 3.0),
+    "manta": (1.5, 5.0),
 }
 
 
@@ -1324,7 +1272,7 @@ class Swimmer(Mover):
         super().__init__(scene, z, size, speed, y, turn=0.006)
         rng = self.rng
         self.kind, self.phase = kind, rng.uniform(0, TAU)
-        self.paint, self.bounds, self.beat, self.bob = SWIMMERS[kind]
+        self.beat, self.bob = SWIMMERS[kind]
         self.members = [(0.0, 0.0, 0.0)] + [(-i * 80 + rng.uniform(-20, 20), (-1) ** i * rng.uniform(6, 16), rng.uniform(0.6, 2.6))
                                             for i in range(1, count)]
         self.margin = self.size * (1.8 + 0.8 * count)
@@ -1344,12 +1292,9 @@ class Swimmer(Mover):
             if self.kind == "manta":
                 c.sprite(self, (q, turn), lambda k, q=q: draw_turning_manta(k, q * TAU / 24, turn * math.pi / 12),
                          (-100, -90, 100, 90), x, y, self.size, 1.0, tilt)
-            elif self.kind in ("dolphin", "shark") and 0 < turn < 12:
+            else:
                 c.sprite(self, (q, turn), lambda k, q=q: draw_turning_swimmer(k, self.kind, q * TAU / 24, turn * math.pi / 12),
                          (-100, -65, 100, 65), x, y, self.size, 1.0, tilt)
-            else:
-                c.sprite(self, q, lambda k, q=q: self.paint(k, q * TAU / 24), self.bounds,
-                         x, y, self.size, self.face, tilt)
 
 
 class Seahorse(Creature):

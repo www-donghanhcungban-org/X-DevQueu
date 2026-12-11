@@ -920,13 +920,14 @@ class BirdAndSeaTest(unittest.TestCase):
         scene = nature.make_scene("ocean", 1000, 3)
         for kind in ("dolphin", "shark"):
             swimmer = nature.Swimmer(scene, kind, 0.25, 60, 40, 9)
-            swimmer.face = 0
-            captured = Sprites()
-            swimmer.draw(captured)
-            self.assertEqual(captured.sprites[0][1][-1], 6)
+            for face in (-1, 0, 1):
+                swimmer.face = face
+                captured = Sprites()
+                swimmer.draw(captured)
+                self.assertEqual(captured.sprites[0][1][-1], round((1 - face) * 6))
             left, top, right, bottom = captured.sprites[0][2]
             for phase in (0, math.pi / 2, math.pi, 3 * math.pi / 2):
-                for yaw in (step * math.pi / 12 for step in range(1, 12)):
+                for yaw in (step * math.pi / 12 for step in range(13)):
                     with self.subTest(kind=kind, phase=phase, yaw=yaw):
                         c = nature.Recorder()
                         nature.draw_turning_swimmer(c, kind, phase, yaw)

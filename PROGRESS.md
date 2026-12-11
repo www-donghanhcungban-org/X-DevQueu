@@ -10,7 +10,7 @@
 
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
 - Đã chỉnh ô kính và thanh tải; tạo lưới thân nhiều loài, nhiều đầu, chân, đuôi, vòi voi, vây rùa, cánh bướm, thân rong, san hô, mũ nấm và thân cây có chiếu phối cảnh. Cá, rùa, chim bay, mòng biển/chim dẽ đi bộ, ngựa, ngựa vằn, hươu, linh dương, cáo và sói quay 3D ở tư thế trung gian; hươu/linh dương giữ gạc/sừng, cáo/sói có mõm, tai và đuôi riêng. Thêm san hô, bọt biển, dừa, hoa rừng và cây keo; cài và khởi động lại widget, xác nhận cửa sổ tồn tại.
-- Cá heo và cá mập có thêm thân, vây và đuôi chiếu 3D khi quay, với hướng uốn đuôi riêng từng loài; hai tư thế nhìn ngang vẫn dùng hình cũ.
+- Cá heo và cá mập dùng mô hình 3D ở mọi hướng, với mõm cá heo, khe mang và chót vây cá mập; xem ảnh ba góc, kiểm giới hạn qua các pha bơi.
 - Cá đuối manta dùng thân và vây xoay cùng hệ chiếu ở cả hai hướng và góc trung gian; cánh chia hai đoạn, sắp xếp theo độ sâu. Xem ảnh GDI+ ba góc và hai pha vây, chưa đạt chất ảnh thật.
 - Gấu và lợn rừng có thân, đầu, bốn chân, đuôi và nanh/tai phù hợp loài khi quay; có lớp nền giảm đường hở ở các mặt thân, cổ và đầu của gấu, lợn rừng, cáo và sói. Đã xem ảnh GDI+ ba góc; hai tư thế nhìn ngang vẫn dùng cách vẽ cũ.
 - Sư tử và báo săn quay phối cảnh với đầu và đuôi riêng, đốm bám lưới và vệt mặt báo. Đã xem ảnh GDI+ ba góc và kiểm các dáng bước, chạy và cúi; hai tư thế nhìn ngang vẫn dùng hình cũ.
@@ -25,10 +25,10 @@
 - Kiểm tra: `bash scripts/gate.sh` xanh, 125 test đạt, 2 test Windows bị bỏ qua; coverage nhánh 100% theo lệnh CI; lint cục bộ bỏ qua vì chưa có ruff. Đã xem preview cả sáu cảnh và các góc quay của cá, cá heo, cá mập, cá đuối, rùa, chim, ngựa, hươu, linh dương, cáo, sói; có test giới hạn sprite, chân, vây và gạc/sừng. Computer Use không kết nối được native pipe nên chưa xác nhận trực quan trực tiếp trên taskbar.
 - Python Windows chạy riêng 83 test cảnh đều đạt. Chạy toàn bộ test bằng Python Windows trước đó có 11 lỗi ở bộ test dọn nhánh vì script shell trong bản sao thử nghiệm có CRLF; cùng bộ test chạy qua Bash trong gate thì đạt. Không sửa script dọn nhánh ngoài phạm vi thay đổi cảnh.
 - Hiệu năng: các phép đo đơn 3840×120 không mask; rừng sau tối ưu thỏ/sóc 198/15/45 ms, trời sau đổi mây 143/17/68 ms, biển sau đổi cá 402/45/94 ms (khung đầu/median/p95). Biển trước đổi cá 377/40/96 ms. Cần đo lại khi máy ổn định và kiểm mask/chuyển cảnh; lịch sử số đo khác có trong Git.
-- Đo biển trước/sau chuyển rùa: 238/27/58 ms và 224/26/53 ms cùng điều kiện; phép đo đơn, chưa gồm mask.
+- Đo biển 1920×48 trước/sau cá heo, cá mập: 244/23/56 ms và 288/22/63 ms (khung đầu/median/p95); phép đo đơn, chưa gồm mask.
 - Đo trời trước/sau chuyển chim bay, tối ưu vùng đệm và chia sẻ ảnh: 171/17/77 ms và 159/26/74 ms cùng điều kiện; median tăng, p95 gần tương đương. Phép đo đơn không gồm mask.
 - Thu hẹp ảnh đệm chim ở hai góc ngang và gộp nét lông: ảnh thử GDI+ của đại bàng, bồ nông, cò không khác pixel; kiểm 16 pha, 5 mức liệng, 2 góc nhìn và 2 hướng. Một lượt đo trời trước/sau 154/26/90 ms và 183/22/62 ms (khung đầu/median/p95), không mask; kết quả phụ thuộc tải máy.
-- Còn mở: cá heo, cá mập, chim đi bộ và thú lớn vẫn dùng hình cũ ở hai hướng nhìn ngang; các loài khác vẫn quay bằng co ngang/lật, nhiều bộ phận và nền còn vector 2D, hình còn cách điệu. Cần tiếp tục chuyển đổi, tăng độ chân thật, xem preview kích thước taskbar thật và kiểm widget ở các mức DPI, nền và cảnh khác nhau.
+- Còn mở: chim đi bộ và thú lớn vẫn dùng hình cũ ở hai hướng nhìn ngang; các loài khác vẫn quay bằng co ngang/lật, nhiều bộ phận và nền còn vector 2D, hình còn cách điệu. Cần tiếp tục chuyển đổi, tăng độ chân thật, xem preview kích thước taskbar thật và kiểm widget ở các mức DPI, nền và cảnh khác nhau.
 
 Mục tiêu: repo chỉ giữ widget taskbar Windows (theo yêu cầu "xoá hết, chỉ giữ lại widget").
 
