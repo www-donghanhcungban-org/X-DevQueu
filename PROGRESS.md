@@ -29,13 +29,14 @@
 - Vây lưng cá ngựa quay 3D, tia vây đổi lớp; xem GDI+ 5 góc, 4 pha, cài lại. Đo sprite lại bằng canvas đúng phiên bản: median 2,68–2,71 → 2,38–2,78 ms, dao động lớn.
 - Sao biển có mặt nổi, gờ năm tay và cạnh dày; xem GDI+ nhiều góc, preview biển 1920×48, cài lại. Dựng nền median 221–225 → 235–240 ms (6 mẫu/lượt).
 - Chim bay có đầu elipsoid và cổ ống cùng camera; xem GDI+ 6 loài × 5 góc, cài lại.
-- Vây rùa có hai mặt, sống nổi và loại mặt khuất; xem GDI+ 5 góc × 4 pha, cài lại. Gate 167 test (6 bỏ qua), coverage 100%, Windows 121 test cảnh và 4 GDI+ đạt. Sprite median 4,82–5,05 → 5,23–5,38 ms (4 mẫu/lượt).
-- Đuôi chim bay có sống nổi, mặt lông và gân quay theo camera; xem GDI+ 6 loài × 5 góc, cài lại. Gate PR 167 test (6 bỏ qua), coverage 100%, Windows 125 test đạt.
-- Mắt và mảng mặt chim bám elipsoid và bị che theo camera; mắt cú hướng trước. Xem GDI+ 6 loài × 5 góc, cài lại. Gate bản PR 168 test (6 bỏ qua), coverage 100%, Windows 126 test đạt; trời 1920×48 median 7,63–7,85 → 7,49–8,71 ms.
+- Vây rùa có hai mặt, sống nổi và loại mặt khuất; xem GDI+ 5 góc × 4 pha, cài lại. Sprite median 4,82–5,05 → 5,23–5,38 ms.
+- Đuôi chim bay có sống nổi, mặt lông và gân quay theo camera; xem GDI+, cài lại.
+- Mắt và mảng mặt chim bám elipsoid và bị che theo camera; mắt cú hướng trước. Xem GDI+, cài lại.
 - Chân mòng biển, chim dẽ đi bộ là ống 3D, ngón đổi kích thước theo chiều sâu; xem GDI+ 5 góc, hai tư thế, cài lại. Gate bản PR 169 test (6 bỏ qua), coverage 100%, Windows 127 test đạt. Bờ biển 1920×48 median 11,81–12,23 → 11,02–11,57 ms, p95 34,07–34,35 → 34,19–35,50 ms; lượt khác dao động lớn.
 - Vây ngực cá heo, cá mập có hai mặt, nghiêng theo nhịp, xếp lớp theo chiều sâu; xem GDI+ 5 góc, cài lại. Gate bản PR 170 test (6 bỏ qua), coverage 100%, Windows 128 test đạt. Biển 1920×48 median 12,87–13,36 → 12,20–12,72 ms, p95 32,30–34,32 → 31,37–37,59 ms.
 - Đuôi cá heo, cá mập có hai mặt, xoay theo tiếp tuyến sống thân; xem GDI+ 5 góc, hai pha, cài lại. Gate bản PR 171 test (6 bỏ qua), coverage 100%, Windows 129 test đạt. Biển 1920×48 median 9,99–11,33 → 10,13–11,11 ms, p95 28,82–28,87 → 26,23–29,07 ms.
 - Cá nhỏ và cá mòi uốn thân 3D; đuôi nối tiếp tuyến, vây và hoa văn theo thân. Xem GDI+ 5 góc, hai pha, cài lại. Gate bản PR 172 test (6 bỏ qua), coverage 100%, Windows 130 test đạt. Lưới tối ưu 200 mẫu trùng chính xác, 208 phép dựng median 158–179 → 70–75 ms; đệm 512 lưới khoảng 16 MiB. Biển 3840×120 không mask: median 14,82–16,14 → 16,43–17,10 ms, p95 29,95–31,62 → 32,19–38,96 ms (60 khung/lượt).
+- Đo biển 3840×120 DPI 240 với hai lớp mask từ taskbar thật, 4 lượt/bản × 90 khung: median trước 14,38–16,98, sau 14,15–19,44 ms; p95 trước 31,47–46,96, sau 32,50–48,87 ms. Sáu chuyển cảnh giữ trong suốt 13 điểm khay (234 phép kiểm). DevqNature đúng khung, có cờ xuyên chuột/không kích hoạt; 15 điểm dò không trúng lớp phủ. Chưa bấm thật hoặc thử DPI khác.
 - PR #32 nháp.
 
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
@@ -46,7 +47,6 @@
 - Trời có tia nắng; gate 135 test, coverage 100%.
 - Đồng bộ `origin/main`, giữ Actual Frequency; gate 135 test và Windows đạt. PR #32 nhắm main.
 - Vây manta, mai rùa và cây xa chuyển sáng; biển có vệt sáng động, đồng cỏ có hoa.
-- Windows GDI+ kiểm lớp thú và biểu tượng qua sáu chuyển cảnh; gate 132 test. Cần kiểm tương tác taskbar thật.
 - Thêm sao biển ở nền biển; đã cài lại.
 - Taskbar 3840×120 hiện biểu tượng, CPU/RAM; DevqNature layered, transparent, no-activate. Chưa thử click hay DPI khác.
 - Cáo, sói, gấu, lợn rừng, báo và sư tử đã dùng 3D cả hai hướng; xem GDI+, kiểm giới hạn, cài lại.
