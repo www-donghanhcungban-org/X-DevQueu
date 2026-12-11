@@ -4544,6 +4544,26 @@ class Scene:
             c.fog = None
 
 
+@lru_cache(maxsize=24)
+def anemone_tentacles(phase: float) -> tuple:
+    """Các xúc tu phân bố quanh gốc, chiếu phối cảnh và xếp từ xa đến gần."""
+    tentacles = []
+    for i in range(14):
+        angle = TAU * i / 14
+        dx, dz = math.cos(angle), math.sin(angle)
+        sway = 3 * math.sin(phase + i * 0.6)
+        points, widths = [], []
+        for j in range(4):
+            t = j / 3
+            z = (5 + 4 * t) * dz + 1.2 * math.sin(phase + i + t) * t
+            x = (8 + 7 * t) * dx + sway * t * t
+            y = -7 - 15 * t + 4 * abs(dx) * t + 0.25 * z
+            points.append(fish_project((x, y, z)))
+            widths.append((2.8 - 0.4 * t) * 220 / (220 - z))
+        tentacles.append((dz, tuple(points), tuple(widths)))
+    return tuple(sorted(tentacles, key=lambda item: item[0]))
+
+
 @lru_cache(maxsize=9)
 def scallop_shell_mesh(yaw: float) -> tuple:
     """Mặt vỏ sò lồi, gờ tỏa từ bản lề; camera nhìn hơi từ trên xuống."""
@@ -4755,15 +4775,23 @@ class Ocean(Scene):
             c.restore()
 
     def paint_anemone(self, c, color, phase):
-        for i in range(14):
-            k = i / 13
-            base = (-9 + k * 18, -7)
-            sway = math.sin(phase + i * 0.6) * 3
-            tip = (base[0] + (k - 0.5) * 14 + sway, -22 + abs(k - 0.5) * 8)
-            c.stroke(blob([base, (lerp(base[0], tip[0], 0.5) + sway * 0.5, lerp(base[1], tip[1], 0.5)), tip], closed=False),
-                     color, 2.4)
-            c.oval(tip[0], tip[1], 1.4, 1.4, shade(color, 0.45))
-        c.fill(blob([(-10, 0), (-9, -8), (9, -8), (10, 0)]), shade(color, -0.35))
+        def draw_tentacle(points, widths):
+            c.fill(ribbon(points, widths), shade(color, -0.2))
+            for face, light in tube_mesh(points, widths):
+                c.fill(face, shade(color, light - 0.85))
+            x, y = points[-1]
+            c.oval(x, y, widths[-1] * 0.55, widths[-1] * 0.55, shade(color, 0.45))
+
+        tentacles = anemone_tentacles(phase)
+        for depth, points, widths in tentacles:
+            if depth < 0:
+                draw_tentacle(points, widths)
+        c.fill(blob([(-10, 0), (-9, -8), (9, -8), (10, 0)]),
+               Linear(-10, 0, 10, 0, ((0, shade(color, -0.55)), (0.5, shade(color, -0.2)),
+                                      (1, shade(color, -0.45)))))
+        for depth, points, widths in tentacles:
+            if depth >= 0:
+                draw_tentacle(points, widths)
 
     def front(self, c):
         for kelp in self.kelp:

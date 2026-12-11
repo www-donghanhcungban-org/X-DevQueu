@@ -277,6 +277,27 @@ class ShapesTest(unittest.TestCase):
         self.assertTrue(all(math.isfinite(value) for shape, _ in mesh for cmd in shape for value in cmd[1:]))
         self.assertEqual(nature.coral_mesh(24, random.Random(7), 0), [])
 
+    def test_anemone_tentacles_sway_in_depth_and_fit_sprite(self):
+        scene = nature.make_scene("ocean", 1000, 3)
+        poses = []
+        for step in range(24):
+            phase = step * math.tau / 24
+            tentacles = nature.anemone_tentacles(phase)
+            self.assertEqual(len(tentacles), 14)
+            self.assertEqual([item[0] for item in tentacles], sorted(item[0] for item in tentacles))
+            self.assertLess(tentacles[0][0], 0)
+            self.assertGreater(tentacles[-1][0], 0)
+            for _, points, widths in tentacles:
+                self.assertEqual(len(points), len(widths))
+                for (x, y), width in zip(points, widths):
+                    self.assertTrue(-24 + width < x < 24 - width)
+                    self.assertTrue(-32 + width < y < 2 - width)
+            canvas = nature.Recorder()
+            scene.paint_anemone(canvas, (236, 120, 170), phase)
+            self.assertEqual(canvas.depth, 0)
+            poses.append(tentacles)
+        self.assertNotEqual(poses[0], poses[6])
+
     def test_scallop_shell_has_ridges_and_changes_with_rotation(self):
         geometries = []
         for yaw in (-0.48, 0, 0.48):
