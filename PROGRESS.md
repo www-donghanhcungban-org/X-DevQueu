@@ -28,7 +28,7 @@
 - Vây rùa xếp lớp, đuôi có thể tích, mắt bám mặt đầu; xem GDI+ 5 góc × 4 pha. Gate 191 test, 2 test Windows đạt. Sprite median trước 6,52–6,70, sau 7,53–7,61 ms; cảnh 4K trước 67,61–71,22, sau 67,18–72,52 ms, tải cao. Thử gộp mặt chưa nhanh hơn, đã hoàn tác.
 - Chân mòng biển, chim dẽ đi bộ là ống 3D, ngón đổi kích thước theo chiều sâu; xem GDI+ 5 góc, hai tư thế, cài lại. Gate bản PR 169 test (6 bỏ qua), coverage 100%, Windows 127 test đạt. Bờ biển 1920×48 median 11,81–12,23 → 11,02–11,57 ms, p95 34,07–34,35 → 34,19–35,50 ms; lượt khác dao động lớn.
 - Vây ngực cá heo, cá mập có hai mặt, xếp lớp theo chiều sâu; xem GDI+, cài lại.
-- Đuôi cá heo, cá mập có hai mặt, xoay theo tiếp tuyến sống thân; xem GDI+ 5 góc, hai pha, cài lại. Gate bản PR 171 test (6 bỏ qua), coverage 100%, Windows 129 test đạt. Biển 1920×48 median 9,99–11,33 → 10,13–11,11 ms, p95 28,82–28,87 → 26,23–29,07 ms.
+- Đuôi cá heo, cá mập có hai mặt theo sống thân; xem GDI+ 5 góc, hai pha, cài lại. Gate 171 test, Windows 129 test đạt.
 - Cá nhỏ và cá mòi uốn thân 3D; đuôi, vây và hoa văn theo thân. Xem GDI+ 5 góc, hai pha, cài lại. Gate 172 test (6 bỏ qua), Windows 130 test đạt. Lưới tối ưu 200 mẫu trùng chính xác; đệm 512 lưới khoảng 16 MiB.
 - Taskbar thật 3840×120 DPI 240: lớp phủ đúng khung, 15 điểm dò không trúng; mask qua sáu chuyển cảnh đạt 234 phép kiểm. Chưa bấm thật hoặc thử DPI khác.
 - Vây ngực cá có hai phía, vây xa bị thân che và vây gần nổi trên thân; xem GDI+ 5 góc, 2 pha, cài lại. Gate 173 test (6 bỏ qua), coverage 100%, Windows 131 test đạt.
@@ -43,7 +43,7 @@
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
 - Đệm chia theo cảnh, xóa cảnh cũ sau hòa tan; kiểm Windows sáu chuyển cảnh và giới hạn đệm. Gate 135 test (3 bỏ qua); cần kiểm tương tác thật.
 - Taskbar 3840×120 hiện biểu tượng, CPU/RAM; DevqNature layered, transparent, no-activate. Chưa thử click hay DPI khác.
-- Thú rừng đã dùng 3D cả hai hướng; xem GDI+, kiểm giới hạn, cài lại.
+- Thú rừng có mũi dựng cùng đầu 3D; xem GDI+ 6 loài × 5 góc. Lưới 4×6 so với 6×8: median 24,39–24,63 và 24,57–24,86 ms, tải dao động. Gate 193 test (6 bỏ qua).
 - Còn mở: thay đổi đốm báo ban đầu chưa commit; các loài còn cách điệu, nhiều bộ phận và nền còn vector 2D. Cần tiếp tục chuyển đổi, tăng độ chân thật và kiểm widget ở các DPI, nền và cảnh khác nhau.
 
 Repo hiện chỉ giữ widget taskbar Windows. Bản `devq` cũ đã cài trên máy chưa gỡ; cần người xác nhận trước khi gỡ.

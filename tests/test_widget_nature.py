@@ -1484,7 +1484,8 @@ class BeastTest(unittest.TestCase):
                     with patch.object(nature, "turning_beast_mesh", side_effect=capture):
                         nature.draw_turning_stocky(canvas, sp, nature.beast_pose(sp, "walk", 0.25),
                                                    {"ear": ear_color}, yaw)
-                    head = tuple(cmd for shape, _, _ in meshes[-1] for cmd in shape)
+                    self.assertTrue(meshes[-1])  # mũi cũng còn thấy sau khi chiếu
+                    head = tuple(cmd for shape, _, _ in meshes[-2] for cmd in shape)
                     head_index = next(i for i, op in enumerate(canvas.ops) if op[0] == "fill" and op[1] == head)
                     ears = [i for i, op in enumerate(canvas.ops) if op[0] == "fill" and op[2][:3] == ear_color]
                     self.assertEqual(len(ears), 2)

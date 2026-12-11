@@ -3709,8 +3709,12 @@ def draw_turning_stocky(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw:
     c.fill(tuple(cmd for shape, _, _ in head_mesh for cmd in shape), col["side"])
     for shape, band, _ in head_mesh:
         c.fill(shape, beast_coat_color(col, band * 0.8))
-    muzzle = project(head_point((34 if kind == "boar" else 25 if kind == "bear" else 22 if kind in ("lion", "cheetah") else 23, 2)))
-    c.oval(muzzle[0], muzzle[1], (3.5 if kind == "boar" else 2.2) * hd["scale"], 1.8 * hd["scale"], (24, 18, 16))
+    nose_x = 34 if kind == "boar" else 25 if kind == "bear" else 22 if kind in ("lion", "cheetah") else 23
+    nose_rx = 3.5 if kind == "boar" else 2.2
+    nose = tuple(head_point((nose_x + nose_rx * math.cos(TAU * i / 12), 2 + 1.8 * math.sin(TAU * i / 12)))
+                 for i in range(12))
+    for shape, band, _ in turning_beast_mesh(nose, yaw, "", 4, 6):
+        c.fill(shape, shade((24, 18, 16), (band - 0.5) * 0.25))
     for side in (-1, 1):
         if side * math.cos(yaw) >= -0.15:
             point = project(head_point((12, -1)), side * 3 * hd["scale"])
