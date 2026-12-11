@@ -2052,13 +2052,15 @@ def draw_leg(c: Canvas, sp: dict, col: dict, end: str, far: bool, pivot, knee, f
     if sp.get("pattern") == "zebra":
         c.save()
         c.clip(shape)
+        stripes = []
         for p, q, count in ((pivot, knee, 4), (knee, fet, 4)):
             nx, ny = -(q[1] - p[1]), q[0] - p[0]
             d = math.hypot(nx, ny) or 1.0
             nx, ny = nx / d * 9, ny / d * 9
             for j in range(count):
                 m = along(p, q, (j + 0.5) / count)
-                c.stroke(poly([(m[0] - nx, m[1] - ny + 1), (m[0] + nx, m[1] + ny - 1)], False), shade(lower, -0.75), 2.0)
+                stripes.extend(poly([(m[0] - nx, m[1] - ny + 1), (m[0] + nx, m[1] + ny - 1)], False))
+        c.stroke(tuple(stripes), shade(lower, -0.75), 2.0)
         c.restore()
     if kind == "hoof":
         a, s = math.radians(phi), math.radians(phi - 118)
@@ -2491,7 +2493,9 @@ def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
         draw_leg(c, sp, col, *leg)
     pattern = sp.get("pattern", "")
     mark_color = col.get("rump", (236, 222, 196)) if pattern == "rump" else col.get("marks", (24, 20, 18))
-    body_mesh = turning_beast_mesh(body, yaw, pattern)
+    compact = sp["kind"] in ("horse", "zebra", "deer", "gazelle")
+    rings, sides = ((16 if pattern == "zebra" else 12), 10) if compact else (20, 16)
+    body_mesh = turning_beast_mesh(body, yaw, pattern, rings, sides)
     c.fill(tuple(cmd for shape, _, _ in body_mesh for cmd in shape), col["side"])
     for shape, band, mark in body_mesh:
         c.fill(shape, shade(mark_color, (0.45 - band) * 0.12) if mark and pattern == "giraffe" else
@@ -2515,11 +2519,14 @@ def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
     top, bottom = tf(nk["top"]), tf(nk["bot"])
     neck, poll, graze = turning_beast_neck(top, bottom, nk, pose)
     neck_mesh = turning_giraffe_neck(along(top, bottom, nk.get("mid", 0.45)), poll, yaw) if hd["kind"] == "giraffe" \
-        else turning_beast_mesh(neck, yaw, pattern)
+        else turning_beast_mesh(neck, yaw, pattern, rings, sides)
     c.fill(tuple(cmd for shape, _, _ in neck_mesh for cmd in shape), col["side"])
     for shape, band, mark in neck_mesh:
         c.fill(shape, shade(mark_color, (0.45 - band) * 0.12) if mark and pattern == "giraffe" else
                mark_color if mark else beast_coat_color(col, band))
+    if hd["kind"] == "horse":
+        mane = [project(point)[:2] for point in (neck[6], neck[5], neck[4], neck[3])]
+        c.fill(ribbon(mane, (6, 8, 7, 3)), col.get("mane", col["back"]))
     head_angle = lerp(hd["rest"] + pose["head"] + pose["nod"] * 0.3 - pose["pitch"], hd.get("graze", 95), graze)
     head_shape = []
     head_points = ((0, -2), (6, -4), (12, -3), (19, -1), (22, 1), (21, 5), (15, 7), (6, 9), (0, 8), (-2, 2)) \
@@ -2529,12 +2536,33 @@ def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
     for p in head_points:
         x, y = rot((p[0] * hd["scale"], p[1] * hd["scale"]), head_angle)
         head_shape.append((poll[0] + x, poll[1] + y))
-    for shape, band, _ in turning_beast_mesh(tuple(head_shape), yaw, ""):
+    head_mesh = turning_beast_mesh(tuple(head_shape), yaw, "", rings, sides)
+    c.fill(tuple(cmd for shape, _, _ in head_mesh for cmd in shape), col["side"] if hd["kind"] != "sheep" else col["face"])
+    for shape, band, _ in head_mesh:
         c.fill(shape, shade(col["face"], (0.3 - band) * 0.2) if hd["kind"] == "sheep" else beast_coat_color(col, band * 0.65))
     for side in (-1, 1):
         if side * math.cos(yaw) >= -0.15:
             point = project(head_shape[2], side * hd["scale"] * 4)
             eye(c, point[0], point[1], 1.5 * hd["scale"])
+            if hd["kind"] == "horse":
+                muzzle = project(head_shape[4], side * hd["scale"] * 2)
+                c.oval(muzzle[0], muzzle[1], 3.3 * hd["scale"], 2.6 * hd["scale"], col.get("muzzle", col["back"]))
+                if col.get("stripes"):
+                    stripes = []
+                    for k in range(5):
+                        x = (6 + 4 * k) * hd["scale"]
+                        segment = []
+                        for y in (-3, 7):
+                            dx, dy = rot((x, y * hd["scale"]), head_angle)
+                            segment.append(project((poll[0] + dx, poll[1] + dy), side * 3 * hd["scale"])[:2])
+                        stripes.extend(poly(segment, False))
+                    c.stroke(tuple(stripes), col["marks"], 1.0 * hd["scale"])
+                if col.get("blaze"):
+                    stripe = []
+                    for x, y in ((7, -3), (15, -3), (24, -1), (31, 3)):
+                        dx, dy = rot((x * hd["scale"], y * hd["scale"]), head_angle)
+                        stripe.append(project((poll[0] + dx, poll[1] + dy), side * 2 * hd["scale"])[:2])
+                    c.stroke(blob(stripe, closed=False), col["blaze"], 2 * hd["scale"])
         ear_points = []
         ears = (((2, 0), 0), ((-3, 2), 5), ((-7, 4), 8), ((-2, 4), 3)) if hd["kind"] == "sheep" else \
             (((-2, -2), -2), ((-2, -14), 0), ((2, -3), 2))
@@ -3283,7 +3311,7 @@ class Beast(Mover):
         gait, q, prev, blend, graze = key = self.frame()
         steps = GAITS[gait]["steps"]
         turn = round((1 - clamp(self.face, -1, 1)) * 6)
-        if self.sp["kind"] in ("horse", "zebra", "deer", "gazelle", "giraffe", "elephant", "sheep", "fox", "wolf", "bear", "boar", "lion", "cheetah") and 0 < turn < 12:
+        if self.sp["kind"] in ("horse", "zebra", "deer", "gazelle") or 0 < turn < 12:
             c.sprite(self.look, (*key, turn), lambda k: self.paint(k, gait, prev, q / steps, blend, graze,
                                                                    turn * math.pi / 12),
                      turning_beast_bounds(self.sp), self.x, self.y, self.size)

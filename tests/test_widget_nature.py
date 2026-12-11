@@ -661,6 +661,8 @@ class RigTest(unittest.TestCase):
         nature.draw_beast(c, pinto, nature.beast_pose(pinto, "trot", 0.6))
         elephant = nature.BEASTS["elephant"]
         nature.draw_beast(c, elephant, nature.beast_pose(elephant, "walk", 0.1), {"tusks": False})
+        deer = nature.BEASTS["deer"]
+        nature.draw_beast(c, deer, nature.beast_pose(deer, "stand", 0), {"antlers": True})
         self.assertEqual(c.depth, 0)
         self.assertEqual(nature.body_marks("horse"), [])
         self.assertEqual(nature.body_marks("zebra"), nature.body_marks("zebra"))  # cố định theo loài
@@ -762,15 +764,17 @@ class BeastTest(unittest.TestCase):
         scene = nature.make_scene("meadow", 1000, 3)
         for kind in ("horse", "zebra", "deer", "gazelle", "giraffe", "sheep"):
             animal = nature.Beast(scene, kind, 0, 40, 95)
-            animal.face = 0
-            c = Sprites()
-            animal.draw(c)
-            self.assertEqual(c.depth, 0)
-            self.assertEqual(c.sprites[0][1][-1], 6)
+            faces = (-1, 0, 1) if kind in ("horse", "zebra", "deer", "gazelle") else (0,)
+            for face in faces:
+                animal.face = face
+                c = Sprites()
+                animal.draw(c)
+                self.assertEqual(c.depth, 0)
+                self.assertEqual(c.sprites[0][1][-1], round((1 - face) * 6))
             sp = animal.sp
             for gait in sp["speeds"]:
                 for phase, graze in ((0, 0), (0.25, 0.5), (0.5, 1), (0.75, 0)):
-                    for yaw in (math.pi / 12, math.pi / 2, 11 * math.pi / 12):
+                    for yaw in (0, math.pi / 12, math.pi / 2, 11 * math.pi / 12, math.pi):
                         with self.subTest(kind=kind, gait=gait, phase=phase, graze=graze, yaw=yaw):
                             recorder = nature.Recorder()
                             nature.draw_turning_ungulate(recorder, sp, nature.beast_pose(sp, gait, phase, graze), None, yaw)
@@ -798,6 +802,15 @@ class BeastTest(unittest.TestCase):
         nature.draw_turning_ungulate(plain, sp, pose, None, math.pi / 2)
         nature.draw_turning_ungulate(antlered, sp, pose, {"antlers": True}, math.pi / 2)
         self.assertGreater(sum(op[0] == "stroke" for op in antlered.ops),
+                           sum(op[0] == "stroke" for op in plain.ops))
+
+    def test_turning_horse_preserves_blaze(self):
+        sp = nature.BEASTS["horse"]
+        pose = nature.beast_pose(sp, "stand", 0)
+        plain, blazed = nature.Recorder(), nature.Recorder()
+        nature.draw_turning_ungulate(plain, sp, pose, None, math.pi / 2)
+        nature.draw_turning_ungulate(blazed, sp, pose, nature.HORSE_COATS[-1], math.pi / 2)
+        self.assertGreater(sum(op[0] == "stroke" for op in blazed.ops),
                            sum(op[0] == "stroke" for op in plain.ops))
 
     def test_turning_gazelle_preserves_horns(self):

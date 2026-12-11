@@ -34,9 +34,9 @@ Cả taskbar thành một cảnh thiên nhiên tràn viền: cá bơi, chim bay,
 - Cừu có thân, đầu, tai, chân và các cụm lông sáng tối theo góc chiếu khi quay giữa hai hướng; hai tư thế nhìn ngang vẫn dùng hình vẽ cũ.
 - Thỏ và sóc dùng cùng mô hình thân, cổ, tai, bốn chân và đuôi phối cảnh ở mọi góc, với đuôi xù của sóc và mặt trong tai thỏ.
 - Mây động gồm các cụm có vị trí theo chiều sâu, chiếu phối cảnh và tô sáng/tối riêng; hình vẫn mang nét minh họa.
-- Cá hề, cá đuôi gai xanh/vàng và cá thiên thần hoàng đế có hoa văn là vật liệu trên lưới thân; mắt được chiếu theo góc quay. Khi đổi hướng, cá và đàn cá mòi dùng lưới hai mặt quay theo góc nhìn, có loại mặt khuất, thân nhìn chính diện vẫn có độ dày; hai tư thế nhìn ngang vẫn dùng cách vẽ cũ. Cánh cá đuối dùng phép chiếu phối cảnh. Các phần khác của cá và các loài khác vẫn đang trong quá trình chuyển đổi.
+- Cá hề, cá đuôi gai xanh/vàng và cá thiên thần hoàng đế có hoa văn là vật liệu trên lưới thân; mắt được chiếu theo góc quay. Cá và đàn cá mòi dùng lưới hai mặt, loại mặt khuất và giữ độ dày khi nhìn chính diện ở mọi hướng. Cánh cá đuối dùng phép chiếu phối cảnh. Các phần khác của cá và các loài khác vẫn đang trong quá trình chuyển đổi.
 - Gốc cánh chim nằm trong ngực, gần gốc cổ; chim cổ ngắn cũng có phần nối giữa thân và đầu. Hai cánh vẫn giữ các khớp và chuyển động riêng khi vỗ và liệng. Chim bay dùng cùng camera phối cảnh cho thân, cánh, cổ, đầu, đuôi và chân ở mọi hướng; giữ mỏ và hoa văn chính theo loài.
-- Ngựa, ngựa vằn, hươu và linh dương có tư thế quay với thân theo tiết diện riêng, bốn chân chiếu theo chiều sâu và đầu/cổ cùng camera; sọc ngựa vằn bám trên lưới, gạc hươu và sừng linh dương theo hướng đầu. Hai góc nhìn ngang vẫn dùng hình cũ.
+- Ngựa, ngựa vằn, hươu và linh dương dùng thân theo tiết diện riêng, bốn chân, đầu và cổ cùng camera ở mọi hướng; bờm và sọc, gạc hươu và sừng linh dương theo hướng đầu.
 - Cáo và sói có tư thế quay với mõm, tai và bốn chân theo camera, đuôi xù bám cùng quỹ đạo với tư thế nhìn ngang; hai góc nhìn ngang vẫn dùng hình cũ.
 - Mòng biển và chim dẽ đi trên cát dùng thân, cánh, đầu, mỏ, hai chân và ngón trong cùng phối cảnh ở mọi hướng; giữ nhịp chạy và động tác mổ.
 - Rùa biển dùng mai và đầu dạng lưới, hai mắt và bốn vây trong cùng phép chiếu ở mọi hướng; các đường ráp mai bám theo mặt cong và bị khuất theo góc nhìn.
