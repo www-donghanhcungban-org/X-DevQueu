@@ -4865,6 +4865,13 @@ def crab_palm(center: tuple, yaw: float) -> tuple:
                  for shape, light, seam in turning_ellipsoid(center, (8, 9, 6), yaw))
 
 
+@lru_cache(maxsize=32)
+def crab_eye(center: tuple, yaw: float) -> tuple:
+    """Gộp các mặt kề cùng màu của nhãn cầu trước khi vẽ."""
+    return tuple((merge_quad_strips(shape), light, seam)
+                 for shape, light, seam in turning_ellipsoid(center, (2.6, 2.6, 2.6), yaw))
+
+
 @lru_cache(maxsize=128)
 def crab_pincer_mesh(points: tuple, widths: tuple, yaw: float) -> tuple:
     """Các đốt ngón càng là ống thuôn, quay cùng mai trước khi chiếu."""
@@ -4937,6 +4944,21 @@ def draw_crab(c: Canvas, step: float, wave: float, yaw: float = 0.0) -> None:
             for face, light in parts:
                 c.fill(face, shade(shell, light - 1))
 
+    def eye_stalk(side):
+        base, tip = (side * 6, -29, 12), (side * 8, -40, 14)
+        c.stroke(poly([project(base)[0], project(tip)[0]], False), dark, 2.2)
+        for face, light in crab_pincer_mesh((base, tip), (2.2, 2.4), yaw):
+            c.fill(face, shade(shell, light - 1.15))
+        eye = crab_eye(tip, yaw)
+        c.fill(tuple(cmd for face, _, _ in eye for cmd in face), (20, 14, 12))
+        for face, light, _ in eye:
+            c.fill(face, shade((31, 23, 20), (light - 1) * 0.55))
+        cx, cy, cz = fish_turn_point(tip, yaw)
+        highlight = fish_project((cx - 0.7, cy - 0.8, cz + 2.35))
+        scale = 220 / (220 - cz - 2.35)
+        c.oval(*highlight, 0.55 * scale, 0.55 * scale, (255, 237, 214))
+
+    eyes = [(fish_turn_point((s * 8, -40, 14), yaw)[2], s) for s in (-1, 1)]
     claws = [(s, wave if s > 0 else 0.3 * wave) for s in (-1, 1)]
     for s, amount in claws:
         if fish_turn_point((s * 30, -48 - 10 * amount, 24), yaw)[2] < 0:
@@ -4945,6 +4967,9 @@ def draw_crab(c: Canvas, step: float, wave: float, yaw: float = 0.0) -> None:
     for item in limbs:
         if item[0] < 0:
             leg(item)
+    for depth, side in sorted(eyes):
+        if depth < 0:
+            eye_stalk(side)
     mesh = crab_shell(yaw)
     c.fill(tuple(cmd for face, _, _ in mesh for cmd in face), dark)
     for face, light, _ in mesh:
@@ -4962,11 +4987,9 @@ def draw_crab(c: Canvas, step: float, wave: float, yaw: float = 0.0) -> None:
     for s, amount in claws:
         if fish_turn_point((s * 30, -48 - 10 * amount, 24), yaw)[2] >= 0:
             claw(s, amount)
-    for s in (-1, 1):
-        base, tip = (project(p)[0] for p in ((s * 6, -29, 12), (s * 8, -40, 14)))
-        c.stroke(poly([base, tip], False), dark, 2.2)
-        c.oval(tip[0], tip[1], 2.6, 2.6, (20, 14, 12))
-        c.oval(tip[0] - 0.7, tip[1] - 0.8, 0.7, 0.7, (255, 237, 214))
+    for depth, side in sorted(eyes):
+        if depth >= 0:
+            eye_stalk(side)
 
 
 class Crab(Mover):

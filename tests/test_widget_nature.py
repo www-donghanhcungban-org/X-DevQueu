@@ -1456,6 +1456,38 @@ class BeastTest(unittest.TestCase):
             depth = sum(nature.fish_turn_point(point, yaw)[2] for point in spine) / len(spine)
             self.assertEqual(after_shell, depth >= 0)
 
+    def test_crab_eye_stalks_and_eyeballs_follow_depth(self):
+        original_shell = nature.crab_shell
+        original_pincer = nature.crab_pincer_mesh
+        original_eye = nature.crab_eye
+        for yaw in (0, math.pi / 2, math.pi):
+            shell_seen = False
+            stalks, eyes = [], []
+
+            def shell(angle):
+                nonlocal shell_seen
+                shell_seen = True
+                return original_shell(angle)
+
+            def pincer(points, widths, angle):
+                if widths == (2.2, 2.4):
+                    stalks.append((points, angle, shell_seen))
+                return original_pincer(points, widths, angle)
+
+            def eye(center, angle):
+                eyes.append((center, angle, shell_seen))
+                return original_eye(center, angle)
+
+            with self.subTest(yaw=yaw), patch.object(nature, "crab_shell", side_effect=shell), \
+                    patch.object(nature, "crab_pincer_mesh", side_effect=pincer), \
+                    patch.object(nature, "crab_eye", side_effect=eye):
+                nature.draw_crab(nature.Recorder(), 0.25, 0.5, yaw)
+            self.assertEqual(len(stalks), 2)
+            self.assertEqual(len(eyes), 2)
+            for (points, angle, after_shell), (center, eye_yaw, eye_after_shell) in zip(stalks, eyes):
+                self.assertEqual((center, eye_yaw, eye_after_shell), (points[-1], angle, after_shell))
+                self.assertEqual(after_shell, nature.fish_turn_point(center, yaw)[2] >= 0)
+
     def test_hopper_eye_visibility_follows_head(self):
         original = nature.wader_eye_mark
         colors = ((166, 130, 96), (234, 220, 200), (28, 22, 18))

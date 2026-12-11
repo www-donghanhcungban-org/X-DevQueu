@@ -25,13 +25,9 @@
 - Cá nhỏ và cá mòi uốn thân 3D; đuôi, vây và hoa văn theo thân. Xem GDI+ 5 góc, hai pha; gate 172 test, Windows 130 test đạt. Lưới tối ưu 200 mẫu trùng chính xác.
 - Mask qua sáu chuyển cảnh đạt 234 phép kiểm.
 - Vây ngực cá có hai phía, xếp lớp theo thân; sứa có xúc tu liên tục và cấu trúc trong chuông có chiều sâu. Đã xem GDI+ nhiều góc, pha.
-- Vỏ sò nền biển có mặt lồi, gờ 3D và nhiều góc đặt; xem GDI+ 5 góc, cài lại. Gate 175 test (6 bỏ qua), Windows 133 test đạt.
-- Đuôi cá có hai mặt; xem GDI+ 5 góc, 2 pha. Gate 176 test, Windows 134 test đạt; cài lại.
-- Hải quỳ có 14 xúc tu ống 3D, xếp lớp và lắc theo dòng; xem GDI+ 12 pha, cài lại. Gate 177 test, Windows 135 test đạt.
+- Vỏ sò có mặt lồi và gờ 3D, đuôi cá hai mặt, hải quỳ có 14 xúc tu ống xếp lớp. Đã xem GDI+ nhiều góc và pha, cài lại.
 - Hải quỳ cùng màu chia sẻ ảnh đệm; 48 khung trùng pixel, 66 → 22 ảnh đệm. Tốc độ 4K chưa rõ; gate 178 test đạt.
-- Cánh chim bờ biển có sống nổi và đổi lớp; xem GDI+ 2 loài × 5 góc × 2 tư thế. Hiệu năng dao động; gate 179 test, Windows 137 test đạt; cài lại.
-- Mặt thân thú mịn hơn; dải linh dương không lan lên cổ. Gate 200 test, Windows 2 test đạt. Sprite chậm hơn; hiệu năng cảnh dao động, hai tối ưu chậm hơn đã bỏ.
-- Chân cò bay có khối 3D, xếp trước/sau thân; xem GDI+ 5 góc, 2 pha. Gate 199 test, Windows 3 test đạt; cài lại.
+- Cánh chim bờ biển có sống nổi, chân cò bay có khối 3D và đổi lớp; đã xem GDI+ nhiều góc. Thân thú mịn hơn, dải linh dương không lan lên cổ; sprite chậm hơn, hiệu năng cảnh dao động.
 - Gạc hươu, sừng linh dương có khối 3D; xem GDI+ 5 góc, 2 tư thế, kiểm biên 80 tư thế; gate 199 test (6 bỏ qua), Windows 3 test đạt; cài lại.
 - Nhánh phụ cây keo có mặt 3D; xem cảnh GDI+, gate 199 test (6 bỏ qua), Windows 4 test đạt; đã cài lại. PR #32 nháp.
 - Móng thú ăn cỏ có bề rộng và quay theo chân 3D; xem GDI+ 6 loài × 5 góc, gate 202 test, Windows 2 test đạt.
@@ -46,6 +42,7 @@
 - Sửa pha âm của đàn chim, dùng chung sprite khi chim lượn hoàn toàn và chiếu 3D cả bàn chân sau gấu. Gate 221 test (9 bỏ qua), 7 test GDI+ Windows đạt; đã xem preview rừng và cài lại widget.
 - Vây lưng và bụng cá có hai mặt và sống nổi theo thân; xem GDI+ 4 loài × 5 góc. Gate 222 test (9 bỏ qua), coverage nhánh 100%, Windows 7 test đạt. Đo GDI+ cá hề nóng: median 2,58–2,84 → 3,17–3,38 ms/sprite; cần theo dõi tải cảnh thực.
 - Chia sẻ mẫu mặt mắt cho hai phía và các góc: 832 hình học và 18 khung GDI+ sáu cảnh trùng; 1.200 mảng mắt 232–239 → 140 ms, nhưng tốc độ cảnh 4K còn dao động. Gate 223 test (9 bỏ qua), coverage 100%, Windows 7 test đạt.
+- Cua có cuống mắt 3D và nhãn cầu đổi lớp với mai; xem GDI+ 5 góc, 2 tư thế, gộp mặt giữ nguyên 60 ảnh. Sprite nóng 7,96 → 9,35–9,48 ms. Gate 224 test (9 bỏ qua), coverage 100%, Windows 7 test đạt; cần theo dõi tải thực.
 
 - Mục tiêu: chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
 - Đệm chia theo cảnh, xóa cảnh cũ sau hòa tan; đã kiểm sáu chuyển cảnh. Taskbar thật 3840×120 DPI 240 hiển thị đúng, 15 điểm dò không bị chặn; chưa click thật hay thử DPI thật khác. GDI+ ngoài màn hình kiểm sáu cảnh ở 48, 72, 96, 120 px: điểm nội dung, vùng khoét và biểu tượng đạt.
