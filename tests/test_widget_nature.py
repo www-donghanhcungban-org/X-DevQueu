@@ -274,9 +274,16 @@ class ShapesTest(unittest.TestCase):
     def test_coral_mesh_is_seeded_and_projects_finite_faces(self):
         mesh = nature.coral_mesh(24, random.Random(7), 4)
         self.assertEqual(mesh, nature.coral_mesh(24, random.Random(7), 4))
-        self.assertEqual(sum(cmd[0] == "M" for shape, _ in mesh for cmd in shape), 15 * 4)
+        self.assertGreater(sum(cmd[0] == "M" for shape, _ in mesh for cmd in shape), 15 * 4)
         self.assertTrue(all(math.isfinite(value) for shape, _ in mesh for cmd in shape for value in cmd[1:]))
         self.assertEqual(nature.coral_mesh(24, random.Random(7), 0), [])
+
+    def test_coral_terminal_branch_has_rounded_end(self):
+        for height, depth in ((24, 1), (2, 4)):
+            mesh = nature.coral_mesh(height, FixedRandom(0.5), depth)
+            points = [cmd for shape, _ in mesh for cmd in shape if cmd[0] in ("M", "L")]
+            self.assertLess(min(point[2] for point in points), -height - 0.7)
+            self.assertTrue(all(math.isfinite(value) for point in points for value in point[1:]))
 
     def test_anemone_tentacles_sway_in_depth_and_fit_sprite(self):
         scene = nature.make_scene("ocean", 1000, 3)

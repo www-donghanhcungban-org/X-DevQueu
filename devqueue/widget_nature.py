@@ -582,15 +582,17 @@ def coral_mesh(height: float, rng, depth: int) -> list[tuple[tuple, float]]:
             return
         end = (start[0] + math.sin(lean) * length, start[1] - math.cos(lean) * length,
                start[2] + rng.uniform(-0.35, 0.35) * length)
-        segments.append((start, end, 0.6 + level * 0.7))
+        index = len(segments)
+        segments.append(None)
         for side in (-1, 1):
             angle = clamp(lean + side * math.radians(rng.uniform(15, 35)), -1.2, 1.2)
             branch(end, length * rng.uniform(0.55, 0.75), level - 1, angle)
+        segments[index] = (start, end, 0.6 + level * 0.7, len(segments) == index + 1)
 
     branch((0.0, 0.0, 0.0), height, depth, math.radians(rng.uniform(-12, 12)))
     faces = []
     sides = 8
-    for start, end, radius in segments:
+    for start, end, radius, terminal in segments:
         dx, dy, dz = (end[i] - start[i] for i in range(3))
         length = math.sqrt(dx * dx + dy * dy + dz * dz)
         # Hai vector đơn vị vuông góc với trục nhánh.
@@ -614,6 +616,24 @@ def coral_mesh(height: float, rng, depth: int) -> list[tuple[tuple, float]]:
             projected = [(x * 240 / (240 - z), y * 240 / (240 - z)) for x, y, z in points]
             light = round(clamp(0.7 + (-normal[0] - normal[1] + normal[2]) * 0.24, 0.32, 1.2) * 8) / 8
             faces.append((sum(p[2] for p in points) / 4, poly(projected), light))
+        if terminal:
+            # Bán cầu thuôn khép miệng ống ở đầu nhánh, cùng trục và ánh sáng với thân.
+            axis = (dx / length, dy / length, dz / length)
+            r = radius * 0.62
+            mid = [tuple(end[k] + axis[k] * r * 0.7 + (p[k] - end[k]) * 0.7 for k in range(3))
+                   for p in rings[1]]
+            tip = tuple(end[k] + axis[k] * r for k in range(3))
+            for j in range(sides):
+                angle = TAU * (j + 0.5) / sides
+                radial = tuple(u[k] * math.cos(angle) + v[k] * math.sin(angle) for k in range(3))
+                for low, high, a in ((rings[1], mid, math.pi / 8), (mid, (tip,) * sides, 3 * math.pi / 8)):
+                    normal = tuple(radial[k] * math.cos(a) + axis[k] * math.sin(a) for k in range(3))
+                    if normal[2] <= 0:
+                        continue
+                    points = (low[j], high[j], high[(j + 1) % sides], low[(j + 1) % sides])
+                    projected = [(x * 240 / (240 - z), y * 240 / (240 - z)) for x, y, z in points]
+                    light = round(clamp(0.7 + (-normal[0] - normal[1] + normal[2]) * 0.24, 0.32, 1.2) * 8) / 8
+                    faces.append((sum(p[2] for p in points) / 4, poly(projected), light))
     return merge_mesh_faces(faces)
 
 
