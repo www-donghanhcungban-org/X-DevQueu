@@ -1049,8 +1049,8 @@ def turtle_shell_mottling(yaw: float) -> tuple:
     return tuple(marks)
 
 
-@lru_cache(maxsize=1536)
-def turtle_flipper_mesh(points: tuple, yaw: float) -> tuple:
+@lru_cache(maxsize=3072)
+def aquatic_flipper_mesh(points: tuple, yaw: float) -> tuple:
     """Hai mặt vây có sống nổi, loại mặt khuất và xếp theo chiều sâu camera."""
     middle = tuple(lerp(points[0][i], points[2][i], 0.52) for i in range(3))
     faces = []
@@ -1097,7 +1097,7 @@ def draw_turning_turtle(c: Canvas, phase: float, yaw: float) -> None:
         base = (90, 84, 52) if far else (151, 143, 91)
         c.fill(blob(projected), Linear(root[0], root[1], tip[0], tip[1],
                                       ((0, shade(base, -0.25)), (0.5, base), (1, shade(base, 0.12)))))
-        for shape, light in turtle_flipper_mesh(points, yaw):
+        for shape, light in aquatic_flipper_mesh(points, yaw):
             c.fill(shape, fade(shade(base, light - 1), 125))
         # Sống vây nhô khỏi mặt vây và quay cùng các điểm 3D của nó.
         ridge = tuple(lerp(points[0][i], points[2][i], 0.52) + (-2.5 if i == 1 else 0) for i in range(3))
@@ -1245,6 +1245,24 @@ def turning_swimmer_mesh(kind: str, phase: float, yaw: float) -> tuple:
     return tuple((tuple(shape), light, belly) for (light, belly), shape in groups.items())
 
 
+@lru_cache(maxsize=624)
+def swimmer_pectoral_fins(kind: str, phase: float, yaw: float) -> tuple:
+    """Hai vây ngực nghiêng đối xứng quanh gốc theo nhịp bơi và thứ tự chiều sâu."""
+    fins = []
+    for side in (-1, 1):
+        angle = side * (0.18 if kind == "dolphin" else 0.06) * math.sin(phase)
+        ca, sa = math.cos(angle), math.sin(angle)
+        root_z = side * 5
+        points = []
+        for x, y, z in ((14, 3, root_z), (4, 10, side * 14), (-12, 16, side * 22), (-3, 5, side * 7)):
+            dy, dz = y - 3, z - root_z
+            points.append((x, 3 + dy * ca - dz * sa, root_z + dy * sa + dz * ca))
+        points = tuple(points)
+        depth = sum(fish_turn_point(point, yaw)[2] for point in points) / len(points)
+        fins.append((depth, points))
+    return tuple(sorted(fins, key=lambda item: item[0]))
+
+
 def draw_turning_swimmer(c: Canvas, kind: str, phase: float, yaw: float) -> None:
     """Cá heo và cá mập quay với vây, đuôi và thân trong cùng hệ chiếu."""
     back, belly = ((96, 108, 122), (228, 232, 234)) if kind == "dolphin" else ((112, 126, 134), (234, 238, 238))
@@ -1257,13 +1275,11 @@ def draw_turning_swimmer(c: Canvas, kind: str, phase: float, yaw: float) -> None
         root, tip = projected[0], projected[2]
         c.fill(blob(projected), Linear(root[0], root[1], tip[0], tip[1],
                                        ((0, shade(color, -0.18)), (0.55, color), (1, shade(color, 0.15)))))
+        for shape, light in aquatic_flipper_mesh(points, yaw):
+            c.fill(shape, fade(shade(color, light - 1), 115))
         c.stroke(blob([root, projected[1], tip], closed=False), fade(shade(color, 0.4), 85), 0.6)
 
-    fins = []
-    for side in (-1, 1):
-        points = ((14, 3, side * 5), (4, 10, side * 14), (-12, 16, side * 22), (-3, 5, side * 7))
-        fins.append((sum(fish_turn_point(p, yaw)[2] for p in points) / len(points), points))
-    fins.sort(key=lambda item: item[0])
+    fins = swimmer_pectoral_fins(kind, phase, yaw)
     pectoral(fins[0][1], shade(back, -0.25))
     c.fill(project(((8, -9, 0), (-2, -24, 0), (-8, -25, 0), (-12, -8, 0))), shade(back, -0.15))
     if kind == "shark":

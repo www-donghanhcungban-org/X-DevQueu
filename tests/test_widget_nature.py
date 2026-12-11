@@ -1509,6 +1509,20 @@ class BirdAndSeaTest(unittest.TestCase):
                                 for x, y in points:
                                     self.assertTrue(left < x < right and top < y < bottom)
 
+    def test_swimmer_pectoral_fins_move_in_depth_and_keep_layer_order(self):
+        for kind in ("dolphin", "shark"):
+            for yaw in (0, math.pi / 4, math.pi / 2, math.pi):
+                with self.subTest(kind=kind, yaw=yaw):
+                    a = nature.swimmer_pectoral_fins(kind, math.pi / 2, yaw)
+                    b = nature.swimmer_pectoral_fins(kind, 3 * math.pi / 2, yaw)
+                    self.assertLessEqual(a[0][0], a[1][0])
+                    self.assertNotEqual(a, b)
+                    self.assertEqual({fin[1][0][2] for fin in a}, {-5, 5})
+                    with patch.object(nature, "aquatic_flipper_mesh", wraps=nature.aquatic_flipper_mesh) as mesh:
+                        nature.draw_turning_swimmer(nature.Recorder(), kind, math.pi / 2, yaw)
+                        self.assertEqual(mesh.call_count, 2)
+                        self.assertTrue(all(mesh_call.args[1] == yaw for mesh_call in mesh.call_args_list))
+
     def test_turtle_turns_with_volume_and_bounded_flippers(self):
         scene = nature.make_scene("ocean", 1000, 3)
         turtle = nature.Turtle(scene, 0.25, 60, 9, 40)
@@ -1545,11 +1559,11 @@ class BirdAndSeaTest(unittest.TestCase):
         meshes = []
         for yaw in (0, math.pi / 4, math.pi / 2, 3 * math.pi / 4, math.pi):
             with self.subTest(yaw=yaw):
-                faces = nature.turtle_flipper_mesh(points, yaw)
+                faces = nature.aquatic_flipper_mesh(points, yaw)
                 self.assertTrue(faces)
                 self.assertTrue(all(0.45 <= light <= 1.125 for _, light in faces))
                 self.assertTrue(all(math.isfinite(value) for shape, _ in faces for cmd in shape for value in cmd[1:]))
-                with patch.object(nature, "turtle_flipper_mesh", wraps=nature.turtle_flipper_mesh) as mesh:
+                with patch.object(nature, "aquatic_flipper_mesh", wraps=nature.aquatic_flipper_mesh) as mesh:
                     nature.draw_turning_turtle(nature.Recorder(), math.pi / 4, yaw)
                     self.assertEqual(mesh.call_count, 4)
                 meshes.append(faces)

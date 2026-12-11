@@ -24,7 +24,7 @@ Cả taskbar thành một cảnh thiên nhiên tràn viền: cá bơi, chim bay,
   - **Đồng cỏ**: núi tuyết, đồi, cỏ lay theo gió; ngựa (bốn màu lông) gặm cỏ, đi, kiệu, phi; đàn cừu, thỏ, bướm, cò, én, đàn chim nhỏ.
   - **Thảo nguyên**: chiều vàng, núi lửa đỉnh tuyết, cây keo tán dù, gò mối, cỏ vàng; ngựa vằn, linh dương (nhảy bật bốn chân), voi mẹ và voi con, hươu cao cổ (đi một bên), sư tử, báo săn (phi gập duỗi lưng), kền kền lượn.
 - Thân cá nhỏ, cá heo, cá mập, cá ngựa, chim, cua, thỏ và thú bốn chân cùng mai rùa dùng lưới 3D có chiếu phối cảnh và ánh sáng theo mặt; nhiều đầu, vây rùa, chân chim và thú, đuôi thú, vòi voi, chân và càng cua cũng có khối 3D. Cánh bướm, vây đuôi cá và lá rong xoay trong không gian. Mũ sứa dùng nửa cầu 3D bán trong suốt; mũ nấm dùng mặt cầu 3D. Thân rong, san hô, thân dừa, cây keo và cây gần trong rừng là ống 3D; có thêm bọt biển, dừa và hoa dại. Một số bộ phận, hoa văn và nhiều đối tượng khác vẫn vẽ vector 2D: đây chưa phải chuyển đổi 3D toàn cảnh.
-- Cá heo và cá mập dùng lưới thân, vây và đuôi cùng hệ chiếu ở mọi hướng; cá heo uốn thân theo chiều dọc, cá mập quẫy ngang, có khe mang và chót vây đen.
+- Cá heo và cá mập dùng lưới thân, vây và đuôi cùng hệ chiếu ở mọi hướng; vây ngực có hai mặt, nghiêng theo nhịp bơi và xếp lớp theo chiều sâu. Cá heo uốn thân theo chiều dọc, cá mập quẫy ngang, có khe mang và chót vây đen.
 - Cá ngựa có vây lưng xoay quanh gốc trong không gian; các tia vây cùng chuyển động và đổi lớp trước hoặc sau thân.
 - Sao biển nằm trên đáy cát có mặt nổi năm tay, cạnh dày và ánh sáng thay đổi theo hướng.
 - Cá riêng lẻ dùng cùng lưới 3D ở mọi góc, có vây ngực, vây bụng và đuôi theo loài; đàn cá mòi cũng dùng lưới phối cảnh ở mọi góc với số mặt phù hợp kích thước nhỏ.
