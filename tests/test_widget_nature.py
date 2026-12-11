@@ -375,6 +375,18 @@ class CreatureBehaviourTest(unittest.TestCase):
         self.assertGreater(len(sizes), 1)
         self.assertLessEqual(len(sizes), 5)
 
+    def test_school_fish_keep_depth_at_all_angles(self):
+        school = nature.School(self.scene(), 0.6, 3, 13, 40, 26)
+        for face in (-1, 0, 1):
+            school.face = face
+            c = Sprites()
+            school.draw(c)
+            self.assertTrue(all(item[1][1] == round((1 - face) * 6) for item in c.sprites))
+            self.assertEqual(c.depth, 0)
+        coarse = nature.turning_fish_mesh(12, math.pi / 2, "", 8, 8)
+        xs = [cmd[1] for shape, _, _ in coarse for cmd in shape if len(cmd) > 1]
+        self.assertGreater(max(xs) - min(xs), 5)
+
     def test_fish_and_school_use_turn_pose_in_middle(self):
         scene = self.scene()
         fish = nature.Fish(scene, "clown", 0, 20, 50, 10)
@@ -385,10 +397,11 @@ class CreatureBehaviourTest(unittest.TestCase):
             animal.draw(c)
             self.assertTrue(all(isinstance(sprite[1], tuple) and sprite[1][1] == 6 for sprite in c.sprites))
         for face in (-1, 1):
-            fish.face = face
-            c = Sprites()
-            fish.draw(c)
-            self.assertEqual(c.sprites[0][1][1], round((1 - face) * 6))
+            for animal in (fish, school):
+                animal.face = face
+                c = Sprites()
+                animal.draw(c)
+                self.assertTrue(all(sprite[1][1] == round((1 - face) * 6) for sprite in c.sprites))
 
     def test_mover_wraps_around_both_edges(self):
         scene = self.scene()
@@ -501,6 +514,11 @@ class CreatureBehaviourTest(unittest.TestCase):
         patterned = nature.Recorder()
         nature.draw_fish(patterned, nature.FISH["clown"], 1.0)
         self.assertGreater(len({op[2] for op in patterned.ops if op[0] == "fill" and isinstance(op[2], tuple)}), 2)
+        simplified = nature.Recorder()
+        nature.draw_fish(simplified, nature.FISH["sardine"], 1.0, detail=False)
+        detailed = nature.Recorder()
+        nature.draw_fish(detailed, nature.FISH["sardine"], 1.0)
+        self.assertLess(len(simplified.ops), len(detailed.ops))
         self.assertEqual(c.depth, 0)
         self.assertGreater(len(c.ops), 20)
 
