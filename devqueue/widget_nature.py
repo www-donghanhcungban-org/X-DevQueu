@@ -3545,7 +3545,6 @@ def draw_turning_elephant(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
     for shape, band, _ in mesh:
         c.fill(shape, beast_coat_color(col, band))
     ear(-far)
-
     def tusk(side):
         points = tuple((*head_point(p), side * z) for p, z in (((24, 12), 8), ((27.5, 15.5), 9), ((31, 19), 10),
                                                                 ((34.5, 21), 11), ((38, 22), 12),
@@ -3575,9 +3574,12 @@ def draw_turning_elephant(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
     if col.get("tusks", True):
         tusk(-far)
     for side in (-1, 1):
-        if side * math.cos(yaw) >= -0.15:
-            point = project(head_point((17, -3)), side * 10)
-            eye(c, point[0], point[1], 1.4)
+        for center, radius, ink in ((head_point((24, -3)), 1.4, (25, 18, 12)),
+                                    (head_point((24, -3)), 0.77, (5, 5, 8)),
+                                    (head_point((24.49, -3.49)), 0.42, (255, 255, 255, 230))):
+            mark = wader_eye_mark(head, center, side, yaw, radius * hd["scale"])
+            if mark:
+                c.fill(mark, ink)
 
 
 def draw_turning_stocky(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw: float) -> None:

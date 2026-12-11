@@ -1501,6 +1501,28 @@ class BeastTest(unittest.TestCase):
             self.assertGreater(depths[0], 0)
             self.assertLess(depths[1], 0)
 
+    def test_elephant_eyes_follow_head_visibility(self):
+        original = nature.wader_eye_mark
+        sp = nature.BEASTS["elephant"]
+        for yaw, expected in ((0, [False, True]), (math.pi / 2, [True, True]), (math.pi, [True, False])):
+            visible = []
+            areas = []
+
+            def mark(head, center, side, angle, radius):
+                result = original(head, center, side, angle, radius)
+                if abs(radius - 1.4 * sp["head"]["scale"]) < 1e-6:
+                    visible.append(bool(result))
+                    points = [cmd[1:] for cmd in result if cmd[0] in ("M", "L")]
+                    areas.append(abs(sum(a[0] * b[1] - b[0] * a[1]
+                                         for a, b in zip(points, points[1:] + points[:1]))) / 2)
+                return result
+
+            with self.subTest(yaw=yaw), patch.object(nature, "wader_eye_mark", side_effect=mark):
+                nature.draw_turning_elephant(nature.Recorder(), sp, nature.beast_pose(sp, "walk", 0.25), None, yaw)
+                self.assertEqual(visible, expected)
+                if yaw == math.pi / 2:
+                    self.assertTrue(all(area > 1 for area in areas))
+
     def test_stocky_eyes_follow_head_visibility(self):
         original = nature.wader_eye_mark
         for kind in ("fox", "wolf", "bear", "boar", "lion", "cheetah"):

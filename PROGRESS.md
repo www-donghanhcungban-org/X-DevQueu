@@ -13,7 +13,7 @@
 - Lá rong có hai mặt và sống nổi quay theo dòng; xem GDI+ bốn pha, kiểm giới hạn sprite trong gate. Gate 181 test (6 bỏ qua), đã cài và chạy lại; cần xem trong cảnh thực ở các DPI.
 - Ống bọt biển có thân thuôn gồm các mặt chiếu sáng, xem GDI+ phóng lớn ba chiều cao; gate 181 test (6 bỏ qua), đã cài và chạy lại. Cần xem trong cảnh thực và kiểm các DPI.
 - Đã fetch và cập nhật `main` local tới `origin/main`; nhánh 3D đã chứa commit này. Giữ các thay đổi chưa commit về đốm báo và mắt chim; thêm kiểm tra mắt bị che/cắt khi quay. Gate 181 test (6 bỏ qua), `git diff --check` đạt; 135 test thiên nhiên trên Windows đạt. Đã cài và chạy lại widget; xem ảnh GDI+ hai loài chim, hai tư thế và năm góc, cùng báo ở năm góc. Cần kiểm widget thực tế ở các DPI và tiếp tục chuyển các chi tiết 2D sang 3D trước khi kết luận hoàn tất.
-- Voi có ngà 3D được vòi che, nếp vòi theo mặt và tai chuyển sáng; xem GDI+, kiểm vùng đệm, cài lại. Gate 145 test (4 bỏ qua), Windows đạt.
+- Voi có ngà, vòi và mắt 3D; mắt còn thấy chính diện. Xem GDI+ 5 góc; gate 198 test, Windows 1 test đạt. Sprite median trước 26,26–26,50, sau 26,51–27,29 ms; tải dao động.
 - Mỏ và cánh mòng biển, choắt có chiều sâu, quay cùng đầu; xem GDI+, kiểm biên, cài lại. Gate 147 test (4 bỏ qua), Windows đạt.
 - Càng cua có lòng và ngón 3D, kiểm 300 tư thế; 100 ảnh GDI+ giống pixel sau gộp mặt kề, cài lại.
 - Sáu loài ăn cỏ có đuôi và mắt 3D; xem GDI+ 5 góc. Gate 197 test, Windows 1 test đạt. Sprite median trước 19,93–19,96, sau 20,30–20,42 ms.
@@ -34,7 +34,7 @@
 - Vây ngực cá có hai phía, vây xa bị thân che và vây gần nổi trên thân; xem GDI+ 5 góc, 2 pha, cài lại. Gate 173 test (6 bỏ qua), coverage 100%, Windows 131 test đạt.
 - Xúc tu và thùy sứa lặp liên tục; bốn cấu trúc trong chuông đặt theo chiều sâu dưới lưới trong suốt. Xem GDI+ 20 pha, cài lại. Gate 174 test (6 bỏ qua), coverage 100%, Windows 132 test đạt.
 - Vỏ sò nền biển có mặt lồi, gờ 3D và nhiều góc đặt; xem GDI+ 5 góc, cài lại. Gate 175 test (6 bỏ qua), Windows 133 test đạt.
-- Đuôi cá riêng lẻ có hai mặt và sống nổi theo tiếp tuyến thân; xem GDI+ 5 góc, 2 pha, cài lại. Biển 3840×120 không mask: median 33,78–36,10 → 33,18–35,25 ms, p95 65,56–85,11 → 68,48–77,68 ms (60 khung/lượt, tải dao động). Gate 176 test (6 bỏ qua), coverage 100%, Windows 134 test đạt.
+- Đuôi cá có hai mặt và sống nổi theo tiếp tuyến thân; xem GDI+ 5 góc, 2 pha, cài lại. Gate 176 test, Windows 134 test đạt.
 - Hải quỳ có 14 xúc tu ống 3D, xếp lớp và lắc theo dòng; xem GDI+ 12 pha, cài lại. Gate 177 test, Windows 135 test đạt.
 - Hải quỳ cùng màu chia sẻ ảnh đệm theo cảnh; 48 khung GDI+ giống pixel, 6 hải quỳ/2 màu: 66 → 22 ảnh đệm. Thời gian 4K dao động lớn, chưa kết luận tốc độ. Gate 178 test (6 bỏ qua), coverage 100%, Windows 136 test đạt; cài lại.
 - Hai cánh chim bờ biển có sống nổi, lông theo chiếu 3D và đổi lớp; xem GDI+ 2 loài × 5 góc × 2 tư thế. Bờ biển 1920×48: median 22,87–25,19 → 19,88–29,60 ms, p95 84,08–90,76 → 75,03–89,68 ms (90 khung/lượt; dao động). Gate 179 test (6 bỏ qua), coverage 100%, Windows 137 test đạt; cài lại.
