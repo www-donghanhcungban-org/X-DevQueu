@@ -3347,10 +3347,20 @@ def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
     c.fill(tuple(cmd for shape, _, _ in head_mesh for cmd in shape), col["side"] if hd["kind"] != "sheep" else col["face"])
     for shape, band, _ in head_mesh:
         c.fill(shape, shade(col["face"], (0.3 - band) * 0.2) if hd["kind"] == "sheep" else beast_coat_color(col, band * 0.65))
+    ex, ey = head_points[2][0], head_points[2][1] + 2.3
+
+    def eye_center(x, y):
+        dx, dy = rot((x * hd["scale"], y * hd["scale"]), head_angle)
+        return poll[0] + dx, poll[1] + dy
+
     for side in (-1, 1):
+        for center, radius, ink in ((eye_center(ex, ey), 1.5, (25, 18, 12)),
+                                    (eye_center(ex, ey), 0.825, (5, 5, 8)),
+                                    (eye_center(ex + 0.525, ey - 0.525), 0.45, (255, 255, 255, 230))):
+            mark = wader_eye_mark(tuple(head_shape), center, side, yaw, radius * hd["scale"])
+            if mark:
+                c.fill(mark, ink)
         if side * math.cos(yaw) >= -0.15:
-            point = project(head_shape[2], side * hd["scale"] * 4)
-            eye(c, point[0], point[1], 1.5 * hd["scale"])
             if hd["kind"] == "horse":
                 muzzle = project(head_shape[4], side * hd["scale"] * 2)
                 c.oval(muzzle[0], muzzle[1], 3.3 * hd["scale"], 2.6 * hd["scale"], col.get("muzzle", col["back"]))

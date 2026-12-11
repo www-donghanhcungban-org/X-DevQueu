@@ -1548,6 +1548,23 @@ class BeastTest(unittest.TestCase):
                     self.assertEqual(len(inner), 2 if yaw == math.pi / 2 else 1)
                     self.assertGreater(inner[-1], head_index)
 
+    def test_ungulate_eyes_follow_head_visibility(self):
+        original = nature.wader_eye_mark
+        for kind in ("horse", "zebra", "deer", "gazelle", "giraffe", "sheep"):
+            sp = nature.BEASTS[kind]
+            for yaw, expected in ((0, [False, True]), (math.pi / 2, [True, True]), (math.pi, [True, False])):
+                visible = []
+
+                def mark(head, center, side, angle, radius):
+                    result = original(head, center, side, angle, radius)
+                    if abs(radius - 1.5 * sp["head"]["scale"]) < 1e-6:
+                        visible.append(bool(result))
+                    return result
+
+                with self.subTest(kind=kind, yaw=yaw), patch.object(nature, "wader_eye_mark", side_effect=mark):
+                    nature.draw_turning_ungulate(nature.Recorder(), sp, nature.beast_pose(sp, "walk", 0.25), None, yaw)
+                    self.assertEqual(visible, expected)
+
     def test_ungulate_tail_swings_in_depth_across_species(self):
         for kind in ("horse", "zebra", "deer", "gazelle", "giraffe", "sheep"):
             sp = nature.BEASTS[kind]
