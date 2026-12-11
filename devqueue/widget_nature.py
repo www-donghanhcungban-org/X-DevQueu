@@ -6335,20 +6335,20 @@ class GdipCanvas(Canvas):  # pragma: no cover - chỉ có trên Windows
     def path(self, shape):
         gp, ct = self.gp, self.ctypes
         # Gửi các đường kín gồm đoạn thẳng và Bézier trong một lần.
-        points, types, count = array("f"), bytearray(), 0
+        values, types, count = [], bytearray(), 0
         try:
             for cmd in shape:
                 op = cmd[0]
                 if op == "M" and count == 0 and len(cmd) == 3:
-                    points.extend(cmd[1:3])
+                    values.extend(cmd[1:3])
                     types.append(0)  # PathPointTypeStart
                     count = 1
                 elif op == "L" and count and len(cmd) == 3:
-                    points.extend(cmd[1:3])
+                    values.extend(cmd[1:3])
                     types.append(1)  # PathPointTypeLine
                     count += 1
                 elif op == "C" and count and len(cmd) == 7:
-                    points.extend(cmd[1:7])
+                    values.extend(cmd[1:7])
                     types.extend((3, 3, 3))  # PathPointTypeBezier
                     count += 3
                 elif op == "Z" and count >= 3:
@@ -6357,13 +6357,15 @@ class GdipCanvas(Canvas):  # pragma: no cover - chỉ có trên Windows
                 else:
                     break
             else:
-                if types and not count and points.itemsize == ct.sizeof(ct.c_float):
-                    path = ct.c_void_p()
-                    coordinates = (ct.c_float * len(points)).from_buffer(points)
-                    point_types = (ct.c_ubyte * len(types)).from_buffer(types)
-                    status = gp.GdipCreatePath2(coordinates, point_types, len(types), 1, ct.byref(path))
-                    if status == 0:
-                        return path
+                if types and not count:
+                    points = array("f", values)
+                    if points.itemsize == ct.sizeof(ct.c_float):
+                        path = ct.c_void_p()
+                        coordinates = (ct.c_float * len(points)).from_buffer(points)
+                        point_types = (ct.c_ubyte * len(types)).from_buffer(types)
+                        status = gp.GdipCreatePath2(coordinates, point_types, len(types), 1, ct.byref(path))
+                        if status == 0:
+                            return path
         except (OverflowError, TypeError, ValueError):
             pass  # Giá trị không biểu diễn được: dùng đường dựng từng đoạn bên dưới.
         path = ct.c_void_p()

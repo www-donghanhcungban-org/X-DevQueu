@@ -647,10 +647,6 @@ class ShapesTest(unittest.TestCase):
 
 class CanvasTest(unittest.TestCase):
     def test_gdi_path_falls_back_if_coordinate_buffer_rejects_input(self):
-        class RejectingBuffer:
-            def extend(self, values):
-                raise OverflowError("không biểu diễn được")
-
         class FakeGdi:
             def __init__(self):
                 self.calls = []
@@ -663,7 +659,12 @@ class CanvasTest(unittest.TestCase):
         gp = FakeGdi()
         canvas = nature.GdipCanvas(gp, None)
         shape = nature.poly(((0, 0), (2, 0), (1, 2)))
-        with patch.object(nature, "array", return_value=RejectingBuffer()):
+        with patch.object(nature, "array", side_effect=OverflowError("không biểu diễn được")):
+            canvas.path(shape)
+        self.assertEqual(gp.calls, ["GdipCreatePath", "GdipAddPathPolygon"])
+        gp.calls.clear()
+        incompatible = type("IncompatibleBuffer", (), {"itemsize": ctypes.sizeof(ctypes.c_float) + 1})()
+        with patch.object(nature, "array", return_value=incompatible):
             canvas.path(shape)
         self.assertEqual(gp.calls, ["GdipCreatePath", "GdipAddPathPolygon"])
 
