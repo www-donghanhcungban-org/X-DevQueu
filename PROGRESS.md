@@ -9,6 +9,7 @@
 ## Làm đẹp widget taskbar
 
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
+- Đảo xa ở bờ biển có chuyển sáng và sườn núi có chiều sâu; xem GDI+, gate 135 test (3 bỏ qua), đã cài lại. Vây cá: đo xen kẽ biển 1920×48 không mask median trước/sau 9,0–9,2/9,2–11,7 ms; p95 27–29/24–30 ms.
 - Vây ngực cá heo và cá mập có chuyển sáng theo góc quay; xem GDI+ ba góc, kiểm 13 góc và các pha. Gate 135 test (3 bỏ qua), coverage 100%, đã cài lại; cần đo hiệu năng toàn cảnh.
 - Tối ưu phép chiếu lưới thú: 208 lưới giống chính xác; đo riêng median 81–84 xuống 60–61 ms, toàn cảnh thảo nguyên 3840×120 có mask trung vị 14–16 ms, p95 dao động 58–68 ms. Gate 135 test (3 bỏ qua), coverage 100%, đã cài lại.
 - Dựng cỏ bằng danh sách thay nối tuple: GDI+ trùng pixel 32 pha ở 1536×48, 3840×120. Đo Recorder riêng khi máy tải, median đồng cỏ 1,5–2,4 xuống 0,8–1,1 ms; thảo nguyên 2,2–2,7 xuống 1,0–1,5 ms. Gate 135 test (3 bỏ qua), đã cài lại.
