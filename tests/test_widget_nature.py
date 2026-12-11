@@ -175,6 +175,35 @@ class ShapesTest(unittest.TestCase):
                     self.assertGreater(max(y for _, y in points) - min(y for _, y in points), 0.1)
                     self.assertGreater(max(light for _, light in mesh) - min(light for _, light in mesh), 0.1)
 
+    def test_bird_head_and_neck_share_camera_at_all_angles(self):
+        for name, bird in nature.BIRDS.items():
+            for yaw in (0, math.pi / 2, math.pi):
+                for view in (-30, 28):
+                    with self.subTest(name=name, yaw=yaw, view=view), \
+                            patch.object(nature, "turning_trunk_mesh", wraps=nature.turning_trunk_mesh) as neck, \
+                            patch.object(nature, "turning_bird_head", wraps=nature.turning_bird_head) as head:
+                        nature.draw_turning_bird(nature.Recorder(), bird, 0.25, 0, view, yaw)
+                        neck.assert_called_once()
+                        self.assertEqual(neck.call_args.args[2:], (yaw, view))
+                        head.assert_called_once()
+                        self.assertEqual(head.call_args.args[3:], (yaw, view))
+                        shape = nature.turning_bird_head(*head.call_args.args)
+                        self.assertGreater(sum(cmd[0] == "M" for cmd in shape), 1)
+                        self.assertTrue(all(math.isfinite(value) for cmd in shape for value in cmd[1:]))
+
+    def test_bird_tail_has_raised_faces_and_turns_with_camera(self):
+        points = ((4, -3), (-15, -8), (-25, -5), (-28, 0), (-25, 5), (-15, 8), (4, 3))
+        views = []
+        for yaw in (0, math.pi / 4, math.pi / 2, 3 * math.pi / 4, math.pi):
+            with self.subTest(yaw=yaw):
+                faces = nature.bird_tail_mesh(points, -7, yaw, 28)
+                self.assertEqual(sum(cmd[0] == "M" for shape, _ in faces for cmd in shape), len(points))
+                self.assertTrue(all(math.isfinite(value) for shape, _ in faces for cmd in shape for value in cmd[1:]))
+                raised = nature.bird_camera(-7, 1.8, 0, yaw, 28)[:2]
+                self.assertTrue(any(cmd[1:] == raised for shape, _ in faces for cmd in shape if cmd[0] in ("M", "L")))
+                views.append(faces)
+        self.assertNotEqual(views[0], views[-1])
+
     def test_palm_fronds_project_two_rows_of_leaflets_in_all_directions(self):
         projections = []
         for i in range(8):
@@ -226,6 +255,18 @@ class ShapesTest(unittest.TestCase):
         self.assertEqual(sum(cmd[0] == "M" for shape, _ in mesh for cmd in shape), 15 * 4)
         self.assertTrue(all(math.isfinite(value) for shape, _ in mesh for cmd in shape for value in cmd[1:]))
         self.assertEqual(nature.coral_mesh(24, random.Random(7), 0), [])
+
+    def test_starfish_mesh_has_five_raised_arms_and_visible_edges(self):
+        for angle in (0, math.pi / 10, math.pi / 3):
+            with self.subTest(angle=angle):
+                outline, sides, faces = nature.starfish_mesh(angle)
+                self.assertEqual(sum(cmd[0] == "C" for cmd in outline), 30)
+                self.assertGreater(sum(cmd[0] == "M" for cmd in sides), 0)
+                self.assertEqual(sum(cmd[0] == "M" for shape, _ in faces for cmd in shape), 40)
+                self.assertGreater(len({light for _, light in faces}), 1)
+                self.assertTrue(all(math.isfinite(value) for shape in (outline, sides, *(p for p, _ in faces))
+                                    for cmd in shape for value in cmd[1:]))
+        self.assertNotEqual(nature.starfish_mesh(0), nature.starfish_mesh(math.pi / 10))
 
     def test_jelly_bell_mesh_changes_with_pulse(self):
         bell = nature.jelly_mesh(30, 26)
@@ -872,6 +913,23 @@ class RigTest(unittest.TestCase):
 
 
 class BeastTest(unittest.TestCase):
+    def test_seahorse_dorsal_fin_flutters_and_changes_depth_layer(self):
+        fin_shapes = []
+        for phase in (math.pi / 6, math.pi / 2):
+            fin, rays, depth = nature.seahorse_dorsal_fin(phase, 0)
+            fin_shapes.append(fin)
+            self.assertEqual(sum(command[0] == "M" for command in rays), 5)
+            canvas = nature.Recorder()
+            with patch.object(nature, "turning_trunk_mesh", wraps=nature.turning_trunk_mesh) as meshes:
+                nature.draw_seahorse(canvas, phase, (236, 170, 60), 0)
+                spine = meshes.call_args_list[0]
+                body = nature.turning_trunk_mesh(*spine.args)
+            body_shape = tuple(command for part, _ in body for command in part)
+            body_index = next(i for i, op in enumerate(canvas.ops) if op[0] == "fill" and op[1] == body_shape)
+            fin_index = next(i for i, op in enumerate(canvas.ops) if op[0] == "fill" and op[1] == fin)
+            self.assertEqual(fin_index > body_index, depth >= 0)
+        self.assertNotEqual(*fin_shapes)
+
     def test_seahorse_turns_fit_sprite(self):
         for turn in range(13):
             for phase in (0, math.pi / 2):
@@ -978,6 +1036,33 @@ class BeastTest(unittest.TestCase):
                                     points = zip(cmd[1::2], cmd[2::2])
                                 for x, y in points:
                                     self.assertTrue(left < x < right and top < y < bottom)
+
+    def test_hopper_limbs_keep_depth_before_projection(self):
+        colors = ((166, 130, 96), (234, 220, 200), (28, 22, 18))
+        for squirrel in (False, True):
+            for yaw in (0, math.pi / 2, math.pi):
+                with self.subTest(squirrel=squirrel, yaw=yaw), \
+                        patch.object(nature, "turning_trunk_mesh", wraps=nature.turning_trunk_mesh) as mesh:
+                    nature.draw_turning_hopper(nature.Recorder(), 0.5, 0.5, 0, 0, colors, squirrel, yaw)
+                    self.assertEqual(mesh.call_count, 5 if squirrel else 4)
+                    calls = [call for call in mesh.call_args_list if len(call.args[0]) == 3]
+                    self.assertEqual(len(calls), 4)
+                    spines = [call.args[0] for call in calls]
+                    self.assertEqual(sorted({point[2] for spine in spines for point in spine}), [-7, 7])
+                    self.assertTrue(all(len(spine) == 3 for spine in spines))
+                    self.assertTrue(all(call.args[2] == yaw for call in calls))
+
+    def test_squirrel_tail_swings_in_depth(self):
+        colors = ((166, 130, 96), (234, 220, 200), (28, 22, 18))
+        tips = []
+        for wave in (-1, 1):
+            with patch.object(nature, "turning_trunk_mesh", wraps=nature.turning_trunk_mesh) as mesh:
+                nature.draw_turning_hopper(nature.Recorder(), 1, 0, 0, wave, colors, True, math.pi / 4)
+                tail = mesh.call_args_list[0].args[0]
+                self.assertEqual(tail[0][2], 0)
+                tips.append(tail[-1][2])
+        self.assertLess(tips[0], 0)
+        self.assertGreater(tips[1], 0)
 
     def test_elephant_turn_preserves_trunk_tusks_and_fits_sprite(self):
         scene = nature.make_scene("savanna", 1000, 3)
@@ -1107,6 +1192,35 @@ class BeastTest(unittest.TestCase):
                     depths.append(mesh.call_args_list[3].args[0][-1][2])
             self.assertGreater(depths[0], 0)
             self.assertLess(depths[1], 0)
+
+    def test_stocky_ears_straddle_head_for_both_facing_directions(self):
+        ear_color = (1, 2, 3)
+        for kind in ("fox", "wolf", "bear", "boar", "lion", "cheetah"):
+            sp = nature.BEASTS[kind]
+            for yaw in (0, math.pi / 2, math.pi):
+                with self.subTest(kind=kind, yaw=yaw):
+                    meshes = []
+                    original = nature.turning_beast_mesh
+
+                    def capture(*args, **kwargs):
+                        result = original(*args, **kwargs)
+                        meshes.append(result)
+                        return result
+
+                    canvas = nature.Recorder()
+                    with patch.object(nature, "turning_beast_mesh", side_effect=capture):
+                        nature.draw_turning_stocky(canvas, sp, nature.beast_pose(sp, "walk", 0.25),
+                                                   {"ear": ear_color}, yaw)
+                    head = tuple(cmd for shape, _, _ in meshes[-1] for cmd in shape)
+                    head_index = next(i for i, op in enumerate(canvas.ops) if op[0] == "fill" and op[1] == head)
+                    ears = [i for i, op in enumerate(canvas.ops) if op[0] == "fill" and op[2][:3] == ear_color]
+                    self.assertEqual(len(ears), 2)
+                    self.assertLess(ears[0], head_index)
+                    self.assertGreater(ears[1], head_index)
+                    inner_color = nature.mix(ear_color, (213, 153, 143), 0.45)
+                    inner = [i for i, op in enumerate(canvas.ops) if op[0] == "fill" and op[2][:3] == inner_color]
+                    self.assertEqual(len(inner), 2 if yaw == math.pi / 2 else 1)
+                    self.assertGreater(inner[-1], head_index)
 
     def test_ungulate_tail_swings_in_depth_across_species(self):
         for kind in ("horse", "zebra", "deer", "gazelle", "giraffe", "sheep"):
@@ -1405,6 +1519,20 @@ class BirdAndSeaTest(unittest.TestCase):
                             for x, y in points:
                                 self.assertTrue(-100 < x < 100 and -70 < y < 70)
 
+    def test_turtle_flippers_have_visible_3d_faces_at_multiple_angles(self):
+        points = ((20, 5, 12), (14, 17, 22), (-16, 23, 40), (3.8, 4, 19))
+        meshes = []
+        for yaw in (0, math.pi / 4, math.pi / 2, 3 * math.pi / 4, math.pi):
+            with self.subTest(yaw=yaw):
+                faces = nature.turtle_flipper_mesh(points, yaw)
+                self.assertTrue(faces)
+                self.assertTrue(all(0.45 <= light <= 1.125 for _, light in faces))
+                self.assertTrue(all(math.isfinite(value) for shape, _ in faces for cmd in shape for value in cmd[1:]))
+                with patch.object(nature, "turtle_flipper_mesh", wraps=nature.turtle_flipper_mesh) as mesh:
+                    nature.draw_turning_turtle(nature.Recorder(), math.pi / 4, yaw)
+                    self.assertEqual(mesh.call_count, 4)
+                meshes.append(faces)
+        self.assertNotEqual(meshes[0], meshes[-1])
     def test_wader_wing_follows_rotation_and_peck(self):
         for kind, bird in nature.WADERS.items():
             wings = []
