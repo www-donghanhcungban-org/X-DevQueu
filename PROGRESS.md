@@ -15,7 +15,7 @@
 - Thùy sứa xoắn 3D; xem GDI+, kiểm 20 pha, cài lại. Gate 141 test (4 bỏ qua), Windows đạt.
 - Cây gần thêm nhánh 3D; xem GDI+, cài lại. Gate 141 test (4 bỏ qua), Windows đạt.
 - Lá rơi lật 3D, có hai mặt và gân; xem GDI+, kiểm 24 pha, cài lại. Gate 142 test (4 bỏ qua), Windows đạt.
-- Núi tuyết thảo nguyên có sườn sáng/tối; xem GDI+, cài lại.
+- Núi tuyết có sườn sáng/tối; xem GDI+, cài lại.
 - Voi có ngà 3D được vòi che, nếp vòi theo mặt và tai chuyển sáng; xem GDI+, kiểm vùng đệm, cài lại. Gate 145 test (4 bỏ qua), Windows đạt.
 - Mỏ và cánh mòng biển, choắt có chiều sâu, quay cùng đầu; xem GDI+, kiểm biên, cài lại. Gate 147 test (4 bỏ qua), Windows đạt.
 - Càng cua có lòng và ngón 3D, sắp lớp theo độ sâu; kiểm 300 tư thế. Gộp mặt kề: 100 ảnh GDI+ giống pixel; median 13,41 xuống 11,85 ms, cài lại. Gate 150 test (5 bỏ qua), Windows 3 test đạt.
@@ -33,6 +33,7 @@
 - Chim bay có đầu lưới elipsoid và cổ ống cùng camera; mắt dùng tọa độ chưa chiếu. Xem GDI+ 6 loài × 5 góc, preview trời 1920×48; cài lại. Gate 166 test (6 bỏ qua), coverage 100%, Windows 120 test cảnh và 4 GDI+ đạt. Cảnh trời median 9,58–10,61 → 9,44–10,18 ms, p95 49,69–50,82 → 50,62–52,94 ms.
 - Vây rùa có hai mặt, sống nổi và loại mặt khuất; xem GDI+ 5 góc × 4 pha, cài lại. Gate 167 test (6 bỏ qua), coverage 100%, Windows 121 test cảnh và 4 GDI+ đạt. Sprite median 4,82–5,05 → 5,23–5,38 ms (4 mẫu/lượt).
 - Đuôi chim bay có sống nổi, mặt lông và gân quay theo camera; xem GDI+ 6 loài × 5 góc, cài lại. Gate worktree 168 test (gồm test đốm báo), bản PR 167; mỗi bản bỏ qua 6 test, coverage 100%. Windows bản PR: 121 test cảnh và 4 GDI+ đạt. Trời 1920×48 median 5,87–6,82 → 5,77–6,57 ms, p95 30,0–33,12 → 31,29–33,75 ms.
+- Mắt và mảng mặt chim bám elipsoid và bị che theo camera; mắt cú hướng trước. Xem GDI+ 6 loài × 5 góc, cài lại. Gate bản PR 168 test (6 bỏ qua), coverage 100%, Windows 126 test đạt; trời 1920×48 median 7,63–7,85 → 7,49–8,71 ms.
 - PR #32 nháp.
 
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
@@ -43,12 +44,12 @@
 - Thu đệm cỏ: 32 pha giống pixel, giảm 14,56 xuống 13,15 MB. Gate 135 test (3 bỏ qua).
 - Trời có tia nắng; gate 135 test, coverage 100%.
 - Đồng bộ `origin/main`, giữ Actual Frequency; gate 135 test và Windows đạt. PR #32 nhắm main.
-- Vây manta chuyển sáng; xem GDI+, gate 135 test.
-- Biển có vệt sáng động; xem GDI+, gate 135 test, coverage 100%.
-- Mai rùa có đốm theo góc, vây có gân và chuyển sáng; xem GDI+, gate 134 test (3 bỏ qua). Cần đo hiệu năng.
+- Vây manta chuyển sáng; gate 135 test.
+- Biển có vệt sáng động; gate 135 test.
+- Mai rùa có đốm theo góc, vây có gân và chuyển sáng; gate 134 test.
 - Đồng cỏ có hoa, cây xa chuyển sáng; gate 133 test, Windows đạt.
-- Windows GDI+ kiểm lớp thú, lỗ khoét và màu biểu tượng qua sáu chuyển cảnh ở 900×48 và 1800×96; gate 132 test (3 bỏ qua Linux). Cần kiểm tương tác taskbar thật.
-- Thêm sao biển trong nền biển tĩnh; xem preview GDI+, đã cài lại.
+- Windows GDI+ kiểm lớp thú và biểu tượng qua sáu chuyển cảnh; gate 132 test. Cần kiểm tương tác taskbar thật.
+- Thêm sao biển ở nền biển; đã cài lại.
 - Taskbar 3840×120 hiện biểu tượng, CPU/RAM; DevqNature layered, transparent, no-activate. Chưa thử click hay DPI khác.
 - Cáo, sói, gấu, lợn rừng, báo và sư tử đã dùng 3D cả hai hướng; xem GDI+, kiểm giới hạn, cài lại.
 - Đã chỉnh ô kính và thanh tải; thêm mô hình có phối cảnh cho nhiều loài, cây, rong, san hô và nấm. Thêm bọt biển, dừa và hoa rừng; đã cài và khởi động widget.

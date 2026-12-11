@@ -204,6 +204,27 @@ class ShapesTest(unittest.TestCase):
                 views.append(faces)
         self.assertNotEqual(views[0], views[-1])
 
+    def test_bird_face_marks_follow_head_and_hide_behind_it(self):
+        def mark(side, yaw, offset=0.25, size=0.21):
+            return nature.bird_head_mark(40, -6, 12, offset, 0.1, size, side, yaw, 28)
+
+        self.assertTrue(mark(1, 0))
+        self.assertFalse(mark(-1, 0))
+        self.assertTrue(mark(-1, math.pi))
+        self.assertFalse(mark(1, math.pi))
+        # Cú có mắt hướng trước nên thấy cả hai mắt khi nhìn chính diện.
+        for side in (-1, 1):
+            eye_shape = mark(side, math.pi / 2, 0.8)
+            self.assertTrue(eye_shape)
+            self.assertTrue(all(math.isfinite(value) for cmd in eye_shape for value in cmd[1:]))
+        for yaw in (0, math.pi / 4, math.pi / 2, 3 * math.pi / 4, math.pi):
+            with self.subTest(yaw=yaw), patch.object(nature, "draw_wing"):
+                canvas = nature.Recorder()
+                nature.draw_turning_bird(canvas, nature.BIRDS["owl"], 0.25, 0, 28, yaw)
+                clips = [op[1] for op in canvas.ops if op[0] == "clip"]
+                self.assertEqual(len(clips), 1)
+                self.assertEqual(canvas.depth, 0)
+
     def test_palm_fronds_project_two_rows_of_leaflets_in_all_directions(self):
         projections = []
         for i in range(8):

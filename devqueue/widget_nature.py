@@ -1908,6 +1908,43 @@ def turning_bird_head(hx: float, hy: float, radius: float, yaw: float, view: flo
     return tuple(shape)
 
 
+@lru_cache(maxsize=4096)
+def bird_head_mark(hx: float, hy: float, radius: float, offset: float, height: float, size: float,
+                   side: int, yaw: float, view: float) -> tuple:
+    """Mảng màu trên elipsoid đầu, được cắt theo đường chân trời của mặt cong."""
+    u0 = math.asin(clamp(offset, -0.95, 0.95))
+    elevation = math.asin(clamp(height / (0.92 * math.cos(u0)), -0.95, 0.95))
+    v0 = elevation if side > 0 else math.pi - elevation
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    ce, se = math.cos(math.radians(view)), math.sin(math.radians(view))
+    vertices = []
+    for i in range(16):
+        angle = TAU * i / 16
+        u, v = u0 + size * 0.75 * math.cos(angle), v0 + size * 0.9 * math.sin(angle)
+        cu, su, cv, sv = math.cos(u), math.sin(u), math.cos(v), math.sin(v)
+        point = (hx + radius * su, -hy + radius * 0.92 * cu * sv, radius * 0.9 * cu * cv)
+        normal = (su, cu * sv / 0.92, cu * cv / 0.9)
+        x, h, z = point
+        depth = x * sy + z * cy
+        screen_x, screen_y = x * cy - z * sy, -h * ce + depth * se
+        distance = depth * ce + h * se
+        nx = normal[0] * cy - normal[2] * sy
+        nz = normal[0] * sy + normal[2] * cy
+        ny, nd = -normal[1] * ce + nz * se, nz * ce + normal[1] * se
+        visible = -nx * screen_x - ny * screen_y + nd * (450 - distance)
+        vertices.append((point, visible))
+    clipped = []
+    for previous, current in zip(vertices[-1:] + vertices[:-1], vertices):
+        a, av = previous
+        b, bv = current
+        if (av >= 0) != (bv >= 0):
+            t = av / (av - bv)
+            clipped.append(tuple(lerp(a[k], b[k], t) for k in range(3)))
+        if bv >= 0:
+            clipped.append(b)
+    return poly([bird_camera(*point, yaw, view)[:2] for point in clipped]) if len(clipped) >= 3 else ()
+
+
 def bird_beak_mesh(hx: float, hy: float, head_radius: float, beak: tuple, yaw: float, view: float) -> tuple:
     """Các mặt mỏ có thể tích, xếp từ xa đến gần trong cùng camera với đầu chim."""
     length, width, _, kind = beak
@@ -2024,14 +2061,21 @@ def draw_turning_bird(c: Canvas, sp: dict, phase: float, glide: float, view: flo
     if sp.get("crown"):
         crown = bird_camera(hx, -hy + sp["hr"] * 0.7, 0, yaw, view)
         c.oval(crown[0], crown[1], r * 0.7, r * 0.28, sp["crown"])
+    c.save()
+    c.clip(head_mesh)  # Lưới thô ở kích thước nhỏ luôn che phần mảng vượt biên.
     for side in (-1, 1):
-        ep = bird_camera(hx + sp["hr"] * 0.25, -hy + sp["hr"] * 0.1, side * sp["hr"] * 0.75, yaw, view)
-        if (side * math.cos(yaw)) > -0.15:
-            for feature, offset, size in (("cheek", -0.25, 0.55), ("face", 0.2, 0.6), ("disc", 0.35, 0.7)):
-                if sp.get(feature):
-                    patch = bird_camera(hx + sp["hr"] * offset, -hy, side * sp["hr"] * 0.72, yaw, view)
-                    c.oval(patch[0], patch[1], r * size, r * size, sp[feature])
-            eye(c, ep[0], ep[1], max(1.0, r * 0.18), sp["eye"])
+        for feature, offset, size in (("cheek", -0.25, 0.55), ("face", 0.2, 0.6), ("disc", 0.65, 0.7)):
+            if sp.get(feature):
+                mark = bird_head_mark(hx, hy, sp["hr"], offset, 0, size, side, yaw, view)
+                if mark:
+                    c.fill(mark, sp[feature])
+        eye_x = 0.8 if sp.get("disc") else 0.25  # cú nhìn về phía trước, đa số chim nhìn sang hai bên
+        for offset, height, size, color in ((eye_x, 0.1, 0.21, sp["eye"]), (eye_x, 0.1, 0.12, (5, 5, 8)),
+                                            (eye_x + 0.05, 0.16, 0.055, (255, 255, 255, 230))):
+            mark = bird_head_mark(hx, hy, sp["hr"], offset, height, size, side, yaw, view)
+            if mark:
+                c.fill(mark, color)
+    c.restore()
     if math.cos(yaw) >= 0:
         draw_beak()
     draw_wing(c, sp, plan, arm, hand, -far, view, root, yaw=yaw)
