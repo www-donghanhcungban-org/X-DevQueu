@@ -1012,14 +1012,26 @@ class BeastTest(unittest.TestCase):
                                 for x, y in points:
                                     self.assertTrue(left < x < right and top < y < bottom)
 
+    def test_elephant_tail_follows_phase_and_turn(self):
+        sp = nature.BEASTS["elephant"]
+        tails = []
+        for phase, yaw in ((0.25, 0), (0.75, 0), (0.25, math.pi / 2)):
+            canvas = nature.Recorder()
+            nature.draw_turning_elephant(canvas, sp, nature.beast_pose(sp, "walk", phase), None, yaw)
+            tails.append(canvas.ops[0][1])
+        self.assertTrue(all(tails))
+        self.assertNotEqual(tails[0], tails[1])
+        self.assertNotEqual(tails[0], tails[2])
+
     def test_elephant_tusks_are_layered_around_trunk_as_it_turns(self):
         sp = nature.BEASTS["elephant"]
         pose = nature.beast_pose(sp, "walk", 0.25)
         for yaw in (0, math.pi / 3, 2 * math.pi / 3, math.pi):
             with self.subTest(yaw=yaw), patch.object(nature, "turning_trunk_mesh", wraps=nature.turning_trunk_mesh) as mesh:
                 nature.draw_turning_elephant(nature.Recorder(), sp, pose, None, yaw)
-                self.assertEqual(mesh.call_count, 3)
-                far, trunk, near = (call.args[0] for call in mesh.call_args_list)
+                head_meshes = [call.args[0] for call in mesh.call_args_list if len(call.args[1]) >= 6]
+                self.assertEqual(len(head_meshes), 3)
+                far, trunk, near = head_meshes
                 self.assertLess(far[0][2] * math.cos(yaw), 0)
                 self.assertEqual(trunk[0][2], 0)
                 self.assertGreater(near[0][2] * math.cos(yaw), 0)

@@ -2921,9 +2921,16 @@ def draw_turning_elephant(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
         legs.append((pp[2], (end, z * math.cos(yaw) < -radius * 0.12, pp[:2], pk[:2], pf[:2], pt[:2], phi)))
     legs.sort(key=lambda item: item[0])
     root = tf(sp["tail_root"])
-    tail = [project((root[0] + dx, root[1] + dy))[:2] for dx, dy in ((0, 0), (-8, 14), (-12, 26))]
-    c.stroke(blob(tail, closed=False), col["back"], 2.5)
-    c.oval(*tail[-1], 2.2, 4, shade(col["back"], -0.2))
+    sway = 4 * math.sin(TAU * pose["phase"]) * pose["speed"]
+    tail = tuple((root[0] + dx, root[1] + dy, sway * part) for dx, dy, part in
+                 ((0, 0, 0), (-5, 9, 0.35), (-10, 20, 0.75), (-13, 28, 1)))
+    for points, widths, color in ((tail, (3, 2.7, 2, 1), col["back"]),
+                                  ((tail[-2], tail[-1], (tail[-1][0] - 2, tail[-1][1] + 5, sway * 1.1)),
+                                   (1.5, 5, 0.3), shade(col["back"], -0.25))):
+        mesh = turning_trunk_mesh(points, widths, yaw)
+        c.fill(tuple(cmd for shape, _ in mesh for cmd in shape), color)
+        for shape, light in mesh:
+            c.fill(shape, shade(color, (0.45 - light) * 0.25))
     for _, leg in legs[:2]:
         draw_leg(c, sp, col, *leg)
     mesh = turning_beast_mesh(body, yaw, "")
