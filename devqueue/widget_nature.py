@@ -47,9 +47,14 @@ def lerp(a: float, b: float, k: float) -> float:
     return a + (b - a) * k
 
 
-def mix(c1: tuple, c2: tuple, k: float) -> tuple:
-    """Trộn màu; giữ kênh alpha của `c1` nếu `c2` không có."""
+@lru_cache(maxsize=8192)
+def _mix_cached(c1: tuple, c2: tuple, k: float) -> tuple:
     return tuple(round(lerp(a, b, k)) for a, b in zip(c1, c2)) + tuple(c1[len(c2):])
+
+
+def mix(c1: tuple, c2: tuple, k: float) -> tuple:
+    """Trộn màu; giữ alpha và tái dùng những màu lặp lại trong ảnh sprite."""
+    return _mix_cached(tuple(c1), tuple(c2), k)
 
 
 def shade(color: tuple, k: float) -> tuple:

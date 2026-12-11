@@ -574,6 +574,19 @@ class ShapesTest(unittest.TestCase):
         self.assertEqual(nature.argb((0, 0, 255, 128)), 0x800000FF)
         self.assertEqual(nature.argb((300, -5, 0, 999)), 0xFFFF0000)
 
+    def test_colour_mix_cache_preserves_inputs_and_is_bounded(self):
+        nature._mix_cached.cache_clear()
+        a, b = [0, 20, 40, 70], [100, 120, 140]
+        self.assertEqual(nature.mix(a, b, 0.5), (50, 70, 90, 70))
+        self.assertEqual(nature.mix(tuple(a), tuple(b), 0.5), (50, 70, 90, 70))
+        self.assertEqual(nature._mix_cached.cache_info().hits, 1)
+        a[0] = 50
+        self.assertEqual(nature.mix(a, b, 0.5), (75, 70, 90, 70))
+        self.assertEqual(nature.mix(a, b, 0.25), (62, 45, 65, 70))
+        for i in range(8200):
+            nature.mix((i, 0, 0), (0, 0, 0), 0.5)
+        self.assertEqual(nature._mix_cached.cache_info().currsize, 8192)
+
     def test_blob_open_and_closed(self):
         closed = nature.blob([(0, 0), (10, 0), (10, 10)])
         self.assertEqual(closed[0], ("M", 0, 0))
