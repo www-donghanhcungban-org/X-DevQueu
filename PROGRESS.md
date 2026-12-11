@@ -9,6 +9,7 @@
 ## Làm đẹp widget taskbar
 
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
+- Bầu trời có tia nắng trong nền đệm; xem GDI+, đã cài lại. Gate 135 test (3 bỏ qua), coverage nhánh 100%.
 - Đồng bộ `origin/main`: ba hàm đọc CPU/RAM/giao diện trùng bản sửa; giữ Actual Frequency và test tương ứng. Windows 15 test widget + 1 test GDI+ đạt; gate 135 test (3 bỏ qua Linux). PR #32 đã chuyển base sang main; CI đang chạy.
 - Manta có vây chuyển sáng theo bốn đoạn, xem ba góc GDI+, đã cài lại. Gate 135 test (3 bỏ qua), coverage 100%; đo đơn 1920×48 khi máy tải, median trước/sau 36,1/35,8 ms, p95 98/92 ms, cần đo lại.
 - Biển thêm vệt sáng chuyển động, gộp theo độ sáng; xem GDI+, đã cài lại. Gate 135 test (3 bỏ qua), coverage 100%; đo xen kẽ 1920×48 khi máy tải: median trước/sau 34–35/33–34 ms, p95 91–93/94–98 ms; cần đo lại.
@@ -25,7 +26,6 @@
 - Cáo, sói, gấu, lợn rừng, báo săn đã dùng 3D ở cả hai hướng; xem ảnh GDI+, kiểm giới hạn và cài lại. Sư tử đã có bờm 3D và dùng mô hình quay ở mọi hướng; xem GDI+, gate 129 test (2 bỏ qua), đã cài lại.
 - Nhánh `feat/tiep-tuc-3d`: cua có mai 3D với đốm sáng, chân theo chiều sâu, càng và xoay nhẹ; đã xem ba góc và cài lại. Cá ngựa 3D: đầu cùng camera và nối cổ, vạch theo hướng; đã xem ba góc GDI+, còn cách điệu. Dựng lệnh Recorder sau làm nóng: 0,11 ms/lần; chưa đo khung hình Windows. Gate xanh: 128 test, 2 bỏ qua. Đã xem GDI+ cảnh bờ biển và ba góc cua; còn cần kiểm trên taskbar Windows và tiếp tục các phần 3D bên dưới.
 - Đã chỉnh ô kính và thanh tải; thêm mô hình có phối cảnh cho nhiều loài, cây, rong, san hô và nấm. Thêm bọt biển, dừa và hoa rừng; đã cài và khởi động widget.
-- Hươu cao cổ quay với cổ ống thuôn theo trục, đầu, sừng, chân và hoa văn chiếu cùng góc; xem ảnh GDI+ ba góc và hai dáng, kiểm các dáng và giới hạn ảnh đệm. Hai hướng ngang đã chuyển sang 3D; hoa văn còn cách điệu.
 - Voi quay với thân, đầu, bốn chân, hai tai, ngà tùy chọn và vòi uốn dạng ống theo cùng camera. Đã xem ảnh GDI+ ba góc, hai dáng và kiểm giới hạn qua tư thế bước và cúi; hai hướng ngang đã chuyển sang 3D.
 - Thỏ và sóc dùng một mô hình thân, cổ, tai, bốn chân và đuôi ở mọi góc; thêm mặt trong tai thỏ, dùng chung ảnh đệm cho các con cùng màu và tầng xa. Đã xem ảnh GDI+ ba góc và kiểm giới hạn khi nghỉ, nhảy; hình còn cách điệu.
 - Kiểm tra: gate xanh, 126 test đạt, 2 test Windows bị bỏ qua; coverage nhánh 100%; lint cục bộ thiếu ruff. Đã xem preview sáu cảnh và nhiều góc các loài, kiểm giới hạn sprite; Computer Use lỗi native pipe nên chưa quan sát trực tiếp trên taskbar.
