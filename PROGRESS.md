@@ -21,7 +21,8 @@
 - Càng cua có lòng và ngón 3D, xoay cùng mai, sắp lớp theo độ sâu; mở rộng sprite, kiểm 300 tư thế. Gộp mặt kề đồng màu: 100 ảnh GDI+ giống pixel ở bốn tỷ lệ; vẽ riêng median 13,41 xuống 11,85 ms (100 mẫu, máy tải), cài lại. Hai lượt toàn cảnh dao động. Gate 150 test (5 bỏ qua), Windows 3 test đạt.
 - Đuôi sáu loài ăn cỏ quay, lắc 3D; lưới vằn ngựa vằn mịn hơn. Xem GDI+ bốn góc, kiểm tư thế, cài lại. Thảo nguyên 3840×120 mask median trước/sau 8,88/9,40 và 8,78/9,57 ms (60 khung/lượt). Gate 151 test (5 bỏ qua), coverage 100%, Windows 3 test đạt.
 - Hoa văn hươu cao cổ thành các mảng liên tục trên thân và cổ; gộp mặt kề cùng màu. Xem GDI+ nhiều góc; 52 ảnh gộp/trước gộp trùng pixel, cài lại. Thảo nguyên 3840×120 mask median 9,67/9,49 và 10,08/9,45 ms; p95 26,09/26,92 và 26,02/28,02 ms. Gate 153 test (6 bỏ qua), coverage 100%, Windows 4 test đạt.
-- Bọt mép sóng bờ biển có nhiều mảng mờ; xem GDI+, cài lại. 3840×120 mask median/p95 trước/sau 11,90/26,83–12,08/27,76 ms (60 mẫu). Gate 153 test (6 bỏ qua), Windows 4 test, coverage 100%.
+- Bọt mép sóng bờ biển có nhiều mảng mờ; xem GDI+, cài lại. 3840×120 mask median/p95 trước/sau 11,90/26,83–12,08/27,76 ms (60 mẫu).
+- Mây nền trời có múi sáng tối; xem GDI+ 900×120, cài lại. Dựng nền 3840×120 median 7,9/20,1 ms (6 mẫu). Gate 153 test (6 bỏ qua), Windows 4 test, coverage 100%.
 - Vỏ sò biển có bản lề, gờ tỏa và bóng; xem GDI+, cài lại.
 - Núi đồng cỏ có sườn sáng tối dưới tuyết; xem GDI+, cài lại. PR #32 nháp; kiểm CI khi cập nhật.
 
@@ -40,7 +41,6 @@
 - Đồng cỏ có hoa, cây xa chuyển sáng; bỏ mã thú cũ. Gate 133 test (3 bỏ qua), GDI+ Windows đạt.
 - Windows GDI+ kiểm lớp thú, lỗ khoét và màu biểu tượng qua sáu chuyển cảnh ở 900×48 và 1800×96; gate 132 test (3 bỏ qua Linux). Cần kiểm tương tác taskbar thật.
 - Thêm sao biển có bóng và chuyển sắc trong nền biển tĩnh; xem preview GDI+, đã cài lại. Đo xen kẽ sứa trước/sau: median 37–38 ms, p95 102–106 ms khi máy tải cao; cần đo lại khi ổn định.
-- Sứa có xúc tu theo chiều sâu; xem GDI+, kiểm 20 pha.
 - Taskbar thực 3840×120 hiện biểu tượng và ô CPU/RAM; DevqNature có cờ layered, transparent, no-activate. Chưa thử click hay DPI khác.
 - Cáo, sói, gấu, lợn rừng, báo săn đã dùng 3D ở cả hai hướng; xem ảnh GDI+, kiểm giới hạn và cài lại. Sư tử đã có bờm 3D và dùng mô hình quay ở mọi hướng; xem GDI+, gate 129 test (2 bỏ qua), đã cài lại.
 - Đã chỉnh ô kính và thanh tải; thêm mô hình có phối cảnh cho nhiều loài, cây, rong, san hô và nấm. Thêm bọt biển, dừa và hoa rừng; đã cài và khởi động widget.

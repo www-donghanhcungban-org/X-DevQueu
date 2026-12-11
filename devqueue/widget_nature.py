@@ -4646,8 +4646,16 @@ class Sky(Scene):
         c.oval(sx, 22, 8, 8, (255, 255, 246))
         for i in range(int(w / 50) + 2):
             x = i * 50 + rng.uniform(-20, 20)
-            c.fill(cloud_shape(x - 30, 102, rng.uniform(60, 110), rng.uniform(10, 16), rng),
-                   Linear(0, 84, 0, 102, ((0, (255, 255, 255, 230)), (1, (214, 224, 240, 240)))))
+            cloud = cloud_shape(x - 30, 102, rng.uniform(60, 110), rng.uniform(10, 16), rng)
+            c.fill(cloud, Linear(0, 84, 0, 102, ((0, (255, 255, 255, 230)), (1, (214, 224, 240, 240)))))
+            # Những múi mây có bóng phía dưới và đỉnh sáng; cắt theo đường viền chung.
+            c.save()
+            c.clip(cloud)
+            c.fill(ellipses((px, py + ry * 0.45, rx * 0.9, ry * 0.7) for _, px, py, rx, ry in cloud[:-1]),
+                   (142, 167, 200, 35))
+            c.fill(ellipses((px - rx * 0.15, py - ry * 0.28, rx * 0.65, ry * 0.48)
+                            for _, px, py, rx, ry in cloud[:-1]), (255, 255, 255, 45))
+            c.restore()
 
     def tick(self, dt):
         for cloud in self.clouds:
