@@ -501,6 +501,21 @@ class ShapesTest(unittest.TestCase):
         self.assertNotEqual(nature.fish_pectoral_fins(depth, 0, math.pi / 2),
                             nature.fish_pectoral_fins(depth, math.pi / 2, math.pi / 2))
 
+    def test_median_fins_keep_volume_and_follow_bending(self):
+        for dorsal in (False, True):
+            for phase in (0, math.pi / 2, math.pi, 3 * math.pi / 2):
+                for step in range(13):
+                    yaw = step * math.pi / 12
+                    with self.subTest(dorsal=dorsal, phase=phase, yaw=yaw):
+                        faces = nature.fish_median_fin_mesh(23, phase, yaw, dorsal)
+                        self.assertTrue(faces)
+                        self.assertTrue(all(0.4 <= light <= 1.1 for _, light in faces))
+                        xs = [cmd[1] for shape, _ in faces for cmd in shape if len(cmd) >= 3]
+                        self.assertGreater(max(xs) - min(xs), 0.5)
+                        self.assertTrue(all(math.isfinite(v) for shape, _ in faces for cmd in shape for v in cmd[1:]))
+            self.assertNotEqual(nature.fish_median_fin_mesh(23, 0, math.pi / 2, dorsal),
+                                nature.fish_median_fin_mesh(23, math.pi / 2, math.pi / 2, dorsal))
+
     def test_turning_fish_fins_and_snout_fit_sprite(self):
         scene = nature.make_scene("ocean", 1000, 3)
         for kind, sp in nature.FISH.items():
@@ -577,6 +592,24 @@ class ShapesTest(unittest.TestCase):
         self.assertLess(nature.pitch(-5, 10, 1), 0)
         self.assertGreater(nature.pitch(-5, 10, -1), 0)
         self.assertEqual(nature.pitch(-100, 1, 1, limit=20), -20)
+
+    def test_negative_phase_wraps_to_same_frame_as_positive_phase(self):
+        for value in (-1.9, -0.52, -0.01, 0.01, 0.49, 0.99):
+            with self.subTest(value=value):
+                self.assertEqual(nature.quant(value, 16, 1.0), nature.quant(value + 1.0, 16, 1.0))
+        self.assertEqual(nature.quant(-0.01, 16, 1.0), 15)
+
+    def test_flock_wing_frames_cross_phase_boundary_in_order(self):
+        scene = nature.make_scene("sky", 1000, 3)
+        flock = nature.Flock(scene, "goose", 0, 1, 20, 40, 20)
+        flock.members = [(0, 0, 0.125)]
+        frames = []
+        for phase in (0.1249, 0.1251):
+            flock.phase = phase
+            canvas = Sprites()
+            flock.draw(canvas)
+            frames.append(canvas.sprites[0][1][0])
+        self.assertEqual(frames, [15, 0])
 
 
 class CanvasTest(unittest.TestCase):
@@ -1626,6 +1659,19 @@ class BeastTest(unittest.TestCase):
         self.assertEqual(len(set(meshes)), len(meshes))
         self.assertNotEqual(meshes[0], nature.turning_paw_mesh((8, 0, 6), width, 0))
 
+    def test_bear_front_and_hind_feet_share_3d_projection(self):
+        sp = nature.BEASTS["bear"]
+        for yaw in (0, math.pi / 4, math.pi / 2, 3 * math.pi / 4, math.pi):
+            for phase in (0.25, 0.75):
+                with self.subTest(yaw=yaw, phase=phase), \
+                        patch.object(nature, "draw_leg", wraps=nature.draw_leg) as legs, \
+                        patch.object(nature, "turning_paw_mesh", wraps=nature.turning_paw_mesh) as paws:
+                    nature.draw_turning_stocky(nature.Recorder(), sp, nature.beast_pose(sp, "walk", phase), None, yaw)
+                    self.assertEqual(len(legs.call_args_list), 4)
+                    self.assertEqual([call.args[0] for call in paws.call_args_list],
+                                     [call.kwargs["rig"][0][3] for call in legs.call_args_list])
+                    self.assertTrue(all(call.args[2] == yaw for call in paws.call_args_list))
+
     def test_elephant_tail_follows_phase_and_turn(self):
         sp = nature.BEASTS["elephant"]
         tails = []
@@ -2444,6 +2490,36 @@ class BirdAndSeaTest(unittest.TestCase):
                 bird.draw(c)
                 self.assertTrue(all(isinstance(sprite[1], tuple) and sprite[1][-1] == round((1 - face) * 6)
                                     for sprite in c.sprites))
+
+    def test_gliding_birds_share_frame_only_when_phase_is_invisible(self):
+        scene = nature.make_scene("sky", 1000, 3)
+        bird = nature.Flyer(scene, "eagle", 0, 30, 40, 20)
+        for glide, expected in ((1.0, (0, 0)), (0.75, (4, 12))):
+            keys = []
+            for phase in (0.25, 0.75):
+                bird.glide, bird.phase = glide, phase
+                canvas = Sprites()
+                bird.draw(canvas)
+                keys.append(canvas.sprites[0][1][0])
+            self.assertEqual(tuple(keys), expected)
+
+        def single_precision(value):
+            if isinstance(value, float):
+                return ctypes.c_float(value).value
+            if isinstance(value, (list, tuple)):
+                return tuple(single_precision(item) for item in value)
+            return value
+
+        for kind, sp in nature.BIRDS.items():
+            for view in (-30, 28):
+                for yaw in (0, math.pi / 2, math.pi):
+                    baseline = nature.Recorder()
+                    nature.draw_turning_bird(baseline, sp, 0, 1, view, yaw)
+                    for phase in (0.25, 0.5, 0.75):
+                        with self.subTest(kind=kind, view=view, yaw=yaw, phase=phase):
+                            canvas = nature.Recorder()
+                            nature.draw_turning_bird(canvas, sp, phase, 1, view, yaw)
+                            self.assertEqual(single_precision(canvas.ops), single_precision(baseline.ops))
 
     def test_flyers_share_compatible_sprite_owner(self):
         scene = nature.make_scene("sky", 1000, 3)

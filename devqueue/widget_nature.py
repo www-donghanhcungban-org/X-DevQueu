@@ -400,7 +400,7 @@ def place(c: Canvas, x: float, y: float, size: float, face: float = 1.0, angle: 
 
 def quant(value: float, steps: int, period: float = TAU) -> int:
     """Lượng tử hoá pha để tái dùng ảnh đệm: số bước trong một chu kỳ."""
-    return int(value / period * steps) % steps
+    return math.floor(value / period * steps) % steps
 
 
 def pitch(vy: float, vx: float, face: float, limit: float = 25.0) -> float:
@@ -923,6 +923,48 @@ def fish_pectoral_fins(depth: float, phase: float, yaw: float) -> tuple:
     return tuple(fins)
 
 
+@lru_cache(maxsize=512)
+def fish_median_fin_mesh(depth: float, phase: float, yaw: float, dorsal: bool) -> tuple:
+    """Hai mặt vây lưng hoặc vây bụng, có sống nổi và uốn cùng thân cá."""
+    if dorsal:
+        outline = ((-30, -depth * 0.6), (-14, -depth * 1.25),
+                   (8, -depth * 1.3), (20, -depth * 0.75))
+        center = (-5, -depth * 0.97)
+    else:
+        outline = ((-31, depth * 0.42), (-17, depth * 1.16), (-4, depth * 0.8))
+        center = (-17, depth * 0.78)
+    # Lấy mẫu chính đường Catmull-Rom được dùng cho viền vây cũ.
+    rim = []
+    for i, p1 in enumerate(outline):
+        p0, p2, p3 = outline[i - 1], outline[(i + 1) % len(outline)], outline[(i + 2) % len(outline)]
+        for step in range(4):
+            t = step / 4
+            rim.append(tuple(0.5 * ((2 * p1[k]) + (-p0[k] + p2[k]) * t +
+                                    (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t * t +
+                                    (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t * t * t)
+                             for k in range(2)))
+    faces = []
+    for side in (-1, 1):
+        ridge = (center[0], center[1], side * min(2.0, depth * 0.08))
+        outward = fish_turn_point((0, 0, side), yaw)
+        for a, b in zip(rim, rim[1:] + rim[:1]):
+            vertices = [fish_turn_point(fish_deform(p, phase), yaw)
+                        for p in (ridge, (a[0], a[1], 0), (b[0], b[1], 0))]
+            u = tuple(vertices[1][i] - vertices[0][i] for i in range(3))
+            v = tuple(vertices[2][i] - vertices[0][i] for i in range(3))
+            normal = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+            if sum(normal[i] * outward[i] for i in range(3)) < 0:
+                normal = tuple(-value for value in normal)
+            middle = tuple(sum(p[i] for p in vertices) / 3 for i in range(3))
+            if normal[0] * -middle[0] + normal[1] * -middle[1] + normal[2] * (220 - middle[2]) <= 0:
+                continue
+            length = math.sqrt(sum(value * value for value in normal)) or 1
+            light = round(clamp(0.8 + (-0.3 * normal[0] - 0.6 * normal[1] + 0.7 * normal[2]) / length * 0.25,
+                                0.45, 1.1) * 8) / 8
+            faces.append((middle[2], poly([fish_project(p) for p in vertices]), light))
+    return tuple(merge_mesh_faces(faces))
+
+
 def draw_turning_fish(c: Canvas, sp: dict, phase: float, yaw: float, detail: bool = True) -> None:
     """Vẽ cá lúc quay bằng cùng camera cho thân, vây và mắt hai bên."""
     d, pattern = sp["depth"] * 50, sp.get("pattern", "")
@@ -942,6 +984,10 @@ def draw_turning_fish(c: Canvas, sp: dict, phase: float, yaw: float, detail: boo
             c.stroke(poly(ray, False), fade(shade(sp.get("tail_color", sp["fin"]), -0.45), 130), 0.65)
         c.fill(projected(((-30, -d * 0.6, 0), (-14, -d * 1.25, 0), (8, -d * 1.3, 0), (20, -d * 0.75, 0))), sp["fin"])
         c.fill(projected(((-31, d * 0.42, 0), (-17, d * 1.16, 0), (-4, d * 0.8, 0))), shade(sp["fin"], -0.12))
+        for dorsal in (True, False):
+            color = sp["fin"] if dorsal else shade(sp["fin"], -0.12)
+            for shape, light in fish_median_fin_mesh(d, phase, yaw, dorsal):
+                c.fill(shape, shade(color, light - 1))
         far_fin, near_fin = fish_pectoral_fins(d, phase, yaw)
         c.fill(far_fin, fade(sp["fin"], 190))
     mesh = turning_fish_mesh(d, yaw, pattern, 16, 12, phase) if detail else turning_fish_mesh(d, yaw, "", 8, 8, phase)
@@ -2489,6 +2535,8 @@ class Flyer(Mover):
 
     def draw(self, c):
         q, g = quant(self.phase, 16, 1.0), round(self.glide * 4) / 4
+        if g == 1:
+            q = 0  # Khi lượn hoàn toàn, hình không còn phụ thuộc pha vỗ cánh.
         turn = round((1 - clamp(self.face, -1, 1)) * 6)
         c.sprite(self.look, (q, g, turn), lambda k: draw_turning_bird(k, self.sp, q / 16, g, self.view, turn * math.pi / 12),
                  turning_bird_bounds(self.sp, turn), self.x, self.y, self.size, 1.0, self.angle)
@@ -2915,7 +2963,7 @@ def draw_leg(c: Canvas, sp: dict, col: dict, end: str, far: bool, pivot, knee, f
         back = (heel[0] - math.sin(a) * h * 0.5, heel[1] - math.cos(a) * h * 0.5)
         c.fill(poly([front, toe, heel, back]), Linear(front[0], front[1], toe[0], toe[1],
                                                        ((0, shade(hoof, 0.18)), (1, hoof))))
-    elif kind == "paw" and rig is not None:
+    elif kind in ("paw", "sole") and rig is not None:
         for face, light in turning_paw_mesh(points[3], leg["w"][4], yaw):
             c.fill(face, shade(lower, (0.45 - light) * 0.3))
     elif kind == "pad":
