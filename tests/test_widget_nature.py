@@ -366,6 +366,22 @@ class ShapesTest(unittest.TestCase):
             self.assertNotEqual(a, b)
             self.assertIn("body", {material for _, _, material in a})
 
+    def test_fish_tail_mesh_has_depth_through_the_turn(self):
+        for kind in ("round", "fork", "lunate"):
+            poses = []
+            for phase in (0, math.pi / 2, math.pi, 3 * math.pi / 2):
+                for step in range(13):
+                    yaw = step * math.pi / 12
+                    with self.subTest(kind=kind, phase=phase, yaw=yaw):
+                        faces = nature.turning_fish_tail_mesh(kind, 23, phase, yaw)
+                        self.assertTrue(faces)
+                        for shape, light in faces:
+                            self.assertTrue(0.4 <= light <= 1.1)
+                            self.assertTrue(all(math.isfinite(value) for cmd in shape for value in cmd[1:]))
+                    poses.append(faces)
+            self.assertNotEqual(poses[0], poses[6])
+            self.assertNotEqual(poses[0], poses[13])
+
     def test_pectoral_fins_are_paired_and_occluded_by_body(self):
         sp = nature.FISH["clown"]
         depth = sp["depth"] * 50

@@ -842,6 +842,34 @@ def turning_fish_tail(kind: str, depth: float, phase: float) -> tuple:
     return tuple((-34 + dx * ca, y, offset + dx * sa) for dx, y in points)
 
 
+@lru_cache(maxsize=512)
+def turning_fish_tail_mesh(kind: str, depth: float, phase: float, yaw: float) -> tuple:
+    """Hai mặt vây đuôi có sống nổi và cùng tiếp tuyến với cuống."""
+    points = turning_fish_tail(kind, depth, phase)
+    offset, slope = fish_bend(-34, phase)
+    ca = 1 / math.sqrt(1 + slope * slope)
+    sa = slope * ca
+    faces = []
+    for side in (-1, 1):
+        ridge = (-34 - 8 * ca - side * 1.2 * sa, 0, offset - 8 * sa + side * 1.2 * ca)
+        outward = fish_turn_point((-side * sa, 0, side * ca), yaw)
+        for a, b in zip(points, points[1:] + points[:1]):
+            vertices = [fish_turn_point(p, yaw) for p in (ridge, a, b)]
+            u = tuple(vertices[1][i] - vertices[0][i] for i in range(3))
+            v = tuple(vertices[2][i] - vertices[0][i] for i in range(3))
+            normal = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+            if sum(normal[i] * outward[i] for i in range(3)) < 0:
+                normal = tuple(-value for value in normal)
+            center = tuple(sum(p[i] for p in vertices) / 3 for i in range(3))
+            if normal[0] * -center[0] + normal[1] * -center[1] + normal[2] * (220 - center[2]) <= 0:
+                continue
+            length = math.sqrt(sum(value * value for value in normal)) or 1
+            light = round(clamp(0.8 + (-0.3 * normal[0] - 0.6 * normal[1] + 0.7 * normal[2]) / length * 0.25,
+                                0.45, 1.1) * 8) / 8
+            faces.append((center[2], poly([fish_project(p) for p in vertices]), light))
+    return tuple(merge_mesh_faces(faces))
+
+
 def fish_pectoral_fins(depth: float, phase: float, yaw: float) -> tuple:
     """Hai vây ngực đã chiếu, theo thứ tự phía xa rồi phía gần camera."""
     offset, slope = fish_bend(24, phase)
@@ -867,6 +895,8 @@ def draw_turning_fish(c: Canvas, sp: dict, phase: float, yaw: float, detail: boo
     tail = turning_fish_tail(sp["tail"], d, phase)
     c.fill(blob([fish_project(fish_turn_point(point, yaw)) for point in tail]), sp.get("tail_color", sp["fin"]))
     if detail:
+        for shape, light in turning_fish_tail_mesh(sp["tail"], d, phase, yaw):
+            c.fill(shape, shade(sp.get("tail_color", sp["fin"]), light - 1))
         # Tia vây bám vào cuống và theo nhịp quẫy trong cùng hệ chiếu 3D.
         for endpoint in (tail[1], tail[-2]):
             root = (-34, 0, fish_bend(-34, phase)[0])

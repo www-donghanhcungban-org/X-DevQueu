@@ -27,7 +27,7 @@ Cả taskbar thành một cảnh thiên nhiên tràn viền: cá bơi, chim bay,
 - Cá heo và cá mập dùng lưới thân, vây và đuôi cùng hệ chiếu ở mọi hướng; vây ngực có hai mặt, nghiêng theo nhịp bơi và xếp lớp theo chiều sâu. Vây đuôi có hai mặt và xoay theo tiếp tuyến thân: cá heo gập dọc, cá mập quẫy ngang; cá mập có khe mang và chót vây đen.
 - Cá ngựa có vây lưng xoay quanh gốc trong không gian; các tia vây cùng chuyển động và đổi lớp trước hoặc sau thân.
 - Sao biển nằm trên đáy cát có mặt nổi năm tay, cạnh dày và ánh sáng thay đổi theo hướng.
-- Cá riêng lẻ dùng cùng lưới 3D ở mọi góc; phần sau thân uốn theo nhịp, đuôi nối theo tiếp tuyến, hoa văn và vây bám theo thân. Đàn cá mòi cũng uốn trong phối cảnh với số mặt phù hợp kích thước nhỏ.
+- Cá riêng lẻ dùng cùng lưới 3D ở mọi góc; phần sau thân uốn theo nhịp, đuôi nối theo tiếp tuyến với hai mặt và sống nổi, hoa văn và vây bám theo thân. Đàn cá mòi cũng uốn trong phối cảnh với số mặt phù hợp kích thước nhỏ.
 - Cá đuối manta dùng cùng mô hình thân và vây cho toàn bộ góc quay; vây chia hai đoạn vỗ lệch nhịp và được sắp theo độ sâu.
 - Gấu, lợn rừng, cáo và sói dùng thân, đầu, đuôi và bốn chân phối cảnh ở mọi hướng; gấu có tai tròn, lợn rừng có nanh.
 - Sư tử và báo săn dùng mô hình phối cảnh ở mọi hướng; sư tử có bờm, báo có đốm bám mặt lưới và vệt mặt.
