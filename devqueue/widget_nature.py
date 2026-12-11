@@ -5877,7 +5877,8 @@ def gdiplus():  # pragma: no cover - chỉ có trên Windows
     gp = ctypes.windll.gdiplus
     P, I, F, UI, W = ctypes.c_void_p, ctypes.c_int, ctypes.c_float, ctypes.c_uint, ctypes.c_wchar_p
     signatures = {
-        "GdiplusStartup": [P, P, P], "GdiplusShutdown": [P], "GdipCreatePath": [I, P], "GdipDeletePath": [P],
+        "GdiplusStartup": [P, P, P], "GdiplusShutdown": [P], "GdipCreatePath": [I, P],
+        "GdipCreatePath2": [P, P, I, I, P], "GdipDeletePath": [P],
         "GdipStartPathFigure": [P], "GdipClosePathFigure": [P], "GdipAddPathLine": [P, F, F, F, F],
         "GdipAddPathLine2": [P, P, I], "GdipAddPathPolygon": [P, P, I],
         "GdipAddPathBezier": [P, F, F, F, F, F, F, F, F], "GdipAddPathEllipse": [P, F, F, F, F],
@@ -6026,6 +6027,30 @@ class GdipCanvas(Canvas):  # pragma: no cover - chỉ có trên Windows
 
     def path(self, shape):
         gp, ct = self.gp, self.ctypes
+        # Nhiều mặt đa giác kín thường được gộp vào một shape; gửi toàn bộ trong một lần.
+        points, types, count = [], [], 0
+        for cmd in shape:
+            op = cmd[0]
+            if op == "M" and count == 0:
+                points.extend(cmd[1:3])
+                types.append(0)  # PathPointTypeStart
+                count = 1
+            elif op == "L" and count:
+                points.extend(cmd[1:3])
+                types.append(1)  # PathPointTypeLine
+                count += 1
+            elif op == "Z" and count >= 3:
+                types[-1] |= 0x80  # PathPointTypeCloseSubpath
+                count = 0
+            else:
+                break
+        else:
+            if types and not count:
+                path = ct.c_void_p()
+                status = gp.GdipCreatePath2((ct.c_float * len(points))(*points),
+                                            (ct.c_ubyte * len(types))(*types), len(types), 1, ct.byref(path))
+                if status == 0:
+                    return path
         path = ct.c_void_p()
         gp.GdipCreatePath(1, ct.byref(path))  # FillModeWinding: các hình chồng nhau hợp lại
         x = y = 0.0

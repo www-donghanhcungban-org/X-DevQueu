@@ -11,6 +11,55 @@ from devqueue import widget_nature as nature
 
 @unittest.skipUnless(sys.platform == "win32", "cần GDI+ của Windows")
 class TransitionMaskTest(unittest.TestCase):
+    def test_batched_closed_paths_match_fallback_pixels(self):
+        class GpInput(ctypes.Structure):
+            _fields_ = [("version", ctypes.c_uint32), ("callback", ctypes.c_void_p),
+                        ("no_thread", ctypes.c_int), ("no_codecs", ctypes.c_int)]
+
+        gp = nature.gdiplus()
+        token = ctypes.c_size_t()
+        self.assertEqual(gp.GdiplusStartup(ctypes.byref(token), ctypes.byref(GpInput(1, None, 0, 0)), None), 0)
+        shapes = [
+            nature.poly(((0, 0), (40, 0), (40, 40), (0, 40))),
+            nature.poly(((0, 0), (40, 40), (0, 40), (40, 0))),
+            nature.poly(((0, 0), (40, 0), (40, 40), (0, 40))) +
+            nature.poly(((10, 10), (10, 30), (30, 30), (30, 10))),
+            nature.poly(((0, 0), (25, 0), (25, 25), (0, 25))) +
+            nature.poly(((15, 15), (40, 15), (40, 40), (15, 40))),
+            nature.poly(((0, 0), (0, 0), (40, 0), (40, 40), (0, 40))),
+            nature.poly(((0, 0), (40, 40), (40, 40))),
+            (("M", 0, 0), ("L", 40, 40)),
+            nature.ellipse(20, 20, 20, 15), nature.blob(((0, 0), (20, 40), (40, 0))),
+        ]
+        try:
+            for scale in (0.5, 1, 2):
+                outputs = []
+                width, height = round(500 * scale), round(180 * scale)
+                for fallback in (True, False):
+                    pixels = ctypes.create_string_buffer(width * height * 4)
+                    surface = nature.Surface(gp, width, height, pixels)
+                    try:
+                        c = surface.canvas
+                        c.scale(scale, scale)
+                        context = patch.object(gp, "GdipCreatePath2", return_value=1) if fallback else nullcontext()
+                        with context:
+                            c.fill(nature.rect(0, 0, 500, 180), (255, 255, 255))
+                            for i, shape in enumerate(shapes):
+                                c.save(); c.translate(5 + 55 * i, 5)
+                                c.fill(shape, (200, 30, 50, 140)); c.stroke(shape, (20, 50, 210, 150), 1.3); c.restore()
+                                c.save(); c.translate(5 + 55 * i, 65); c.clip(shape)
+                                c.fill(nature.rect(-5, -5, 50, 50), (30, 180, 70, 160)); c.restore()
+                                c.save(); c.translate(5 + 55 * i, 125); c.rotate(12)
+                                c.fill(shape, nature.Linear(0, 0, 40, 40, ((0, (0, 0, 0, 80)),
+                                                                          (1, (220, 180, 10, 200)))))
+                                c.restore()
+                        outputs.append(bytes(pixels))
+                    finally:
+                        surface.close()
+                self.assertEqual(outputs[0], outputs[1], f"scale={scale}")
+        finally:
+            gp.GdiplusShutdown(token.value)
+
     def test_giraffe_merged_faces_match_original_pixels(self):
         class GpInput(ctypes.Structure):
             _fields_ = [("version", ctypes.c_uint32), ("callback", ctypes.c_void_p),
