@@ -1281,10 +1281,15 @@ def manta_turn_geometry(phase: float, yaw: float) -> tuple:
 
     faces = []
 
-    def face(points, color):
+    def face(points, color, gradient=False):
         points = tuple(camera(p) for p in points)
+        projected = [project(p) for p in points]
+        if gradient:
+            root, tip = projected[0], projected[1]
+            color = Linear(root[0], root[1], tip[0], tip[1],
+                           ((0, shade(color, -0.18)), (0.55, color), (1, shade(color, 0.12))))
         faces.append((sum(p[2] for p in points) / len(points),
-                      tuple(poly([project(p) for p in points])), color))
+                      tuple(poly(projected)), color))
 
     top, underside = (48, 56, 70), (210, 215, 220)
     beat, trailing = math.sin(phase), math.sin(phase - 0.7)
@@ -1302,7 +1307,7 @@ def manta_turn_geometry(phase: float, yaw: float) -> tuple:
             # Pháp tuyến hướng lên của mặt vây quyết định mặt trên hay mặt bụng nhìn thấy.
             cross_z = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0])
             color = top if cross_z * side > 0 else underside
-            face(section, shade(color, -0.12 if side < 0 else 0.0))
+            face(section, shade(color, -0.12 if side < 0 else 0.0), gradient=True)
 
     rings, sides = 10, 12
     rows = []

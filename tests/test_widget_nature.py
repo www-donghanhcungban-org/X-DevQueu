@@ -1054,6 +1054,8 @@ class BirdAndSeaTest(unittest.TestCase):
         for phase in (step * math.pi / 4 for step in range(8)):
             for yaw in (step * math.pi / 12 for step in range(13)):
                 with self.subTest(phase=phase, yaw=yaw):
+                    _, _, faces = nature.manta_turn_geometry(phase, yaw)
+                    self.assertEqual(sum(isinstance(color, nature.Linear) for _, color in faces), 4)
                     c = nature.Recorder()
                     nature.draw_turning_manta(c, phase, yaw)
                     self.assertEqual(c.depth, 0)
