@@ -4174,6 +4174,27 @@ class Hopper(Mover):
 
 # ---------------------------------------------------------------- chim đi trên cát
 
+@lru_cache(maxsize=256)
+def wader_wing_mesh(points: tuple, ridge: tuple, yaw: float) -> tuple:
+    """Các mặt quanh sống cánh, cùng camera với thân chim trên bờ."""
+    def camera(p):
+        return bird_camera(p[0], -p[1], p[2], yaw, 7)
+
+    center = camera(ridge)
+    projected = tuple(camera(p) for p in points)
+    faces = []
+    for a, b in zip(projected, projected[1:] + projected[:1]):
+        u = tuple(a[i] - center[i] for i in range(3))
+        v = tuple(b[i] - center[i] for i in range(3))
+        nx, ny, nz = u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]
+        if nz < 0:
+            nx, ny, nz = -nx, -ny, -nz
+        length = math.sqrt(nx * nx + ny * ny + nz * nz) or 1
+        light = round(clamp(0.87 + (-0.3 * nx - 0.55 * ny + 0.55 * nz) / length * 0.15, 0.6, 1.1) * 8) / 8
+        faces.append(((center[2] + a[2] + b[2]) / 3, poly((center[:2], a[:2], b[:2])), light))
+    return tuple(merge_mesh_faces(faces))
+
+
 def draw_turning_wader(c: Canvas, sp: dict, step: float, peck: float, moving: float, yaw: float) -> None:
     """Chim chạy trên cát: chân, thân, cánh và đầu chiếu trong cùng camera khi quay."""
     leg, hip = sp["leg"], (0.0, -sp["leg"])
@@ -4204,29 +4225,39 @@ def draw_turning_wader(c: Canvas, sp: dict, step: float, peck: float, moving: fl
         width = 1.3 * 450 / (450 - foot[2])
         c.stroke(tuple(cmd for toe in toes for cmd in poly((foot[:2], toe), False)), color, width)
 
+    def draw_folded_wing(side):
+        wing3 = tuple((*transform(point), side * depth) for point, depth in
+                      (((14, -18), 5), ((-12, -18), 8), ((-44, -8), 5), ((-20, -4), 8), ((8, -8), 8)))
+        wing = [project(point[:2], point[2])[:2] for point in wing3]
+        outline = blob(wing)
+        tone = shade(sp["wing"], -0.08 * (1 - abs(math.cos(yaw))))
+        c.fill(outline, Linear(*wing[0], *wing[3], ((0, shade(tone, 0.14)), (0.55, tone), (1, shade(tone, -0.2)))))
+        c.save()
+        c.clip(outline)
+        ridge = (*transform((-10, -12)), side * 12)
+        for face, light in wader_wing_mesh(wing3, ridge, yaw):
+            c.fill(face, shade(tone, light - 1))
+        feathers = []
+        for t in (0.18, 0.36, 0.54, 0.72, 0.9):
+            root = tuple(lerp(wing3[0][i], wing3[1][i], t) for i in range(3))
+            end = tuple(lerp(wing3[4][i], wing3[2][i], t) for i in range(3))
+            mid = tuple(lerp(root[i], end[i], 0.45) for i in range(3))
+            feathers.extend(poly((project(mid[:2], mid[2])[:2], project(end[:2], end[2])[:2]), False))
+        c.stroke(tuple(feathers), fade(shade(tone, -0.45), 115), 0.65)
+        c.restore()
+        if sp.get("tip"):
+            tip = ((-30, -10), (-56, -6), (-40, -2))
+            c.fill(blob([project(transform(point), side * 7)[:2] for point in tip]), sp["tip"])
+
+    side = 1 if math.cos(yaw) >= 0 else -1
+    draw_folded_wing(-side)
     body_points = ((30, -12), (14, -22), (-14, -20), (-40, -10), (-54, -4), (-36, 4), (-6, 8), (22, 4))
     body = tuple(transform(point) for point in body_points)
     body_mesh = turning_beast_mesh(body, yaw, "", 10, 10)
     c.fill(tuple(cmd for shape, _, _ in body_mesh for cmd in shape), sp["back"])
     for shape, band, _ in body_mesh:
         c.fill(shape, mix(sp["back"], sp["belly"], band))
-    side = 1 if math.cos(yaw) >= 0 else -1
-    wing = [project(transform(point), side * depth)[:2] for point, depth in
-            (((14, -18), 5), ((-12, -18), 8), ((-44, -8), 5), ((-20, -4), 8), ((8, -8), 8))]
-    outline = blob(wing)
-    tone = shade(sp["wing"], -0.08 * (1 - abs(math.cos(yaw))))
-    c.fill(outline, Linear(*wing[0], *wing[3], ((0, shade(tone, 0.14)), (0.55, tone), (1, shade(tone, -0.2)))))
-    c.save()
-    c.clip(outline)
-    feathers = []
-    for t in (0.18, 0.36, 0.54, 0.72, 0.9):
-        root, end = along(wing[0], wing[1], t), along(wing[4], wing[2], t)
-        feathers.extend(poly((along(root, end, 0.45), end), False))
-    c.stroke(tuple(feathers), fade(shade(tone, -0.45), 115), 0.65)
-    c.restore()
-    if sp.get("tip"):
-        tip = ((-30, -10), (-56, -6), (-40, -2))
-        c.fill(blob([project(transform(point), side * 7)[:2] for point in tip]), sp["tip"])
+    draw_folded_wing(side)
 
     hx, hy = 30 + peck * 6, -26 + peck * 10
     neck = tuple(transform(point) for point in ((16, -14), (hx - 5, hy - 3), (hx + 2, hy + 4), (20, -5)))

@@ -1723,11 +1723,25 @@ class BirdAndSeaTest(unittest.TestCase):
                     canvas = nature.Recorder()
                     nature.draw_turning_wader(canvas, bird, 0.25, peck, 1, yaw)
                     clips = [op[1] for op in canvas.ops if op[0] == "clip"]
-                    self.assertEqual(len(clips), 1)
-                    self.assertTrue(all(math.isfinite(v) for cmd in clips[0] for v in cmd[1:]))
+                    self.assertEqual(len(clips), 2)
+                    self.assertNotEqual(clips[0], clips[1])
+                    self.assertTrue(all(math.isfinite(v) for clip in clips for cmd in clip for v in cmd[1:]))
                     wings.append(clips[0])
             self.assertNotEqual(wings[0], wings[1])
             self.assertNotEqual(wings[1], wings[2])
+
+    def test_wader_wings_have_raised_faces_on_both_sides(self):
+        for yaw in (0, math.pi / 4, math.pi / 2, 3 * math.pi / 4, math.pi):
+            for peck in (0, 1):
+                with self.subTest(yaw=yaw, peck=peck), \
+                        patch.object(nature, "wader_wing_mesh", wraps=nature.wader_wing_mesh) as mesh:
+                    nature.draw_turning_wader(nature.Recorder(), nature.WADERS["gull"], 0.25, peck, 1, yaw)
+                    self.assertEqual(mesh.call_count, 2)
+                    self.assertEqual({call.args[1][2] for call in mesh.call_args_list}, {-12, 12})
+                    for call in tuple(mesh.call_args_list):
+                        faces = nature.wader_wing_mesh(*call.args)
+                        self.assertTrue(faces)
+                        self.assertTrue(all(math.isfinite(value) for face, _ in faces for cmd in face for value in cmd[1:]))
 
     def test_wader_bill_has_volume_and_follows_peck(self):
         for kind, bird in nature.WADERS.items():
