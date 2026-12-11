@@ -1523,6 +1523,27 @@ class BirdAndSeaTest(unittest.TestCase):
                         self.assertEqual(mesh.call_count, 2)
                         self.assertTrue(all(mesh_call.args[1] == yaw for mesh_call in mesh.call_args_list))
 
+    def test_swimmer_tail_follows_body_tangent_and_has_visible_faces(self):
+        for kind in ("dolphin", "shark"):
+            for phase in (0, math.pi / 2, math.pi, 3 * math.pi / 2):
+                with self.subTest(kind=kind, phase=phase):
+                    offset, slope = nature.swimmer_bend(-48, phase)
+                    before = nature.swimmer_bend(-48 - 0.001, phase)[0]
+                    after = nature.swimmer_bend(-48 + 0.001, phase)[0]
+                    self.assertAlmostEqual(slope, (after - before) / 0.002, places=7)
+                    points, raised, recessed, _ = nature.swimmer_tail_geometry(kind, phase)
+                    root = tuple((points[0][i] + points[-1][i]) / 2 for i in range(3))
+                    ridge = tuple((raised[i] + recessed[i]) / 2 for i in range(3))
+                    axis = 1 if kind == "dolphin" else 2
+                    self.assertAlmostEqual(root[0], -48)
+                    self.assertAlmostEqual(root[axis], offset)
+                    self.assertAlmostEqual((ridge[axis] - root[axis]) / (ridge[0] - root[0]), slope)
+                    for yaw in (0, math.pi / 4, math.pi / 2, 3 * math.pi / 4, math.pi):
+                        faces = nature.swimmer_tail_mesh(kind, phase, yaw)
+                        self.assertTrue(faces)
+                        self.assertTrue(all(math.isfinite(value) for shape, _ in faces
+                                            for cmd in shape for value in cmd[1:]))
+
     def test_turtle_turns_with_volume_and_bounded_flippers(self):
         scene = nature.make_scene("ocean", 1000, 3)
         turtle = nature.Turtle(scene, 0.25, 60, 9, 40)

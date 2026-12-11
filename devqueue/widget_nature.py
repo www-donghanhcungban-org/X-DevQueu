@@ -1213,6 +1213,15 @@ class Jelly(Creature):
 
 # ---------------------------------------------------------------- cá heo, cá mập, cá đuối, cá ngựa
 
+def swimmer_bend(x: float, phase: float) -> tuple:
+    """Độ lệch và tiếp tuyến của sống thân theo trục dọc con vật."""
+    remaining = 1 - (x + 50) / 102
+    angle = phase - 2 * remaining
+    offset = 7 * remaining * remaining * math.sin(angle)
+    slope = 7 / 102 * (-2 * remaining * math.sin(angle) + 2 * remaining * remaining * math.cos(angle))
+    return offset, slope
+
+
 @lru_cache(maxsize=256)
 def turning_swimmer_mesh(kind: str, phase: float, yaw: float) -> tuple:
     """Thân 3D cá heo/cá mập; cá heo uốn dọc, cá mập quẫy ngang."""
@@ -1222,9 +1231,9 @@ def turning_swimmer_mesh(kind: str, phase: float, yaw: float) -> tuple:
         t = i / rings
         x = -50 + 102 * t
         profile = max(0.02, math.sin(math.pi * t) ** 0.72)
-        bend = (1 - t) ** 2
-        center_y = 7 * bend * math.sin(phase - (1 - t) * 2) if kind == "dolphin" else 0
-        center_z = 7 * bend * math.sin(phase - (1 - t) * 2) if kind == "shark" else 0
+        offset, _ = swimmer_bend(x, phase)
+        center_y = offset if kind == "dolphin" else 0
+        center_z = offset if kind == "shark" else 0
         rows.append([fish_turn_point((x, center_y + 11 * profile * math.sin(TAU * j / sides),
                                       center_z + 8 * profile * math.cos(TAU * j / sides)), yaw)
                      for j in range(sides)])
@@ -1243,6 +1252,53 @@ def turning_swimmer_mesh(kind: str, phase: float, yaw: float) -> tuple:
             belly = math.sin(TAU * (j + 0.5) / sides) > 0.4
             groups.setdefault((light, belly), []).extend(poly([fish_project(point) for point in points]))
     return tuple((tuple(shape), light, belly) for (light, belly), shape in groups.items())
+
+
+@lru_cache(maxsize=48)
+def swimmer_tail_geometry(kind: str, phase: float) -> tuple:
+    """Đuôi nối tiếp tuyến sống thân: cá heo gập dọc, cá mập quẫy ngang."""
+    offset, slope = swimmer_bend(-48, phase)
+    ca = 1 / math.sqrt(1 + slope * slope)
+    sa = slope * ca
+
+    def transform(point):
+        dx, y, z = point
+        if kind == "dolphin":
+            return -48 + dx * ca - y * sa, offset + dx * sa + y * ca, z
+        return -48 + dx * ca - z * sa, y, offset + dx * sa + z * ca
+
+    if kind == "dolphin":
+        points = ((0, -2, 0), (-14, -4, -18), (-21, 0, -20), (-12, 2, 0),
+                  (-21, 0, 20), (-14, -4, 18), (0, 2, 0))
+        raised, recessed, normal = (-5, -1.5, 0), (-5, 1.5, 0), (sa, -ca, 0)
+    else:
+        points = ((0, -2, 0), (-18, -20, 0), (-22, -24, 0), (-11, 0, 0), (-17, 11, 0), (0, 2, 0))
+        raised, recessed, normal = (-5, 0, 1.5), (-5, 0, -1.5), (-sa, 0, ca)
+    return tuple(transform(point) for point in points), transform(raised), transform(recessed), normal
+
+
+@lru_cache(maxsize=624)
+def swimmer_tail_mesh(kind: str, phase: float, yaw: float) -> tuple:
+    """Hai mặt vây đuôi gắn với sống, chọn mặt thấy và xếp theo chiều sâu."""
+    outline, raised, recessed, normal = swimmer_tail_geometry(kind, phase)
+    faces = []
+    for ridge, sign in ((raised, 1), (recessed, -1)):
+        target = fish_turn_point(tuple(sign * value for value in normal), yaw)
+        for a, b in zip(outline, outline[1:] + outline[:1]):
+            points = [fish_turn_point(point, yaw) for point in (ridge, a, b)]
+            u = tuple(points[1][i] - points[0][i] for i in range(3))
+            v = tuple(points[2][i] - points[0][i] for i in range(3))
+            n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+            if sum(n[i] * target[i] for i in range(3)) < 0:
+                n = tuple(-value for value in n)
+            center = tuple(sum(point[i] for point in points) / 3 for i in range(3))
+            if n[0] * -center[0] + n[1] * -center[1] + n[2] * (220 - center[2]) <= 0:
+                continue
+            length = math.sqrt(sum(value * value for value in n)) or 1
+            light = round(clamp(0.8 + (-0.3 * n[0] - 0.6 * n[1] + 0.8 * n[2]) / length * 0.25,
+                                0.45, 1.1) * 8) / 8
+            faces.append((center[2], poly([fish_project(point) for point in points]), light))
+    return tuple(merge_mesh_faces(faces))
 
 
 @lru_cache(maxsize=624)
@@ -1284,14 +1340,10 @@ def draw_turning_swimmer(c: Canvas, kind: str, phase: float, yaw: float) -> None
     c.fill(project(((8, -9, 0), (-2, -24, 0), (-8, -25, 0), (-12, -8, 0))), shade(back, -0.15))
     if kind == "shark":
         c.fill(project(((-2, -24, 0), (-8, -25, 0), (-7, -19, 0), (0, -21, 0))), (24, 26, 30))
-    if kind == "dolphin":
-        y = 7 * math.sin(phase - 2)
-        tail = ((-48, y - 2, 0), (-62, y - 4, -18), (-69, y, -20), (-60, y + 2, 0),
-                (-69, y, 20), (-62, y - 4, 18), (-48, y + 2, 0))
-    else:
-        z = 7 * math.sin(phase - 2)
-        tail = ((-48, -2, z), (-66, -20, z), (-70, -24, z), (-59, 0, z), (-65, 11, z), (-48, 2, z))
+    tail, _, _, _ = swimmer_tail_geometry(kind, phase)
     c.fill(project(tail), shade(back, -0.12))
+    for shape, light in swimmer_tail_mesh(kind, phase, yaw):
+        c.fill(shape, fade(shade(back, light - 1), 110))
     mesh = turning_swimmer_mesh(kind, phase, yaw)
     c.fill(tuple(cmd for shape, _, _ in mesh for cmd in shape), back)
     for shape, light, underside in mesh:
