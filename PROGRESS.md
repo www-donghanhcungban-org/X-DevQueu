@@ -15,16 +15,17 @@
 - Thùy sứa xoắn 3D; xem GDI+, kiểm biên 20 pha, cài lại. Biển 3840×120 mask median/p95 32,06/57,09–31,88/57,80 ms. Gate 141 test (4 bỏ qua), Windows 2 test đạt.
 - Cây gần thêm nhánh 3D; xem GDI+, cài lại. Dựng nền rừng 3840×120 median 215/261 ms. Gate 141 test (4 bỏ qua), Windows đạt.
 - Lá rơi lật 3D, có hai mặt và gân; xem GDI+, kiểm 24 pha, cài lại. Rừng 3840×120 mask median/p95 19,13/43,15–18,74/40,58 ms. Gate 142 test (4 bỏ qua), Windows đạt. Gộp cỏ không cải thiện ổn định, đã bỏ.
-- Núi tuyết thảo nguyên có sườn sáng/tối; xem GDI+, cài lại. Nền 3840×120 median 119,7/116,9 ms; gate 142 test (4 bỏ qua), Windows đạt.
+- Núi tuyết thảo nguyên có sườn sáng/tối; xem GDI+, cài lại.
 - Voi có ngà 3D được vòi che, nếp vòi theo mặt và tai chuyển sáng; xem GDI+, kiểm vùng đệm, cài lại. Thảo nguyên p95 92,86–113,51 ms khi máy tải; gate 145 test (4 bỏ qua), Windows 2 test đạt.
 - Mỏ và cánh mòng biển, choắt có chiều sâu, quay và cúi cùng đầu; xem GDI+, kiểm biên, cài lại. Bờ biển 3840×120 mask median trước/sau 28,06/28,28 và 28,34/28,19 ms; gate 147 test (4 bỏ qua), Windows đạt.
 - Càng cua có lòng và ngón 3D, xoay cùng mai, sắp lớp theo độ sâu; mở rộng sprite, kiểm 300 tư thế. Gộp mặt kề đồng màu: 100 ảnh GDI+ giống pixel ở bốn tỷ lệ; vẽ riêng median 13,41 xuống 11,85 ms (100 mẫu, máy tải), cài lại. Hai lượt toàn cảnh dao động. Gate 150 test (5 bỏ qua), Windows 3 test đạt.
 - Đuôi sáu loài ăn cỏ quay, lắc 3D; lưới vằn ngựa vằn mịn hơn. Xem GDI+ bốn góc, kiểm tư thế, cài lại. Thảo nguyên 3840×120 mask median trước/sau 8,88/9,40 và 8,78/9,57 ms (60 khung/lượt). Gate 151 test (5 bỏ qua), coverage 100%, Windows 3 test đạt.
 - Hoa văn hươu cao cổ thành các mảng liên tục trên thân và cổ; gộp mặt kề cùng màu. Xem GDI+ nhiều góc; 52 ảnh gộp/trước gộp trùng pixel, cài lại. Thảo nguyên 3840×120 mask median 9,67/9,49 và 10,08/9,45 ms; p95 26,09/26,92 và 26,02/28,02 ms. Gate 153 test (6 bỏ qua), coverage 100%, Windows 4 test đạt.
-- Bọt mép sóng bờ biển có nhiều mảng mờ; xem GDI+, cài lại. 3840×120 mask median/p95 trước/sau 11,90/26,83–12,08/27,76 ms (60 mẫu).
-- Mây nền trời có múi sáng tối; xem GDI+ 900×120, cài lại. Dựng nền 3840×120 median 7,9/20,1 ms (6 mẫu). Gate 153 test (6 bỏ qua), Windows 4 test, coverage 100%.
+- Bọt mép sóng bờ biển có nhiều mảng mờ; xem GDI+, cài lại.
+- Mây nền trời có múi sáng tối; xem GDI+, cài lại. Dựng nền 3840×120 median 7,9/20,1 ms (6 mẫu).
+- Vây rùa có sống nổi và hai mặt sáng tối; xem GDI+ 12 tư thế, cài lại. Biển 3840×120 mask median/p95 17,58/27,93–17,26/28,43 ms (60 mẫu). Gate 153 test (6 bỏ qua), Windows 4 test, coverage 100%.
 - Vỏ sò biển có bản lề, gờ tỏa và bóng; xem GDI+, cài lại.
-- Núi đồng cỏ có sườn sáng tối dưới tuyết; xem GDI+, cài lại. PR #32 nháp; kiểm CI khi cập nhật.
+- Núi đồng cỏ có sườn sáng tối; xem GDI+, cài lại. PR #32 nháp.
 
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
 - Đệm chia theo cảnh, xóa cảnh cũ sau hòa tan. Kiểm Windows sáu chuyển cảnh, mask, giới hạn đệm; gate 135 test (3 bỏ qua). Sau hòa tan 3840×120 từ 95–144 xuống 3–4 ms; cần kiểm tương tác thật.
@@ -41,7 +42,7 @@
 - Đồng cỏ có hoa, cây xa chuyển sáng; bỏ mã thú cũ. Gate 133 test (3 bỏ qua), GDI+ Windows đạt.
 - Windows GDI+ kiểm lớp thú, lỗ khoét và màu biểu tượng qua sáu chuyển cảnh ở 900×48 và 1800×96; gate 132 test (3 bỏ qua Linux). Cần kiểm tương tác taskbar thật.
 - Thêm sao biển có bóng và chuyển sắc trong nền biển tĩnh; xem preview GDI+, đã cài lại. Đo xen kẽ sứa trước/sau: median 37–38 ms, p95 102–106 ms khi máy tải cao; cần đo lại khi ổn định.
-- Taskbar thực 3840×120 hiện biểu tượng và ô CPU/RAM; DevqNature có cờ layered, transparent, no-activate. Chưa thử click hay DPI khác.
+- Taskbar 3840×120 hiện biểu tượng, CPU/RAM; DevqNature layered, transparent, no-activate. Chưa thử click hay DPI khác.
 - Cáo, sói, gấu, lợn rừng, báo săn đã dùng 3D ở cả hai hướng; xem ảnh GDI+, kiểm giới hạn và cài lại. Sư tử đã có bờm 3D và dùng mô hình quay ở mọi hướng; xem GDI+, gate 129 test (2 bỏ qua), đã cài lại.
 - Đã chỉnh ô kính và thanh tải; thêm mô hình có phối cảnh cho nhiều loài, cây, rong, san hô và nấm. Thêm bọt biển, dừa và hoa rừng; đã cài và khởi động widget.
 - Còn mở: các loài đã chuyển vẫn còn cách điệu; nhiều bộ phận và nền còn vector 2D. Cần tiếp tục chuyển đổi, tăng độ chân thật, xem preview kích thước taskbar thật và kiểm widget ở các mức DPI, nền và cảnh khác nhau.

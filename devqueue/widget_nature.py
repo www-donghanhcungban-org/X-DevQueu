@@ -1020,8 +1020,12 @@ def draw_turning_turtle(c: Canvas, phase: float, yaw: float) -> None:
         base = (90, 84, 52) if far else (151, 143, 91)
         c.fill(blob(projected), Linear(root[0], root[1], tip[0], tip[1],
                                       ((0, shade(base, -0.25)), (0.5, base), (1, shade(base, 0.12)))))
-        mid = ((root[0] + tip[0]) / 2, (root[1] + tip[1]) / 2)
-        c.stroke(blob([root, mid, tip], closed=False), fade(shade(base, -0.3), 90), 0.7)
+        # Sống vây nhô khỏi mặt vây và quay cùng các điểm 3D của nó.
+        ridge = tuple(lerp(points[0][i], points[2][i], 0.52) + (-2.5 if i == 1 else 0) for i in range(3))
+        mid = fish_project(fish_turn_point(ridge, yaw))
+        c.fill(blob([root, projected[1], tip, mid]), fade(shade(base, -0.4), 75))
+        c.fill(blob([root, mid, tip, projected[3]]), fade(shade(base, 0.4), 50))
+        c.stroke(blob([root, mid, tip], closed=False), fade(shade(base, -0.3), 100), 0.7)
 
     for _, points in fins[:2]:
         fin(points, True)
