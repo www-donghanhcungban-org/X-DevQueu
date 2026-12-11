@@ -5506,6 +5506,14 @@ class Forest(Scene):
                          (x - tw * 1.35, y + 3), (x - tw * 0.75, y + 1)]),
                    Linear(x - tw, y, x + tw, y, ((0, shade(tone, -0.3)), (0.55, shade(tone, 0.1)),
                                                   (1, shade(tone, -0.2)))))
+            # Hai rễ thuôn nổi trên đất, nối gốc với đầu rễ thay vì chỉ tô bóng phẳng.
+            c.save()
+            c.translate(x, y)
+            for side in (-1, 1):
+                spine = ((0, -1.5), (side * tw * 0.52, 0.2), (side * tw * 1.3, 3))
+                for face, light in tube_mesh(spine, (tw * 0.42, tw * 0.31, 0.15)):
+                    c.fill(face, shade(tone, light - 1))
+            c.restore()
         for _ in range(int(w / 5)):
             x, y = rng.uniform(0, w), rng.uniform(84, 101)
             c.stroke(poly([(x, y), (x + rng.uniform(-2, 2), y - rng.uniform(2, 6))], False),

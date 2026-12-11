@@ -1617,6 +1617,24 @@ class BeastTest(unittest.TestCase):
             self.assertTrue(line)
             self.assertTrue(all(math.isfinite(value) for cmd in line for value in cmd[1:]))
 
+    def test_head_marks_remain_finite_beyond_profile_ends(self):
+        head = ((-9, 0), (-6, -6), (0, -8), (6, -6), (9, 0), (6, 6), (0, 8), (-6, 6))
+        for x in (-15, 15):
+            with self.subTest(x=x):
+                line = nature.beast_surface_line(head, ((x, -1), (x, 1)), 1, 0)
+                eye = nature.wader_eye_mark(head, (x, 0), 1, 0, 1)
+                self.assertTrue(line)
+                self.assertTrue(eye)
+                self.assertTrue(all(math.isfinite(value) for cmd in line + eye for value in cmd[1:]))
+
+    def test_zebra_does_not_stroke_hidden_head_stripes(self):
+        sp = nature.BEASTS["zebra"]
+        canvas = nature.Recorder()
+        with patch.object(nature, "beast_surface_line", return_value=()):
+            nature.draw_turning_ungulate(canvas, sp, nature.beast_pose(sp, "walk", 0.25), None, 0)
+        self.assertFalse(any(op[0] == "stroke" and op[2] == sp["colors"]["marks"] for op in canvas.ops))
+        self.assertEqual(canvas.depth, 0)
+
     def test_ungulate_eyes_follow_head_visibility(self):
         original = nature.wader_eye_mark
         for kind in ("horse", "zebra", "deer", "gazelle", "giraffe", "sheep"):

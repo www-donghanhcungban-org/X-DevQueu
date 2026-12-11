@@ -18,7 +18,7 @@
 - Càng cua có lòng và ngón 3D, kiểm 300 tư thế; 100 ảnh GDI+ giống pixel sau gộp mặt kề, cài lại.
 - Sáu loài ăn cỏ có đuôi, mắt 3D; vằn mặt ngựa vằn bám đầu. Xem GDI+ 5 góc; gate 199 test, Windows 2 test đạt. Sprite median 30,13–32,39 → 36,14–36,19 ms; giảm mẫu không nhanh hơn. Cảnh dao động, chưa kết luận.
 - Hoa văn hươu cao cổ thành mảng liên tục trên thân và cổ; 52 ảnh GDI+ trước/sau gộp mặt trùng pixel, cài lại. Gate 153 test (6 bỏ qua), coverage 100%, Windows 4 test đạt.
-- Ống chân thú dựng từ khớp 3D trước phép chiếu; xem GDI+ 13 loài × 5 góc. Gate 200 test (6 bỏ qua), Windows 2 test đạt; cài lại. Sprite nhóm ăn cỏ median 22,26–22,47 → 22,41–22,56 ms; móng còn 2D. Vằn chân ngựa vằn bám ống; xem GDI+ 5 góc, gate 201 test (6 bỏ qua), Windows 2 test đạt. Sprite đệm trống median 33,92–35,15 → 36,29–36,89 ms; cài lại.
+- Chân thú dựng từ khớp 3D; vằn ngựa vằn bám ống. Xem GDI+ 13 loài × 5 góc; gate 201 test (6 bỏ qua), Windows 2 test đạt; cài lại. Sprite đệm trống ngựa vằn median 33,92–35,15 → 36,29–36,89 ms.
 - Đuôi sư tử, báo, cáo, sói, lợn rừng và voi có 3D; xem GDI+, cài lại.
 - Tai thú rừng đổi lớp theo góc quay; xem GDI+ 6 loài × 5 góc, cài lại. Cần kiểm widget thực và DPI.
 - Thỏ, sóc có chân, đuôi, mắt, mũi 3D; xem GDI+ 5 góc, 2 tư thế. Gate 196 test, Windows 3 test đạt. Sprite median 11,12–11,17 → 11,62–11,71 ms; cảnh rừng dao động.
@@ -26,7 +26,7 @@
 - Đuôi manta có thể tích, xem GDI+ 5 góc, 4 pha và cảnh 4K; Windows 2 test, gate 190 test đạt. Sprite median trước 2,57–2,60, sau 3,11–3,13 ms; cảnh 4K median trước 63,69–70,09, sau 68,70–73,32 ms (tải cao). Gộp toàn bộ mặt làm khác pixel ở 104 tư thế, đã bỏ tối ưu đó.
 - Sao biển có mặt nổi, gờ năm tay và cạnh dày; xem GDI+ nhiều góc, preview biển 1920×48, cài lại. Dựng nền median 221–225 → 235–240 ms (6 mẫu/lượt).
 - Vây rùa xếp lớp, đuôi có thể tích, mắt bám mặt đầu; xem GDI+ 5 góc × 4 pha. Gate 191 test, 2 test Windows đạt. Sprite median trước 6,52–6,70, sau 7,53–7,61 ms; cảnh 4K trước 67,61–71,22, sau 67,18–72,52 ms, tải cao. Thử gộp mặt chưa nhanh hơn, đã hoàn tác.
-- Chân mòng biển, chim dẽ đi bộ là ống 3D; xem GDI+ 5 góc, hai tư thế, cài lại. Gate 169 test, Windows 127 test đạt. Bờ biển 1920×48 median 11,81–12,23 → 11,02–11,57 ms; p95 dao động.
+- Chân mòng biển, chim dẽ đi bộ là ống 3D; xem GDI+ 5 góc, hai tư thế, cài lại. Gate 169 test, Windows 127 test đạt; hiệu năng cảnh dao động.
 - Vây ngực cá heo, cá mập có hai mặt, xếp lớp theo chiều sâu; xem GDI+, cài lại.
 - Đuôi cá heo, cá mập có hai mặt theo sống thân; xem GDI+ 5 góc, hai pha, cài lại. Gate 171 test, Windows 129 test đạt.
 - Cá nhỏ và cá mòi uốn thân 3D; đuôi, vây và hoa văn theo thân. Xem GDI+ 5 góc, hai pha, cài lại. Gate 172 test (6 bỏ qua), Windows 130 test đạt. Lưới tối ưu 200 mẫu trùng chính xác; đệm 512 lưới khoảng 16 MiB.
@@ -43,10 +43,11 @@
 - Gạc hươu, sừng linh dương có khối 3D; xem GDI+ 5 góc, 2 tư thế, kiểm biên 80 tư thế; gate 199 test (6 bỏ qua), Windows 3 test đạt; cài lại.
 - Nhánh phụ cây keo có mặt 3D; xem cảnh GDI+, gate 199 test (6 bỏ qua), Windows 4 test đạt; đã cài lại. PR #32 nháp.
 - Móng thú ăn cỏ có bề rộng và quay theo chân 3D; xem GDI+ 6 loài × 5 góc, gate 202 test (6 bỏ qua), Windows 2 test đạt; cài và chạy lại widget. Chưa đánh giá hiệu năng hay DPI khác.
+- Rễ tiền cảnh rừng có hai ống thuôn nổi, bám mặt đất; xem GDI+ toàn cảnh và phóng lớn. Dựng nền 1920×100 median 152,66–154,82 → 189,34–192,78 ms (5 mẫu/lượt). Coverage nhánh 100%, 204 test (6 bỏ qua), Windows 6 test đạt; còn kiểm DPI khác.
 
 - Mục tiêu: chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
 - Đệm chia theo cảnh, xóa cảnh cũ sau hòa tan; đã kiểm sáu chuyển cảnh. Taskbar 3840×120 hiển thị đúng; chưa thử click hay DPI khác.
-- Thú rừng có mũi 3D, mắt bám mặt đầu; xem GDI+ 6 loài × 5 góc. Gate 194 test, 2 test Windows đạt. Sprite median trước 24,03–24,21, sau 25,09–25,19 ms; cảnh rừng dao động. Đệm lát đầu không nhanh hơn, đã bỏ; 78 ảnh trùng pixel.
+- Thú rừng có mũi 3D, mắt bám mặt đầu; xem GDI+ 6 loài × 5 góc. Gate 194 test, Windows 2 test đạt; hiệu năng cảnh dao động.
 - Còn mở: các loài còn cách điệu, nhiều bộ phận và nền còn vector 2D. Cần tiếp tục chuyển đổi, tăng độ chân thật và kiểm widget ở các DPI, nền và cảnh khác nhau.
 
 Repo hiện chỉ giữ widget taskbar Windows. Bản `devq` cũ đã cài trên máy chưa gỡ; cần người xác nhận trước khi gỡ.
