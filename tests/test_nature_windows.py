@@ -8,7 +8,7 @@ from devqueue import widget_nature as nature
 
 @unittest.skipUnless(sys.platform == "win32", "cần GDI+ của Windows")
 class TransitionMaskTest(unittest.TestCase):
-    def test_top_cutout_remains_clear_during_scene_transitions(self):
+    def test_cutouts_and_depth_during_scene_transitions(self):
         class GpInput(ctypes.Structure):
             _fields_ = [("version", ctypes.c_uint32), ("callback", ctypes.c_void_p),
                         ("no_thread", ctypes.c_int), ("no_codecs", ctypes.c_int)]
@@ -43,5 +43,42 @@ class TransitionMaskTest(unittest.TestCase):
                         top.close()
                         stage.close()
                         surface.close()
+
+            class Block:
+                def __init__(self, x, z, color):
+                    self.x, self.z, self.color = x, z, color
+
+                def update(self, dt, scene):
+                    pass
+
+                def draw(self, canvas):
+                    canvas.fill(nature.rect(self.x, 10, 20, 20), self.color)
+
+            class LayerScene(nature.Scene):
+                name = "test-layers"
+                fog = 0
+
+                def build(self):
+                    self.creatures = [Block(40, 0.8, (200, 20, 20)), Block(80, 0.1, (20, 200, 20))]
+
+                def backdrop(self, canvas):
+                    canvas.fill(nature.rect(0, 0, self.w, 100), (20, 20, 200))
+
+            surface = nature.Surface(gp, 200, 100)
+            stage = nature.Stage(gp, surface)
+            middle = nature.Cutout(gp, [(40, 10, 20, 20), (80, 10, 20, 20)], 0, 0, 0, 0, b"")
+            top = nature.Cutout(gp, [(86, 14, 5, 5)], 0, 0, 0, 0, b"")
+            try:
+                stage.current = LayerScene(200, 1)
+                stage.frame(0.05, middle=middle, top=top)
+                for x, y, expected in ((45, 15, 0), (82, 15, 0xFF14C814), (88, 16, 0), (120, 15, 0xFF1414C8)):
+                    pixel = ctypes.c_uint32()
+                    self.assertEqual(gp.GdipBitmapGetPixel(surface.bitmap, x, y, ctypes.byref(pixel)), 0)
+                    self.assertEqual(pixel.value, expected, (x, y, hex(pixel.value)))
+            finally:
+                top.close()
+                middle.close()
+                stage.close()
+                surface.close()
         finally:
             gp.GdiplusShutdown(token.value)
