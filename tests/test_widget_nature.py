@@ -670,6 +670,23 @@ class CanvasTest(unittest.TestCase):
         self.assertEqual(gp.calls, [([0, 0, 2, 0, 1, 2, 4, 4, 6, 4, 5, 6],
                                      [0, 1, 129, 0, 1, 129], 6, 1)])
 
+    def test_gdi_path_batches_closed_curves_and_lines(self):
+        class FakeGdi:
+            def __init__(self):
+                self.calls = []
+
+            def GdipCreatePath2(self, points, types, count, mode, output):
+                self.calls.append((list(points), list(types), count, mode))
+                return 0
+
+        gp = FakeGdi()
+        canvas = nature.GdipCanvas(gp, None)
+        shape = (("M", 0, 0), ("C", 1, 0, 2, 1, 2, 2), ("L", 0, 2), ("Z",),
+                 ("M", 4, 4), ("C", 5, 4, 6, 5, 4, 4), ("Z",))
+        canvas.path(shape)
+        self.assertEqual(gp.calls, [([0, 0, 1, 0, 2, 1, 2, 2, 0, 2, 4, 4, 5, 4, 6, 5, 4, 4],
+                                     [0, 3, 3, 3, 129, 0, 3, 3, 131], 9, 1)])
+
     def test_gdi_path_batches_polygons_and_preserves_mixed_segments(self):
         class FakeGdi:
             def __init__(self):

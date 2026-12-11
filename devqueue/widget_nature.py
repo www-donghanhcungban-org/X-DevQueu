@@ -6291,19 +6291,23 @@ class GdipCanvas(Canvas):  # pragma: no cover - chỉ có trên Windows
 
     def path(self, shape):
         gp, ct = self.gp, self.ctypes
-        # Nhiều mặt đa giác kín thường được gộp vào một shape; gửi toàn bộ trong một lần.
+        # Gửi các đường kín gồm đoạn thẳng và Bézier trong một lần.
         points, types, count = array("f"), bytearray(), 0
         try:
             for cmd in shape:
                 op = cmd[0]
-                if op == "M" and count == 0:
+                if op == "M" and count == 0 and len(cmd) == 3:
                     points.extend(cmd[1:3])
                     types.append(0)  # PathPointTypeStart
                     count = 1
-                elif op == "L" and count:
+                elif op == "L" and count and len(cmd) == 3:
                     points.extend(cmd[1:3])
                     types.append(1)  # PathPointTypeLine
                     count += 1
+                elif op == "C" and count and len(cmd) == 7:
+                    points.extend(cmd[1:7])
+                    types.extend((3, 3, 3))  # PathPointTypeBezier
+                    count += 3
                 elif op == "Z" and count >= 3:
                     types[-1] |= 0x80  # PathPointTypeCloseSubpath
                     count = 0

@@ -25,9 +25,7 @@
 - Vỏ sò có mặt lồi và gờ 3D, đuôi cá hai mặt, hải quỳ có 14 xúc tu ống xếp lớp. Đã xem GDI+ nhiều góc và pha, cài lại.
 - Hải quỳ cùng màu chia sẻ ảnh đệm; 48 khung trùng pixel, 66 → 22 ảnh đệm. Tốc độ 4K chưa rõ; gate 178 test đạt.
 - Cánh chim bờ biển có sống nổi, chân cò bay có khối 3D và đổi lớp; đã xem GDI+ nhiều góc. Thân thú mịn hơn, dải linh dương không lan lên cổ; sprite chậm hơn, hiệu năng cảnh dao động.
-- Gạc hươu, sừng linh dương có khối 3D; xem GDI+ 5 góc, 2 tư thế, kiểm biên 80 tư thế; gate 199 test (6 bỏ qua), Windows 3 test đạt; cài lại.
-- Nhánh phụ cây keo có mặt 3D; xem cảnh GDI+, gate 199 test (6 bỏ qua), Windows 4 test đạt; đã cài lại. PR #32 nháp.
-- Móng thú ăn cỏ có bề rộng và quay theo chân 3D; xem GDI+ 6 loài × 5 góc, gate 202 test, Windows 2 test đạt.
+- Gạc hươu, sừng linh dương, móng thú ăn cỏ và nhánh phụ cây keo có khối 3D; đã xem GDI+ nhiều góc, kiểm biên 80 tư thế, cài lại.
 - Rễ tiền cảnh có hai ống nổi; đầu nhánh san hô có khối tròn. Đã xem GDI+; dựng nền rừng 153–155 → 189–193 ms, nền biển 126–127 → 189–191 ms.
 - Gộp đa giác GDI+; mảng tọa độ truyền trực tiếp. Ảnh thử sáu cảnh và fill/stroke/clip trùng pixel. ABBA 4K median savanna 396–413 → 369 ms, rừng 141–144 → 137 ms. Cắt biên sprite có ca lệch pixel và chậm khi đệm lạnh, chưa áp dụng.
 - Tính sẵn vĩ độ lưới thân thú: 320 lưới trùng chính xác; median 1,493–1,518 → 1,283–1,290 ms/lưới.
@@ -42,6 +40,7 @@
 - Dương xỉ có tàu cong và lá chét 3D; xem GDI+ 5 hướng và cảnh rừng. Nền 1920×100 dựng 203–206 → 216–221 ms, 4K 350–362 → 376–405 ms; nền lưu đệm. Gate 225 test, coverage 100%, Windows 7 test đạt.
 - Vây ngực cá có hai mặt và sống nổi theo thân; xem GDI+ 4 loài × 5 góc, kiểm xếp lớp. Sprite nóng 2,86–3,02 → 3,07–3,23 ms. Gate 225 test, coverage 100%, Windows 7 test đạt; cần theo dõi tải thực.
 - Rùa có mỏ 3D, miệng và lỗ mũi theo mặt đầu; xem GDI+ 5 góc × 2 pha, kiểm che khuất. Sprite nóng 3,88–4,00 → 5,01–5,17 ms. Gate 226 test (9 bỏ qua), coverage 100%, Windows 7 test đạt.
+- Gộp đường Bézier kín vào GDI+ một lần; 18 khung sáu cảnh và thử fill/stroke/clip trùng pixel. Cỏ thảo nguyên 4K 25,1–25,3 → 18,6–18,7 ms; toàn khung còn dao động ~300 ms. Gate 227 test (9 bỏ qua), coverage 100%, Windows 7 test đạt.
 
 - Mục tiêu: chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
 - Đệm chia theo cảnh, xóa cảnh cũ sau hòa tan; đã kiểm sáu chuyển cảnh. Taskbar thật 3840×120 DPI 240 hiển thị đúng, 15 điểm dò không bị chặn; chưa click thật hay thử DPI thật khác. GDI+ ngoài màn hình kiểm sáu cảnh ở 48, 72, 96, 120 px: điểm nội dung, vùng khoét và biểu tượng đạt.

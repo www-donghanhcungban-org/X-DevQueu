@@ -90,11 +90,14 @@ class TransitionMaskTest(unittest.TestCase):
             nature.poly(((0, 0), (40, 40), (40, 40))),
             (("M", 0, 0), ("L", 40, 40)),
             nature.ellipse(20, 20, 20, 15), nature.blob(((0, 0), (20, 40), (40, 0))),
+            nature.blob(((0, 0), (25, 5), (40, 35), (10, 40))) +
+            nature.blob(((10, 10), (35, 5), (40, 30), (15, 35))),
+            (("M", 0, 0), ("L", 20, 0), ("C", 40, 0, 40, 30, 20, 40), ("L", 0, 30), ("Z",)),
         ]
         try:
             for scale in (0.5, 1, 2):
                 outputs = []
-                width, height = round(500 * scale), round(180 * scale)
+                width, height = round(620 * scale), round(180 * scale)
                 for fallback in (True, False):
                     pixels = ctypes.create_string_buffer(width * height * 4)
                     surface = nature.Surface(gp, width, height, pixels)
@@ -103,7 +106,7 @@ class TransitionMaskTest(unittest.TestCase):
                         c.scale(scale, scale)
                         context = patch.object(gp, "GdipCreatePath2", return_value=1) if fallback else nullcontext()
                         with context:
-                            c.fill(nature.rect(0, 0, 500, 180), (255, 255, 255))
+                            c.fill(nature.rect(0, 0, 620, 180), (255, 255, 255))
                             for i, shape in enumerate(shapes):
                                 c.save(); c.translate(5 + 55 * i, 5)
                                 c.fill(shape, (200, 30, 50, 140)); c.stroke(shape, (20, 50, 210, 150), 1.3); c.restore()
