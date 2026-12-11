@@ -1488,6 +1488,23 @@ class BeastTest(unittest.TestCase):
         self.assertEqual(len(set(meshes)), len(meshes))
         self.assertNotEqual(meshes[0], nature.turning_hoof_mesh(fet, (8, 0, 6), size, 0))
 
+    def test_turning_paw_follows_toe_with_depth(self):
+        toe, width = (7, 0, 6), 5
+        meshes = []
+        for yaw in (0, math.pi / 4, math.pi / 2, 3 * math.pi / 4, math.pi):
+            mesh = nature.turning_paw_mesh(toe, width, yaw)
+            vertices = [cmd[1:] for face, _ in mesh for cmd in face if cmd[0] in ("M", "L")]
+            self.assertTrue(vertices)
+            self.assertTrue(all(math.isfinite(value) for point in vertices for value in point))
+            center = nature.bird_camera(toe[0] + width * 0.12, -(toe[1] - width * 0.12), toe[2], yaw, 7)
+            self.assertLess(min(point[0] for point in vertices), center[0])
+            self.assertGreater(max(point[0] for point in vertices), center[0])
+            self.assertLess(min(point[1] for point in vertices), center[1])
+            self.assertGreater(max(point[1] for point in vertices), center[1])
+            meshes.append(mesh)
+        self.assertEqual(len(set(meshes)), len(meshes))
+        self.assertNotEqual(meshes[0], nature.turning_paw_mesh((8, 0, 6), width, 0))
+
     def test_elephant_tail_follows_phase_and_turn(self):
         sp = nature.BEASTS["elephant"]
         tails = []

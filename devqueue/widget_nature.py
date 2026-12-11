@@ -2832,6 +2832,32 @@ def turning_hoof_mesh(fet: tuple, toe: tuple, size: float, yaw: float) -> tuple:
                  sorted(faces, key=lambda item: sum(p[2] for p in item[0]) / len(item[0])))
 
 
+@lru_cache(maxsize=512)
+def turning_paw_mesh(toe: tuple, width: float, yaw: float) -> tuple:
+    """Bàn chân có tiết diện tròn, gắn vào đầu chân và chiếu cùng camera thân."""
+    rings, sides = 6, 8
+    cx, cy, cz = toe[0] + width * 0.12, toe[1] - width * 0.12, toe[2]
+    rows = []
+    for i in range(rings + 1):
+        angle = math.pi * i / rings
+        x = cx - width * 0.65 * math.cos(angle)
+        profile = max(0.01, math.sin(angle))
+        rows.append(tuple(bird_camera(x, -(cy - width * 0.3 * profile * math.sin(TAU * j / sides)),
+                                      cz + width * 0.45 * profile * math.cos(TAU * j / sides), yaw, 7)
+                          for j in range(sides)))
+    groups = {}
+    for i in range(rings):
+        for j in range(sides):
+            face = (rows[i][j], rows[i + 1][j], rows[i + 1][(j + 1) % sides], rows[i][(j + 1) % sides])
+            area = ((face[1][0] - face[0][0]) * (face[3][1] - face[0][1]) -
+                    (face[1][1] - face[0][1]) * (face[3][0] - face[0][0]))
+            if area >= 0:
+                continue
+            light = round((1 - math.sin(TAU * (j + 0.5) / sides)) * 4) / 8
+            groups.setdefault(light, []).extend(poly([point[:2] for point in face]))
+    return tuple((tuple(shape), light) for light, shape in groups.items())
+
+
 def draw_leg(c: Canvas, sp: dict, col: dict, end: str, far: bool, pivot, knee, fet, toe, phi,
              perspective: tuple = (1, 1, 1, 1), rig: tuple | None = None) -> None:
     leg = sp[end]
@@ -2887,6 +2913,9 @@ def draw_leg(c: Canvas, sp: dict, col: dict, end: str, far: bool, pivot, knee, f
         back = (heel[0] - math.sin(a) * h * 0.5, heel[1] - math.cos(a) * h * 0.5)
         c.fill(poly([front, toe, heel, back]), Linear(front[0], front[1], toe[0], toe[1],
                                                        ((0, shade(hoof, 0.18)), (1, hoof))))
+    elif kind == "paw" and rig is not None:
+        for face, light in turning_paw_mesh(points[3], leg["w"][4], yaw):
+            c.fill(face, shade(lower, (0.45 - light) * 0.3))
     elif kind == "pad":
         nx, ny = -(toe[1] - fet[1]), toe[0] - fet[0]
         d = math.hypot(nx, ny) or 1.0
