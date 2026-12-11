@@ -770,19 +770,39 @@ def draw_turning_fish(c: Canvas, sp: dict, phase: float, yaw: float, detail: boo
     tail_sway = 8 * math.sin(phase)
     def projected(points):
         return blob([fish_project(fish_turn_point(point, yaw)) for point in points])
-    tail = ((-34, -3, 0), (-56, -d * 0.85, tail_sway), (-50, 0, tail_sway),
-            (-56, d * 0.85, tail_sway), (-34, 3, 0))
+    if sp["tail"] == "round":
+        tail = ((-34, -3, 0), (-49, -d * 0.7, tail_sway), (-57, -d * 0.4, tail_sway),
+                (-59, 0, tail_sway), (-57, d * 0.4, tail_sway), (-49, d * 0.7, tail_sway), (-34, 3, 0))
+    else:
+        cut = -48 if sp["tail"] == "lunate" else -50
+        tail = ((-34, -3, 0), (-56, -d * 0.85, tail_sway), (cut, 0, tail_sway),
+                (-56, d * 0.85, tail_sway), (-34, 3, 0))
     c.fill(projected(tail), sp.get("tail_color", sp["fin"]))
     if detail:
         c.fill(projected(((-30, -d * 0.6, 0), (-14, -d * 1.25, 0), (8, -d * 1.3, 0), (20, -d * 0.75, 0))), sp["fin"])
-    for shape, light, material in turning_fish_mesh(d, yaw, pattern if detail else ""):
+        c.fill(projected(((-31, d * 0.42, 0), (-17, d * 1.16, 0), (-4, d * 0.8, 0))), shade(sp["fin"], -0.12))
+    mesh = turning_fish_mesh(d, yaw, pattern if detail else "")
+    c.fill(tuple(cmd for shape, _, _ in mesh for cmd in shape), sp["mid"])
+    for shape, light, material in mesh:
         c.fill(shape, shade(colors[material], light - 1))
     if detail:
+        if sp.get("snout"):
+            c.fill(projected(((41, -d * 0.12, -d * 0.06), (54, d * 0.08, 0),
+                              (41, d * 0.2, d * 0.06))), sp["mid"])
         for side in (-1, 1):
             eye3 = fish_turn_point((34, -d * 0.23, side * d * 0.2), yaw)
             normal = fish_turn_point((0.65, -0.2, side * 0.75), yaw)
             if normal[0] * -eye3[0] + normal[1] * -eye3[1] + normal[2] * (220 - eye3[2]) > 0:
                 eye(c, *fish_project(eye3), max(2.4, d * 0.15), iris=(210, 190, 120))
+                fin_z = side * d * 0.4
+                fin = ((24, d * 0.2, fin_z), (10, d * 0.05, fin_z * 1.5),
+                       (3, d * 0.3, fin_z * (1.8 + 0.3 * math.sin(phase))), (14, d * 0.46, fin_z * 1.4))
+                c.fill(projected(fin), fade(sp["fin"], 190))
+                if pattern == "spots":
+                    for x in (18, 9, 0, -9):
+                        profile = max(0.02, math.sin(math.pi * clamp((x + 39) / 84)) ** 0.65)
+                        spot = fish_turn_point((x, -0.36 * d, side * d * 0.48 * profile), yaw)
+                        c.oval(*fish_project(spot), 1.6, 1.6, (20, 40, 60, 180))
 
 
 def draw_fish(c: Canvas, sp: dict, phase: float, detail: bool = True) -> None:
@@ -859,12 +879,8 @@ class Fish(Mover):
     def draw(self, c):
         q, d = quant(self.phase, 16), self.sp["depth"] * 50
         turn = round((1 - clamp(self.face, -1, 1)) * 6)
-        if 0 < turn < 12:
-            c.sprite(self.sp, (q, turn), lambda k: draw_turning_fish(k, self.sp, q * TAU / 16, turn * math.pi / 12),
-                     (-80, -1.6 * d - 5, 80, 1.6 * d + 5), self.x, self.y, self.size, 1.0, self.tilt)
-        else:
-            c.sprite(self.sp, q, lambda k: draw_fish(k, self.sp, q * TAU / 16), (-60, -1.4 * d - 3, 60, 1.3 * d + 3),
-                     self.x, self.y, self.size, 1.0 if turn == 0 else -1.0, self.tilt)
+        c.sprite(self.sp, (q, turn), lambda k: draw_turning_fish(k, self.sp, q * TAU / 16, turn * math.pi / 12),
+                 (-80, -1.6 * d - 5, 80, 1.6 * d + 5), self.x, self.y, self.size, 1.0, self.tilt)
 
 
 class School(Mover):

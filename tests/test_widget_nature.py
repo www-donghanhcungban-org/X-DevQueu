@@ -165,6 +165,32 @@ class ShapesTest(unittest.TestCase):
             for yaw in (math.pi / 4, math.pi / 2, 3 * math.pi / 4):
                 self.assertTrue(nature.turning_fish_mesh(23, yaw, pattern))
 
+    def test_turning_fish_fins_and_snout_fit_sprite(self):
+        scene = nature.make_scene("ocean", 1000, 3)
+        for kind, sp in nature.FISH.items():
+            fish = nature.Fish(scene, kind, 0, 20, 50, 10)
+            fish.face = 0
+            captured = Sprites()
+            fish.draw(captured)
+            left, top, right, bottom = captured.sprites[0][2]
+            for phase in (0, math.pi / 2, math.pi, 3 * math.pi / 2):
+                for yaw in (step * math.pi / 12 for step in range(13)):
+                    with self.subTest(kind=kind, phase=phase, yaw=yaw):
+                        c = nature.Recorder()
+                        nature.draw_turning_fish(c, sp, phase, yaw)
+                        self.assertEqual(c.depth, 0)
+                        for op in c.ops:
+                            if op[0] not in ("fill", "stroke"):
+                                continue
+                            for cmd in op[1]:
+                                if cmd[0] == "E":
+                                    _, x, y, rx, ry = cmd
+                                    points = ((x - rx, y - ry), (x + rx, y + ry))
+                                else:
+                                    points = zip(cmd[1::2], cmd[2::2])
+                                for x, y in points:
+                                    self.assertTrue(left < x < right and top < y < bottom)
+
     def test_colour_helpers(self):
         self.assertEqual(nature.mix((0, 0, 0), (100, 200, 50), 0.5), (50, 100, 25))
         self.assertEqual(nature.mix((0, 0, 0, 9), (10, 10, 10), 1), (10, 10, 10, 9))
@@ -358,6 +384,11 @@ class CreatureBehaviourTest(unittest.TestCase):
             c = Sprites()
             animal.draw(c)
             self.assertTrue(all(isinstance(sprite[1], tuple) and sprite[1][1] == 6 for sprite in c.sprites))
+        for face in (-1, 1):
+            fish.face = face
+            c = Sprites()
+            fish.draw(c)
+            self.assertEqual(c.sprites[0][1][1], round((1 - face) * 6))
 
     def test_mover_wraps_around_both_edges(self):
         scene = self.scene()
@@ -467,6 +498,9 @@ class CreatureBehaviourTest(unittest.TestCase):
         c = nature.Recorder()
         nature.draw_fish(c, nature.FISH["sardine"], 1.0)
         nature.draw_fish(c, dict(nature.FISH["clown"], pattern=None), 2.0)
+        patterned = nature.Recorder()
+        nature.draw_fish(patterned, nature.FISH["clown"], 1.0)
+        self.assertGreater(len({op[2] for op in patterned.ops if op[0] == "fill" and isinstance(op[2], tuple)}), 2)
         self.assertEqual(c.depth, 0)
         self.assertGreater(len(c.ops), 20)
 
