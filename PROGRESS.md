@@ -9,8 +9,8 @@
 ## Làm đẹp widget taskbar
 
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
-- Biển thêm vệt sáng chuyển động, gộp theo độ sáng; xem GDI+, đã cài lại. Gate 135 test (3 bỏ qua), coverage 100%; chưa đo hiệu năng hiệu ứng mới.
-- Mai rùa có đốm bám bề mặt và ẩn theo góc; xem GDI+ ba góc, hai nhịp, kiểm giới hạn. Gate 134 test (3 bỏ qua), coverage 100%, đã cài lại; cần đo hiệu năng khi máy ổn định.
+- Biển thêm vệt sáng chuyển động, gộp theo độ sáng; xem GDI+, đã cài lại. Gate 135 test (3 bỏ qua), coverage 100%; đo xen kẽ 1920×48 khi máy tải: median trước/sau 34–35/33–34 ms, p95 91–93/94–98 ms; cần đo lại.
+- Mai rùa có đốm bám bề mặt và ẩn theo góc; vây có chuyển sáng và đường gân; xem GDI+ ba góc, hai nhịp, kiểm giới hạn. Gate 134 test (3 bỏ qua), coverage 100%, đã cài lại; cần đo hiệu năng khi máy ổn định.
 - Bờ biển có phản chiếu mặt trời lấp lánh; gộp vệt theo 8 mức sáng. Đo xen kẽ 1920×48 không mask: median trước 21,6–26,3 ms, sau 22,2–23,4 ms, p95 dao động 73–89/73–76 ms, chưa kết luận tốc độ; đã cài lại. Phản chiếu thay đổi theo thời gian; xem GDI+, gate 134 test (3 bỏ qua), coverage 100%, đã cài lại. Đo đơn 1920×48 không mask trước/sau median 24/26 ms, p95 50/87 ms; cần đo lại khi tải ổn định.
 - Đồng cỏ thêm hoa nhiều lớp có bóng, đã xem GDI+ và cài lại. Bỏ nhánh vẽ thú cũ không còn được gọi; coverage nhánh 100%, gate 133 test (3 bỏ qua Linux), test GDI+ Windows đạt; đã cài lại.
 - Rừng có đom đóm lập lòe, xem preview GDI+; gate 133 test (3 bỏ qua), đã cài lại. Đo đơn rừng 1920×48 không mask: trước/sau median 17,9/13,8 ms, p95 139/143 ms khi máy tải cao; cần đo lại.

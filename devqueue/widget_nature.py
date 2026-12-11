@@ -1013,8 +1013,18 @@ def draw_turning_turtle(c: Canvas, phase: float, yaw: float) -> None:
             depth = sum(fish_turn_point(point, yaw)[2] for point in points) / len(points)
             fins.append((depth, points))
     fins.sort(key=lambda item: item[0])
+
+    def fin(points, far):
+        projected = [fish_project(fish_turn_point(point, yaw)) for point in points]
+        root, tip = projected[0], projected[2]
+        base = (90, 84, 52) if far else (151, 143, 91)
+        c.fill(blob(projected), Linear(root[0], root[1], tip[0], tip[1],
+                                      ((0, shade(base, -0.25)), (0.5, base), (1, shade(base, 0.12)))))
+        mid = ((root[0] + tip[0]) / 2, (root[1] + tip[1]) / 2)
+        c.stroke(blob([root, mid, tip], closed=False), fade(shade(base, -0.3), 90), 0.7)
+
     for _, points in fins[:2]:
-        c.fill(project(points), (90, 84, 52))
+        fin(points, True)
     tail = ((-39, 4, -2), (-52, 10, 0), (-39, 6, 2))
     c.fill(project(tail), (96, 90, 56))
     shell = turning_ellipsoid((-2, -8, 0), (43, 18, 23), yaw)
@@ -1033,7 +1043,7 @@ def draw_turning_turtle(c: Canvas, phase: float, yaw: float) -> None:
         if normal[0] * -position[0] + normal[1] * -position[1] + normal[2] * (220 - position[2]) > 0:
             eye(c, *fish_project(position), 1.8)
     for _, points in fins[2:]:
-        c.fill(project(points), (151, 143, 91))
+        fin(points, False)
 
 
 class Turtle(Mover):
