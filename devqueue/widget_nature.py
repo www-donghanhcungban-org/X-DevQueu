@@ -1595,8 +1595,8 @@ def draw_wing(c: Canvas, sp: dict, plan: dict, arm: float, hand: float, side: in
         c.fill(blob([hand_pts[0], along(hand_pts[0], hand_pts[1], 0.3), along(hand_pts[-1], hand_pts[3], 0.35),
                      hand_pts[-1]], tension=0.5), fade(coverts, 230))
     lines = fade(shade(flight, -0.35 if top_hand else 0.2), 110)
-    for p in hand_pts[3:-1:2]:
-        c.stroke(poly([along(wrist, end, 0.35), p], False), lines, 0.6)
+    feathers = tuple(cmd for p in hand_pts[3:-1:2] for cmd in poly([along(wrist, end, 0.35), p], False))
+    c.stroke(feathers, lines, 0.6)
     if sp.get("mirror") and top_hand:  # mòng biển: đốm trắng gần chót cánh
         c.oval(*along(end, hand_pts[3], 0.35), 1.6, 1.2, (250, 250, 250, 220))
     if sp.get("edge") and side > 0:
@@ -1821,10 +1821,15 @@ def bird_bounds(sp: dict) -> tuple:
     return (-max(back, reach * 0.45), -reach, max(front, reach * 0.4), reach)
 
 
-def turning_bird_bounds(sp: dict) -> tuple:
+def turning_bird_bounds(sp: dict, turn: int | None = None) -> tuple:
     """Chừa chỗ cho cánh và đuôi dài khi quay, hạn chế ảnh đệm rỗng."""
     reach = max(sp["span"] * 1.25 + 10, (sp["len"] * 0.5 + sp["tail"][0] * 1.1 + 10) * 1.15)
-    return (-reach, -reach, reach, reach)
+    if turn in (0, 12):
+        left, _, right, _ = bird_bounds(sp)
+        width = min(reach, max(-left, right) * 1.2 + 8)
+    else:
+        width = reach
+    return (-width, -reach, width, reach)
 
 
 FLYER_LOOKS: dict = {}
@@ -1857,7 +1862,7 @@ class Flyer(Mover):
         q, g = quant(self.phase, 16, 1.0), round(self.glide * 4) / 4
         turn = round((1 - clamp(self.face, -1, 1)) * 6)
         c.sprite(self.look, (q, g, turn), lambda k: draw_turning_bird(k, self.sp, q / 16, g, self.view, turn * math.pi / 12),
-                 turning_bird_bounds(self.sp), self.x, self.y, self.size, 1.0, self.angle)
+                 turning_bird_bounds(self.sp, turn), self.x, self.y, self.size, 1.0, self.angle)
 
 
 class Flock(Mover):
@@ -1881,7 +1886,7 @@ class Flock(Mover):
             yaw = turn * math.pi / 12
             formation_x = ox * math.cos(yaw) - 2 * oy * math.sin(yaw)
             c.sprite(self, (q, turn), lambda k, q=q: draw_turning_bird(k, self.sp, q / 16, 0.0, self.view, yaw),
-                     turning_bird_bounds(self.sp), self.x + formation_x,
+                     turning_bird_bounds(self.sp, turn), self.x + formation_x,
                      self.y + oy + math.sin(self.t + lag * 10), self.size)
 
 

@@ -1009,6 +1009,7 @@ class BirdAndSeaTest(unittest.TestCase):
         for kind, bird in nature.BIRDS.items():
             reach = nature.turning_bird_bounds(bird)[2]
             for yaw in (0, math.pi / 12, math.pi / 2, 11 * math.pi / 12, math.pi):
+                xreach = nature.turning_bird_bounds(bird, round(yaw * 12 / math.pi))[2]
                 for view in (-30, 28):
                     for phase, glide in ((0, 0), (0.25, 0), (0.5, 0), (0.75, 0), (0.3, 0.5), (0.3, 1)):
                         with self.subTest(kind=kind, yaw=yaw, view=view, phase=phase, glide=glide):
@@ -1025,7 +1026,7 @@ class BirdAndSeaTest(unittest.TestCase):
                                     else:
                                         points = list(zip(cmd[1::2], cmd[2::2]))
                                     for x, y in points:
-                                        self.assertLess(abs(x), reach)
+                                        self.assertLess(abs(x), xreach)
                                         self.assertLess(abs(y) + bird["span"] * 0.03, reach)
 
     def test_large_bird_wings_attach_inside_chest_near_neck(self):

@@ -26,6 +26,7 @@
 - Hiệu năng: các phép đo đơn 3840×120 không mask; rừng sau tối ưu thỏ/sóc 198/15/45 ms, trời sau đổi mây 143/17/68 ms, biển sau đổi cá 402/45/94 ms (khung đầu/median/p95). Biển trước đổi cá 377/40/96 ms. Cần đo lại khi máy ổn định và kiểm mask/chuyển cảnh; lịch sử số đo khác có trong Git.
 - Đo biển trước/sau chuyển đàn cá mòi: 202/27/54 ms và 208/27/52 ms cùng điều kiện; đây là phép đo đơn, chưa gồm mask.
 - Đo trời trước/sau chuyển chim bay, tối ưu vùng đệm và chia sẻ ảnh: 171/17/77 ms và 159/26/74 ms cùng điều kiện; median tăng, p95 gần tương đương. Phép đo đơn không gồm mask.
+- Thu hẹp ảnh đệm chim ở hai góc ngang và gộp nét lông: ảnh thử GDI+ của đại bàng, bồ nông, cò không khác pixel; kiểm 16 pha, 5 mức liệng, 2 góc nhìn và 2 hướng. Một lượt đo trời trước/sau 154/26/90 ms và 183/22/62 ms (khung đầu/median/p95), không mask; kết quả phụ thuộc tải máy.
 - Còn mở: cá heo, cá mập, rùa, chim đi bộ và thú lớn vẫn dùng hình cũ ở hai hướng nhìn ngang; các loài khác vẫn quay bằng co ngang/lật, nhiều bộ phận và nền còn vector 2D, hình còn cách điệu. Cần tiếp tục chuyển đổi, tăng độ chân thật, xem preview kích thước taskbar thật và kiểm widget ở các mức DPI, nền và cảnh khác nhau.
 
 Mục tiêu: repo chỉ giữ widget taskbar Windows (theo yêu cầu "xoá hết, chỉ giữ lại widget").
