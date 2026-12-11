@@ -3146,7 +3146,7 @@ def turning_beast_mesh(body: tuple, yaw: float, pattern: str, count: int = 20, s
             if area >= 0:
                 continue
             latitude = math.sin(TAU * (j + 0.5) / sides)
-            band = round((1 - latitude) * 4) / 8
+            band = round((1 - latitude) * 8) / 16
             if pattern == "zebra":
                 mark = int((x + 80 + 4 * latitude) / 5) % 2 == 0
             elif pattern == "giraffe":
@@ -3305,7 +3305,7 @@ def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
     pattern = sp.get("pattern", "")
     mark_color = col.get("rump", (236, 222, 196)) if pattern == "rump" else col.get("marks", (24, 20, 18))
     compact = sp["kind"] in ("horse", "zebra", "deer", "gazelle")
-    rings, sides = ((32, 16) if pattern == "zebra" else (12, 10)) if compact else (20, 16)
+    rings, sides = ((32, 16) if pattern == "zebra" else (12, 16)) if compact else (20, 16)
     if pattern == "giraffe":
         rings, sides = 32, 20
     body_mesh = turning_beast_mesh(body, yaw, pattern, rings, sides)
@@ -3332,7 +3332,7 @@ def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
     top, bottom = tf(nk["top"]), tf(nk["bot"])
     neck, poll, graze = turning_beast_neck(top, bottom, nk, pose)
     neck_mesh = turning_giraffe_neck(along(top, bottom, nk.get("mid", 0.45)), poll, yaw) if hd["kind"] == "giraffe" \
-        else turning_beast_mesh(neck, yaw, pattern, rings, sides)
+        else turning_beast_mesh(neck, yaw, "" if pattern == "band" else pattern, rings, sides)
     c.fill(tuple(cmd for shape, _, _ in neck_mesh for cmd in shape), col["side"])
     for shape, band, mark in neck_mesh:
         c.fill(shape, shade(mark_color, (0.45 - band) * 0.12) if mark and pattern == "giraffe" else

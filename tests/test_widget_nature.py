@@ -1689,6 +1689,18 @@ class BeastTest(unittest.TestCase):
                                         self.assertGreater(y, top)
                                         self.assertLess(y, bottom)
 
+    def test_gazelle_band_stays_on_body(self):
+        sp = nature.BEASTS["gazelle"]
+        for yaw in (0, math.pi / 4, math.pi / 2, 3 * math.pi / 4, math.pi):
+            with self.subTest(yaw=yaw), \
+                    patch.object(nature, "turning_beast_mesh", wraps=nature.turning_beast_mesh) as mesh:
+                nature.draw_turning_ungulate(nature.Recorder(), sp, nature.beast_pose(sp, "walk", 0.25), None, yaw)
+                body, neck = mesh.call_args_list[:2]
+                self.assertEqual(body.args[2], "band")
+                self.assertTrue(any(mark for _, _, mark in nature.turning_beast_mesh(*body.args)))
+                self.assertEqual(neck.args[2], "")
+                self.assertFalse(any(mark for _, _, mark in nature.turning_beast_mesh(*neck.args)))
+
     def test_turning_deer_preserves_antlers(self):
         sp = nature.BEASTS["deer"]
         pose = nature.beast_pose(sp, "stand", 0)
