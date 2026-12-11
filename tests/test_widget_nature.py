@@ -1683,6 +1683,26 @@ class BeastTest(unittest.TestCase):
                 self.assertTrue(eye)
                 self.assertTrue(all(math.isfinite(value) for cmd in line + eye for value in cmd[1:]))
 
+    def test_head_marks_handle_descending_sections_and_nan(self):
+        narrow = ((0, -1), (0.01, -1), (0.01, 1), (0, 1))
+        self.assertGreater(nature.beast_sections(narrow, 10)[0][0], nature.beast_sections(narrow, 10)[-1][0])
+        nature.beast_surface_line.cache_clear()
+        nature.wader_eye_mark.cache_clear()
+        with patch.object(nature, "bisect_left", side_effect=AssertionError("lát không tăng")):
+            line = nature.beast_surface_line(narrow, ((0.005, -0.2), (0.005, 0.2)), 1, 0)
+            eye = nature.wader_eye_mark(narrow, (0.005, 0), 1, 0, 0.1)
+            self.assertEqual([cmd[0] for cmd in line], ["M", "L"])
+            self.assertAlmostEqual(line[0][2], -0.19730557566996781)
+            self.assertEqual(len(eye), 17)
+            head = ((-9, 0), (-6, -6), (0, -8), (6, -6), (9, 0), (6, 6), (0, 8), (-6, 6))
+            sections = ((0, -1, 1), (-1, -1, 1), (1, -1, 1))
+            with patch.object(nature, "beast_sections", return_value=sections):
+                line = nature.beast_surface_line(head, ((0.25, -0.5), (0.25, 0.5)), 1, 0)
+                self.assertEqual([cmd[0] for cmd in line], ["M", "L"])
+            nan = float("nan")
+            self.assertEqual(nature.wader_eye_mark(head, (nan, 0), 1, 0, 1), ())
+            self.assertTrue(math.isnan(nature.beast_surface_line(head, ((nan, 0), (nan, 1)), 1, 0)[0][1]))
+
     def test_zebra_does_not_stroke_hidden_head_stripes(self):
         sp = nature.BEASTS["zebra"]
         canvas = nature.Recorder()

@@ -16,6 +16,7 @@ import argparse
 import math
 import random
 import sys
+from bisect import bisect_left
 from collections import namedtuple
 from functools import lru_cache
 from pathlib import Path
@@ -4565,15 +4566,28 @@ def wader_wing_mesh(points: tuple, ridge: tuple, yaw: float) -> tuple:
 def beast_surface_line(head: tuple, points: tuple, side: int, yaw: float) -> tuple:
     """Chiếu đường bám mặt cong và cắt các đoạn nằm sau đường chân trời."""
     sections = beast_sections(head, 20)
+    pairs = tuple(zip(sections, sections[1:]))
+    ends = tuple(b[0] for _, b in pairs)
+    ordered = all(a[0] <= b[0] for a, b in pairs)
 
     def profile(x, y):
-        for a, b in zip(sections, sections[1:]):
-            if a[0] <= x <= b[0]:
-                t = (x - a[0]) / (b[0] - a[0])
-                top, bottom = lerp(a[1], b[1], t), lerp(a[2], b[2], t)
-                mid, radius = (top + bottom) / 2, max(0.1, (bottom - top) / 2)
-                return 0.65 * radius * math.sqrt(max(0.0001, 1 - ((y - mid) / radius) ** 2))
-        return 0.01
+        if ordered and x == x:
+            index = bisect_left(ends, x)
+            if index >= len(pairs):
+                return 0.01
+            a, b = pairs[index]
+            if a[0] > x:
+                return 0.01
+        else:  # Lát giảm hoặc NaN: giữ phép tìm tuần tự ban đầu.
+            for a, b in pairs:
+                if a[0] <= x <= b[0]:
+                    break
+            else:
+                return 0.01
+        t = (x - a[0]) / (b[0] - a[0])
+        top, bottom = lerp(a[1], b[1], t), lerp(a[2], b[2], t)
+        mid, radius = (top + bottom) / 2, max(0.1, (bottom - top) / 2)
+        return 0.65 * radius * math.sqrt(max(0.0001, 1 - ((y - mid) / radius) ** 2))
 
     e = math.radians(7)
     camera = (450 * math.sin(yaw) * math.cos(e), -450 * math.sin(e), 450 * math.cos(yaw) * math.cos(e))
@@ -4608,15 +4622,26 @@ def beast_surface_line(head: tuple, points: tuple, side: int, yaw: float) -> tup
 def wader_eye_mark(head: tuple, center: tuple, side: int, yaw: float, radius: float) -> tuple:
     """Mảng mắt bám các tiết diện đầu và được cắt tại đường chân trời của mặt cong."""
     sections = beast_sections(head, 10)
+    pairs = tuple(zip(sections, sections[1:]))
+    ends = tuple(b[0] for _, b in pairs)
+    ordered = all(a[0] <= b[0] for a, b in pairs)
 
     def profile(x, y):
-        for a, b in zip(sections, sections[1:]):
-            if x <= b[0]:
-                t = clamp((x - a[0]) / (b[0] - a[0]))
-                top, bottom = lerp(a[1], b[1], t), lerp(a[2], b[2], t)
-                mid, r = (top + bottom) / 2, max(0.1, (bottom - top) / 2)
-                return 0.65 * r * math.sqrt(max(0.0001, 1 - ((y - mid) / r) ** 2))
-        return 0.01
+        if ordered and x == x:
+            index = bisect_left(ends, x)
+            if index >= len(pairs):
+                return 0.01
+            a, b = pairs[index]
+        else:
+            for a, b in pairs:
+                if x <= b[0]:
+                    break
+            else:
+                return 0.01
+        t = clamp((x - a[0]) / (b[0] - a[0]))
+        top, bottom = lerp(a[1], b[1], t), lerp(a[2], b[2], t)
+        mid, r = (top + bottom) / 2, max(0.1, (bottom - top) / 2)
+        return 0.65 * r * math.sqrt(max(0.0001, 1 - ((y - mid) / r) ** 2))
 
     e = math.radians(7)
     camera = (450 * math.sin(yaw) * math.cos(e), -450 * math.sin(e), 450 * math.cos(yaw) * math.cos(e))

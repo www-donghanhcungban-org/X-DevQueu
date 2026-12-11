@@ -48,7 +48,8 @@
 - Gộp đa giác kín vào một lệnh GDI+, hình khác dùng đường cũ; ảnh thử 48 khung sáu cảnh trùng pixel và test fill/stroke/clip Windows đạt. ABBA 12 khung 1920×48 xóa cache: median savanna 450–577 → 392–439 ms, rừng 193–195 → 164–165 ms. Tải cao, vẫn cần cải thiện tốc độ.
 - Tính sẵn vĩ độ lưới thân thú: 320 lưới trùng chính xác; median 1,493–1,518 → 1,283–1,290 ms/lưới. Sprite median 18,21–18,74 → 17,66–17,83 ms; tải dao động.
 - Bàn chân cáo, sói, gấu, sư tử, báo có khối quay theo camera; xem GDI+ 5 góc và kiểm biên tư thế. Sprite đệm lạnh median 17,82–17,91 → 19,95–21,32 ms; đệm 512 lưới khoảng 4,8 MiB. Cần kiểm cảnh thực và DPI.
-- Tán keo có mặt cong 3D dùng chung lưới, giữ viền và trình tự ngẫu nhiên; xem GDI+ phóng lớn và cảnh 1920×48. Dựng nền median 1920×48: 127–132 → 155–166 ms; 3840×120: 100–126 → 140–144 ms (5 mẫu/lượt, tải dao động). Gate 210 test, coverage 100%, Windows 2 test đạt; cần kiểm cảnh thực và DPI.
+- Tán keo có mặt cong 3D dùng chung lưới, giữ viền và trình tự ngẫu nhiên; xem GDI+ phóng lớn và cảnh 1920×48. Dựng nền 1920×48 median 127–132 → 155–166 ms; 3840×120 100–126 → 140–144 ms. Gate 210 test, Windows 2 test đạt.
+- Tìm tiết diện đầu bằng tìm kiếm nhị phân, giữ tìm tuần tự khi lát giảm hoặc NaN; 1.548 hình mắt và 528 đường vằn trùng kết quả. Median Windows 18,67–18,68 → 17,89–17,95 ms/sprite. Thử cache cọ GDI+ không có lợi ổn định, đã bỏ.
 
 - Mục tiêu: chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
 - Đệm chia theo cảnh, xóa cảnh cũ sau hòa tan; đã kiểm sáu chuyển cảnh. Taskbar thật 3840×120 DPI 240 hiển thị đúng, 15 điểm dò không bị chặn; chưa click thật hay thử DPI thật khác. GDI+ ngoài màn hình kiểm sáu cảnh ở 48, 72, 96, 120 px: điểm nội dung, vùng khoét và biểu tượng đạt.
