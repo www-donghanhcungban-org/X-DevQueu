@@ -3057,14 +3057,27 @@ def draw_turning_stocky(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw:
         points = [(root[0], root[1], 0), (root[0] - 16, root[1] + 15, 2 * sway),
                   (root[0] - 30, root[1] + 25, 4 * sway), (root[0] - 45, root[1] + 18, 6 * sway),
                   (root[0] - 52, root[1] + 10, 7 * sway)]
-        projected = [project((x, y), z)[:2] for x, y, z in points]
-        c.stroke(blob(projected, closed=False), col["side"], 4 if kind == "cheetah" else 3)
-        if kind == "lion":
-            c.fill(ellipse(*projected[-1], 3.5, 5), col.get("mane", col["back"]))
-        else:
-            for index in (2, 3):
-                c.stroke(poly((projected[index], projected[index + 1]), False), col["marks"], 3.5)
-            c.oval(*projected[-1], 2.4, 2.2, (240, 230, 209))
+        # Đuôi là ống thuôn; khoang báo và chùm lông sư tử cùng quay theo ống.
+        width = 4 if kind == "cheetah" else 3
+        groups = {}
+        for i in range(len(points) - 1):
+            color = col["marks"] if kind == "cheetah" and i >= 2 else col["side"]
+            p0, p1 = points[max(i - 1, 0)], points[i]
+            p2, p3 = points[i + 1], points[min(i + 2, len(points) - 1)]
+            curve = tuple(tuple(0.5 * (2 * p1[k] + (-p0[k] + p2[k]) * t +
+                                      (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t * t +
+                                      (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t * t * t)
+                                for k in range(3)) for t in (0, 0.25, 0.5, 0.75, 1))
+            for shape, light in turning_trunk_mesh(curve, (width,) * len(curve), yaw):
+                groups.setdefault((color, light), []).extend(shape)
+        for (color, light), shape in groups.items():
+            c.fill(tuple(shape), shade(color, (0.45 - light) * 0.25))
+        x, y, z = points[-1]
+        tip = (points[-2], points[-1], (x - 2, y - 5, z + sway))
+        tip_color = col.get("mane", col["back"]) if kind == "lion" else (240, 230, 209)
+        widths = (2, 7, 0.5) if kind == "lion" else (1.5, 3.5, 0.5)
+        for shape, light in turning_trunk_mesh(tip, widths, yaw):
+            c.fill(shape, shade(tip_color, (0.45 - light) * 0.25))
     elif kind == "boar":
         tail = [project((root[0] + dx, root[1] + dy))[:2] for dx, dy in ((0, 0), (-8, 4), (-12, 11), (-15, 8))]
         c.stroke(blob(tail, closed=False), col["back"], 2.0)
