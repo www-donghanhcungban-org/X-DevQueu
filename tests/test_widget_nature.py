@@ -1117,6 +1117,17 @@ class BeastTest(unittest.TestCase):
         self.assertLess(len(partial), 17)
         self.assertTrue(all(math.isfinite(value) for cmd in partial for value in cmd[1:]))
 
+    def test_seahorse_body_ridges_remain_continuous_through_front_view(self):
+        spine = tuple((0, i * 5, 0) for i in range(9))
+        widths = (10,) * len(spine)
+        shapes = [nature.seahorse_body_ridges(spine, widths, math.pi / 2 + delta)
+                  for delta in (-0.0001, 0.0001)]
+        points = [[cmd[1:] for cmd in shape if cmd[0] in ("M", "L")] for shape in shapes]
+        self.assertTrue(all(group for group in points))
+        for group, other in (points, points[::-1]):
+            for x, y in group:
+                self.assertLess(min(math.hypot(x - u, y - v) for u, v in other), 0.1)
+
     def test_seahorse_turns_fit_sprite(self):
         for turn in range(13):
             for phase in (0, math.pi / 2):

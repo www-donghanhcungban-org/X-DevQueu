@@ -1561,15 +1561,46 @@ def seahorse_eye_mark(side: int, yaw: float, radius: float) -> tuple:
     return poly([bird_camera(x, -y, z, yaw, 7)[:2] for x, y, z in clipped]) if len(clipped) >= 3 else ()
 
 
+@lru_cache(maxsize=32)
+def seahorse_body_ridges(spine: tuple, widths: tuple, yaw: float) -> tuple:
+    """Gờ thân nằm trên các vòng tiết diện, chỉ vẽ phần hướng về camera."""
+    e = math.radians(7)
+    camera = (450 * math.sin(yaw) * math.cos(e), -450 * math.sin(e), 450 * math.cos(yaw) * math.cos(e))
+    commands = []
+    for i in range(1, 8):
+        x, y, z = spine[i]
+        previous, following = spine[i - 1], spine[i + 1]
+        dx, dy = following[0] - previous[0], following[1] - previous[1]
+        length = math.hypot(dx, dy) or 1
+        nx, ny = -dy / length, dx / length
+        radius = widths[i] / 2
+        ring = []
+        for j in range(12):
+            angle = TAU * j / 12
+            normal = (nx * math.sin(angle), ny * math.sin(angle), math.cos(angle))
+            p = (x + radius * normal[0], y + radius * normal[1], z + radius * normal[2])
+            visible = sum(normal[k] * (camera[k] - p[k]) for k in range(3))
+            ring.append((p, visible))
+        for (a, av), (b, bv) in zip(ring, ring[1:] + ring[:1]):
+            if av < 0 and bv < 0:
+                continue
+            if (av >= 0) != (bv >= 0):
+                t = av / (av - bv)
+                edge = tuple(lerp(a[k], b[k], t) for k in range(3))
+                if av < 0:
+                    a = edge
+                else:
+                    b = edge
+            commands.extend(poly([bird_camera(p[0], -p[1], p[2], yaw, 7)[:2] for p in (a, b)], False))
+    return tuple(commands)
+
+
 def draw_seahorse(c: Canvas, phase: float, color: tuple, yaw: float = 0.0) -> None:
     """Cá ngựa có thân và mõm dạng ống, cùng quay với vây và mắt."""
     dark = shade(color, -0.35)
     spine = ((4, -42, 0), (8, -28, 0), (9, -16, 0), (6, -4, 0), (0, 6, 0),
              (-2, 15, 0), (2, 22, 0), (8, 24, 0), (10, 18, 0), (6, 15, 0))
     widths = (10, 14, 16, 15, 11, 8, 6, 4.5, 3.4, 1.6)
-
-    def point(x, y, z=0):
-        return bird_camera(x, -y, z, yaw, 7)[:2]
 
     def tube(points, sizes, tint):
         mesh = turning_trunk_mesh(points, sizes, yaw)
@@ -1604,12 +1635,7 @@ def draw_seahorse(c: Canvas, phase: float, color: tuple, yaw: float = 0.0) -> No
             mark = seahorse_eye_mark(side, yaw, radius)
             if mark:
                 c.fill(mark, ink)
-    side = 1 if math.cos(yaw) >= 0 else -1
-    for i in range(1, 8):
-        x, y, _ = spine[i]
-        radius = widths[i] * 0.5
-        c.stroke(poly([point(x - radius * 0.55, y - 1, side * radius * 0.7),
-                       point(x + radius * 0.55, y + 1, side * radius * 0.7)], False), fade(dark, 140), 0.7)
+    c.stroke(seahorse_body_ridges(spine, widths, yaw), fade(dark, 140), 0.7)
 
 
 @lru_cache(maxsize=16)
