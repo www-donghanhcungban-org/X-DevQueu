@@ -2416,10 +2416,13 @@ def turning_beast_neck(top: tuple, bottom: tuple, nk: dict, pose: dict) -> tuple
     return neck, at(1.0, -wp * 0.12), graze
 
 
-def turning_beast_bounds(sp: dict) -> tuple:
+def turning_beast_bounds(sp: dict, turn: int | None = None) -> tuple:
     """Giới hạn ảnh quay đủ chỗ phối cảnh và bóng, tránh cấp vùng đệm dưới mặt đất quá lớn."""
     left, top, right, bottom = sp["bounds"]
     reach = max(abs(left), abs(right)) * 1.4 + 20
+    if turn in (0, 12) and sp["kind"] in ("horse", "zebra", "deer", "gazelle"):
+        reach = max(abs(left), abs(right)) * 1.25 + 10
+        return (-reach, top * 1.05 - 10, reach, max(20, bottom + 10))
     return (-reach, top * 1.3 - 20, reach, max(30, bottom + 20))
 
 
@@ -3314,7 +3317,7 @@ class Beast(Mover):
         if self.sp["kind"] in ("horse", "zebra", "deer", "gazelle") or 0 < turn < 12:
             c.sprite(self.look, (*key, turn), lambda k: self.paint(k, gait, prev, q / steps, blend, graze,
                                                                    turn * math.pi / 12),
-                     turning_beast_bounds(self.sp), self.x, self.y, self.size)
+                     turning_beast_bounds(self.sp, turn), self.x, self.y, self.size)
         else:
             c.sprite(self.look, key, lambda k: self.paint(k, gait, prev, q / steps, blend, graze),
                      self.sp["bounds"], self.x, self.y, self.size, self.face)

@@ -779,7 +779,7 @@ class BeastTest(unittest.TestCase):
                             recorder = nature.Recorder()
                             nature.draw_turning_ungulate(recorder, sp, nature.beast_pose(sp, gait, phase, graze), None, yaw)
                             self.assertEqual(recorder.depth, 0)
-                            left, top, right, bottom = nature.turning_beast_bounds(sp)
+                            left, top, right, bottom = nature.turning_beast_bounds(sp, round(yaw * 12 / math.pi))
                             for op in recorder.ops:
                                 if op[0] not in ("fill", "stroke"):
                                     continue
