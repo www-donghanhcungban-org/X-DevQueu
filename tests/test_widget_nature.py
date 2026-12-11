@@ -1238,6 +1238,19 @@ class BeastTest(unittest.TestCase):
         self.assertEqual((sheep.task, sheep.timer), ("trot", 2))
 
 
+    def test_beast_shadow_foreshortens_with_turn(self):
+        animal = nature.Beast(nature.make_scene("savanna", 1000, 3), "zebra", 0, 40, 90)
+        widths = []
+        for yaw in (0, math.pi / 2, math.pi):
+            canvas = nature.Recorder()
+            animal.paint(canvas, "stand", "stand", 0, 1, 0, yaw)
+            shadow_shape = canvas.ops[0][1][0]
+            widths.append(shadow_shape[3])
+        self.assertAlmostEqual(widths[0], widths[2])
+        self.assertLess(widths[1], widths[0])
+        self.assertGreater(widths[1], 0)
+
+
 class BirdAndSeaTest(unittest.TestCase):
     def test_manta_turns_without_flattening_and_fits_sprite(self):
         scene = nature.make_scene("ocean", 1000, 3)

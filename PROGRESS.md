@@ -21,10 +21,9 @@
 - Càng cua có lòng và ngón 3D, xoay cùng mai, sắp lớp theo độ sâu; mở rộng sprite, kiểm 300 tư thế. Gộp mặt kề đồng màu: 100 ảnh GDI+ giống pixel ở bốn tỷ lệ; vẽ riêng median 13,41 xuống 11,85 ms (100 mẫu, máy tải), cài lại. Hai lượt toàn cảnh dao động. Gate 150 test (5 bỏ qua), Windows 3 test đạt.
 - Đuôi sáu loài ăn cỏ quay, lắc 3D; lưới vằn ngựa vằn mịn hơn. Xem GDI+ bốn góc, kiểm tư thế, cài lại. Thảo nguyên 3840×120 mask median trước/sau 8,88/9,40 và 8,78/9,57 ms (60 khung/lượt). Gate 151 test (5 bỏ qua), coverage 100%, Windows 3 test đạt.
 - Hoa văn hươu cao cổ thành các mảng liên tục trên thân và cổ; gộp mặt kề cùng màu. Xem GDI+ nhiều góc; 52 ảnh gộp/trước gộp trùng pixel, cài lại. Thảo nguyên 3840×120 mask median 9,67/9,49 và 10,08/9,45 ms; p95 26,09/26,92 và 26,02/28,02 ms. Gate 153 test (6 bỏ qua), coverage 100%, Windows 4 test đạt.
-- Bọt mép sóng bờ biển có nhiều mảng mờ; xem GDI+, cài lại.
-- Cá có mang, tia đuôi theo phép quay và chuyển sáng thân mịn hơn; xem GDI+ 12 tư thế, cài lại. Biển 3840×120 median 17,65/18,56 ms (60 mẫu). Gate 153 test (6 bỏ qua), Windows 4 test, coverage 100%.
+- Cá có mang, tia đuôi theo phép quay và chuyển sáng thân mịn hơn; xem GDI+ 12 tư thế, cài lại.
+- Bóng thú thu hẹp khi quay chính diện; xem GDI+ ba loài, cài lại. Gate 154 test (6 bỏ qua), Windows 4 test, coverage 100%.
 - Vây rùa có sống nổi và hai mặt sáng tối; xem GDI+ 12 tư thế, cài lại.
-- Gốc và bóng cây rừng bám mặt đất; xem GDI+, cài lại.
 - Vỏ sò biển có bản lề, gờ tỏa và bóng; xem GDI+, cài lại.
 - Núi đồng cỏ có sườn sáng tối; đã cài. PR #32 nháp.
 

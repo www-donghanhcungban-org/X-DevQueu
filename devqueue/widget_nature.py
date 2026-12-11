@@ -3635,7 +3635,8 @@ class Beast(Mover):
 
     def paint(self, c: Canvas, gait: str, prev: str, phase: float, blend: float, graze: float,
               yaw: float) -> None:
-        shadow(c, 0, 0, 50)  # bóng đổ nằm sẵn trong ảnh đệm: khỏi tô dải màu toả tròn mỗi khung hình
+        # Bóng nằm trong ảnh đệm; độ rộng đổi theo hướng thân khi quay.
+        shadow(c, 0, 0, math.hypot(50 * math.cos(yaw), 25 * math.sin(yaw)))
         pose = beast_pose(self.sp, gait, phase, graze)
         if blend < 1:
             pose = mix_pose(beast_pose(self.sp, prev, phase, graze), pose, blend)
