@@ -10,17 +10,18 @@
 
 - Bọt biển có bóng, miệng nổi; giữ sửa thân chim. Dừa có lá chét 3D; mỏ chim có thể tích và che khuất theo hướng. Xem GDI+, cài lại; gate 137 test (3 bỏ qua), Windows đạt.
 - Cánh chim đổi sáng, thêm lông; xem GDI+. Cảnh trời 3840×120 mask median/p95 15,17/19,40–15,47/19,89 ms.
-- Rong thêm lá; kiểm 20 pha, cài lại. Biển 3840×120 mask median/p95 46,15/63,59–47,67/66,69 ms khi tải. Gate 139 test (3 bỏ qua), Windows đạt. Taskbar biển, bờ biển hiện biểu tượng, CPU/RAM; chưa kiểm DPI khác.
-- Gộp nét bong bóng không giao nhau: 30 khung GDI+ giống pixel ở ba kích thước, kể cả chồng nhau; cài lại. Hai lượt biển 3840×120 có mask median 50,43/48,17 và 44,82/44,05 ms; máy tải. Gate 141 test (4 bỏ qua), Windows 2 test đạt; cần tối ưu biển, kiểm DPI thực.
+- Rong thêm lá; kiểm 20 pha, cài lại. Gate 139 test (3 bỏ qua), Windows đạt. Taskbar biển, bờ biển hiện biểu tượng, CPU/RAM; chưa kiểm DPI khác.
+- Gộp nét bong bóng không giao nhau: 30 khung GDI+ giống pixel ở ba kích thước, kể cả chồng nhau; cài lại. Gate 141 test (4 bỏ qua), Windows 2 test đạt; cần tối ưu biển, kiểm DPI thực.
 - Thùy sứa xoắn 3D; xem GDI+, kiểm biên 20 pha, cài lại. Biển 3840×120 mask median/p95 32,06/57,09–31,88/57,80 ms. Gate 141 test (4 bỏ qua), Windows 2 test đạt.
 - Cây gần thêm nhánh 3D; xem GDI+, cài lại. Dựng nền rừng 3840×120 median 215/261 ms. Gate 141 test (4 bỏ qua), Windows đạt.
 - Lá rơi lật 3D, có hai mặt và gân; xem GDI+, kiểm 24 pha, cài lại. Rừng 3840×120 mask median/p95 19,13/43,15–18,74/40,58 ms. Gate 142 test (4 bỏ qua), Windows đạt. Gộp cỏ không cải thiện ổn định, đã bỏ.
 - Núi tuyết thảo nguyên có sườn sáng/tối; xem GDI+, cài lại. Nền 3840×120 median 119,7/116,9 ms; gate 142 test (4 bỏ qua), Windows đạt.
-- Voi có ngà 3D được vòi che, nếp vòi theo mặt và tai chuyển sáng; xem bốn góc GDI+, kiểm vùng đệm, cài lại. Ba lượt thảo nguyên 3840×120 mask khi máy tải: median trước/sau 32,48/34,73; 34,92/35,95; 35,15/36,33 ms, p95 dao động 92,86–113,51 ms. Gate 145 test (4 bỏ qua), Windows 2 test đạt.
+- Voi có ngà 3D được vòi che, nếp vòi theo mặt và tai chuyển sáng; xem GDI+, kiểm vùng đệm, cài lại. Thảo nguyên p95 92,86–113,51 ms khi máy tải; gate 145 test (4 bỏ qua), Windows 2 test đạt.
 - Mỏ mòng biển và choắt có bốn mặt, quay và cúi cùng đầu; xem GDI+ bốn góc, kiểm biên, cài lại. Bờ biển 3840×120 mask, median/p95 28,06/56,03–28,28/59,02 ms (60 khung). Gate 146 test (4 bỏ qua), Windows 2 test đạt.
 - Cánh hai loài chim bờ biển có chiều sâu, chuyển sáng và lông bám cánh; xem GDI+ bốn góc, kiểm biên, cài lại. Bờ biển 3840×120 mask, median/p95 28,34/61,36–28,19/58,58 ms (60 khung). Gate 147 test (4 bỏ qua), Windows 2 test đạt.
 - Càng cua có lòng và ngón 3D, xoay cùng mai, sắp lớp theo độ sâu; mở rộng sprite, kiểm 300 tư thế. Gộp mặt kề đồng màu: 100 ảnh GDI+ giống pixel ở bốn tỷ lệ; vẽ riêng median 13,41 xuống 11,85 ms (100 mẫu, máy tải), cài lại. Hai lượt toàn cảnh dao động. Gate 150 test (5 bỏ qua), Windows 3 test đạt.
-- Kiểm tích hợp: gate 150 test (5 bỏ qua), coverage nhánh 100%, Windows 18 test đạt. PR #32 nháp; kiểm CI ở commit mới.
+- Đuôi sáu loài ăn cỏ quay, lắc 3D; lưới vằn ngựa vằn mịn hơn. Xem GDI+ bốn góc, kiểm tư thế, cài lại. Thảo nguyên 3840×120 mask median trước/sau 8,88/9,40 và 8,78/9,57 ms (60 khung/lượt). Gate 151 test (5 bỏ qua), coverage 100%, Windows 3 test đạt.
+- PR #32 nháp, CI xanh ở commit `98490db`; kiểm lại CI khi cập nhật.
 
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
 - Đệm chia theo cảnh, xóa cảnh cũ sau hòa tan. Kiểm Windows sáu chuyển cảnh, mask, giới hạn đệm; gate 135 test (3 bỏ qua). Sau hòa tan 3840×120 từ 95–144 xuống 3–4 ms; cần kiểm tương tác thật.

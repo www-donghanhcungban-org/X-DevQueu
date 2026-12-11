@@ -2664,21 +2664,25 @@ def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
     legs.sort(key=lambda item: item[0])
     root = tf(sp["tail_root"])
     if sp["head"]["kind"] == "sheep":
-        tail = (project(root), project((root[0] - 6, root[1] + 2)))
-        c.fill(ribbon([p[:2] for p in tail], (7, 5)), col["back"])
+        offsets, widths, color = ((0, 0), (-6, 2)), (7, 5), col["back"]
     elif sp["head"]["kind"] == "deer":
-        tail = (project(root), project((root[0] - 7, root[1] - 3)), project((root[0] - 12, root[1] - 6)))
-        c.fill(ribbon([p[:2] for p in tail], (4, 5, 1)), col.get("rump", col["back"]))
+        offsets, widths, color = ((0, 0), (-7, -3), (-12, -6)), (4, 5, 1), col.get("rump", col["back"])
     else:
-        tail = (project(root), project((root[0] - 12, root[1] + 18)), project((root[0] - 22, root[1] + 32)))
-        c.fill(ribbon([p[:2] for p in tail], (5, 8 if sp["kind"] == "horse" else 3, 3)),
-               col.get("mane", col["back"]))
+        offsets, widths, color = ((0, 0), (-12, 18), (-22, 32)), (5, 8 if sp["kind"] == "horse" else 3, 3), \
+            col.get("mane", col["back"])
+    sway = 2.5 * math.sin(TAU * pose["phase"]) * pose["speed"]
+    tail = tuple((root[0] + dx, root[1] + dy, sway * i / (len(offsets) - 1))
+                 for i, (dx, dy) in enumerate(offsets))
+    tail_mesh = turning_trunk_mesh(tail, widths, yaw)
+    c.fill(tuple(cmd for shape, _ in tail_mesh for cmd in shape), color)
+    for shape, light in tail_mesh:
+        c.fill(shape, shade(color, (0.45 - light) * 0.25))
     for _, leg in legs[:2]:
         draw_leg(c, sp, col, *leg)
     pattern = sp.get("pattern", "")
     mark_color = col.get("rump", (236, 222, 196)) if pattern == "rump" else col.get("marks", (24, 20, 18))
     compact = sp["kind"] in ("horse", "zebra", "deer", "gazelle")
-    rings, sides = ((16 if pattern == "zebra" else 12), 10) if compact else (20, 16)
+    rings, sides = ((32, 16) if pattern == "zebra" else (12, 10)) if compact else (20, 16)
     body_mesh = turning_beast_mesh(body, yaw, pattern, rings, sides)
     c.fill(tuple(cmd for shape, _, _ in body_mesh for cmd in shape), col["side"])
     for shape, band, mark in body_mesh:

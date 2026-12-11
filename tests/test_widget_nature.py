@@ -1028,6 +1028,21 @@ class BeastTest(unittest.TestCase):
         self.assertNotEqual(side_view[0], side_view[1])
         self.assertEqual(front_view[0], front_view[1])
 
+    def test_ungulate_tail_swings_in_depth_across_species(self):
+        for kind in ("horse", "zebra", "deer", "gazelle", "giraffe", "sheep"):
+            sp = nature.BEASTS[kind]
+            gait = "pace" if kind == "giraffe" else "walk"
+            directions = []
+            for phase in (0.25, 0.75):
+                pose = nature.beast_pose(sp, gait, phase)
+                with self.subTest(kind=kind, phase=phase), \
+                        patch.object(nature, "turning_trunk_mesh", wraps=nature.turning_trunk_mesh) as mesh:
+                    nature.draw_turning_ungulate(nature.Recorder(), sp, pose, None, math.pi / 3)
+                    mesh.assert_called_once()
+                    directions.append(mesh.call_args.args[0][-1][2])
+            self.assertGreater(directions[0], 0)
+            self.assertLess(directions[1], 0)
+
     def test_horse_turn_has_volume_and_zebra_surface_marks(self):
         self.assertEqual(nature.beast_sections(((1, 0), (1, 2), (1, 3)), 2), ())
         body = tuple(nature.BEASTS["horse"]["body"])
