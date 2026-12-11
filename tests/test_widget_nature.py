@@ -2332,6 +2332,30 @@ class BirdAndSeaTest(unittest.TestCase):
         area = abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1]))) / 2
         self.assertGreater(area, 3)
 
+    def test_turtle_beak_and_mouth_turn_with_head(self):
+        self.assertTrue(nature.turtle_mouth(1, 0))
+        self.assertFalse(nature.turtle_mouth(-1, 0))
+        self.assertTrue(nature.turtle_mouth(-1, math.pi))
+        self.assertFalse(nature.turtle_mouth(1, math.pi))
+        partial = nature.turtle_mouth(-1, math.pi / 3)
+        self.assertGreater(len(partial), 1)
+        self.assertLess(len(partial), len(nature.turtle_mouth(1, 0)))
+        reverse_partial = nature.turtle_mouth(1, -math.pi / 3)
+        self.assertGreater(len(reverse_partial), 1)
+        self.assertLess(len(reverse_partial), len(nature.turtle_mouth(1, 0)))
+        self.assertTrue(nature.turtle_eye_mark(1, 0, 0.55, (61, -4)))
+        self.assertFalse(nature.turtle_eye_mark(-1, 0, 0.55, (61, -4)))
+        for yaw in (i * math.pi / 12 for i in range(13)):
+            with self.subTest(yaw=yaw):
+                beak = nature.turning_ellipsoid((63, 0, 0), (4.5, 3.2, 4.2), yaw)
+                self.assertTrue(beak)
+                c = nature.Recorder()
+                nature.draw_turning_turtle(c, 0, yaw)
+                fills = [op[1] for op in c.ops if op[0] == "fill"]
+                head = nature.turning_ellipsoid((48, -2, 0), (17, 7, 7), yaw)
+                self.assertLess(fills.index(tuple(cmd for shape, _, _ in head for cmd in shape)),
+                                fills.index(tuple(cmd for shape, _, _ in beak for cmd in shape)))
+
     def test_turtle_flippers_are_layered_by_depth(self):
         original_flipper = nature.aquatic_flipper_mesh
         original_shell = nature.turning_ellipsoid

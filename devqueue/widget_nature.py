@@ -1280,6 +1280,38 @@ def turtle_eye_mark(side: int, yaw: float, radius: float, center: tuple = (57, -
     return poly([fish_project(fish_turn_point(point, yaw)) for point in clipped]) if len(clipped) >= 3 else ()
 
 
+@lru_cache(maxsize=32)
+def turtle_mouth(side: int, yaw: float) -> tuple:
+    """Đường miệng bám mặt đầu và dừng tại đường khuất của elipsoid."""
+    camera = (220 * math.sin(yaw), 0, 220 * math.cos(yaw))
+    vertices = []
+    for i in range(13):
+        x = 54.5 + i * 0.8
+        y = 0.1 + 0.45 * math.sin(math.pi * i / 12)
+        z = side * 7 * math.sqrt(max(0.0001, 1 - ((x - 48) / 17) ** 2 - ((y + 2) / 7) ** 2))
+        point = (x, y, z)
+        normal = ((x - 48) / 289, (y + 2) / 49, z / 49)
+        visibility = sum(normal[k] * (camera[k] - point[k]) for k in range(3))
+        vertices.append((point, visibility))
+    commands, drawing = [], False
+    for (a, av), (b, bv) in zip(vertices, vertices[1:]):
+        if av < 0 and bv < 0:
+            drawing = False
+            continue
+        if (av >= 0) != (bv >= 0):
+            t = av / (av - bv)
+            edge = tuple(lerp(a[k], b[k], t) for k in range(3))
+            if av < 0:
+                a = edge
+            else:
+                b = edge
+        if not drawing:
+            commands.append(("M", *fish_project(fish_turn_point(a, yaw))))
+        commands.append(("L", *fish_project(fish_turn_point(b, yaw))))
+        drawing = bv >= 0
+    return tuple(commands)
+
+
 @lru_cache(maxsize=16)
 def turtle_tail_mesh(yaw: float) -> tuple:
     """Đuôi hình nón thuôn quay trong cùng hệ chiếu với mai."""
@@ -1345,7 +1377,17 @@ def draw_turning_turtle(c: Canvas, phase: float, yaw: float) -> None:
     c.fill(tuple(cmd for shape, _, _ in head for cmd in shape), (151, 143, 91))
     for shape, light, _ in head:
         c.fill(shape, shade((151, 143, 91), light - 1))
+    beak = turning_ellipsoid((63, 0, 0), (4.5, 3.2, 4.2), yaw)
+    c.fill(tuple(cmd for shape, _, _ in beak for cmd in shape), (140, 132, 81))
+    for shape, light, _ in beak:
+        c.fill(shape, shade((140, 132, 81), light - 1))
     for side in (-1, 1):
+        mouth = turtle_mouth(side, yaw)
+        if mouth:
+            c.stroke(mouth, (75, 73, 44, 170), 0.65)
+        nostril = turtle_eye_mark(side, yaw, 0.55, (61, -4))
+        if nostril:
+            c.fill(nostril, (65, 64, 40))
         for radius, center, color in ((1.8, (57, -3), (25, 18, 12)), (0.99, (57, -3), (5, 5, 8)),
                                       (0.54, (57.63, -3.63), (255, 255, 255, 230))):
             mark = turtle_eye_mark(side, yaw, radius, center)
