@@ -7,6 +7,7 @@
 
 ## Làm đẹp widget taskbar
 
+- Râu bướm có tiết diện 3D và đổi lớp theo đầu; xem GDI+ 5 góc, 4 pha. Gate 193 test (6 bỏ qua).
 - Chân và tay càng cua dựng trước phép chiếu, kiểm thứ tự trước/sau mai; xem GDI+ 5 góc, 3 bước. Gate 183 test (6 bỏ qua). Đo bờ biển dao động lớn, chưa kết luận hiệu năng; cần kiểm widget thực và DPI.
 - Gốc hải quỳ có phản sáng mềm; xem GDI+ 12 pha. Cần kiểm cảnh thực và DPI.
 - Lá rong có hai mặt và sống nổi quay theo dòng; xem GDI+ bốn pha, kiểm giới hạn sprite trong gate. Gate 181 test (6 bỏ qua), đã cài và chạy lại; cần xem trong cảnh thực ở các DPI.
@@ -26,7 +27,7 @@
 - Sao biển có mặt nổi, gờ năm tay và cạnh dày; xem GDI+ nhiều góc, preview biển 1920×48, cài lại. Dựng nền median 221–225 → 235–240 ms (6 mẫu/lượt).
 - Vây rùa xếp lớp, đuôi có thể tích, mắt bám mặt đầu; xem GDI+ 5 góc × 4 pha. Gate 191 test, 2 test Windows đạt. Sprite median trước 6,52–6,70, sau 7,53–7,61 ms; cảnh 4K trước 67,61–71,22, sau 67,18–72,52 ms, tải cao. Thử gộp mặt chưa nhanh hơn, đã hoàn tác.
 - Chân mòng biển, chim dẽ đi bộ là ống 3D, ngón đổi kích thước theo chiều sâu; xem GDI+ 5 góc, hai tư thế, cài lại. Gate bản PR 169 test (6 bỏ qua), coverage 100%, Windows 127 test đạt. Bờ biển 1920×48 median 11,81–12,23 → 11,02–11,57 ms, p95 34,07–34,35 → 34,19–35,50 ms; lượt khác dao động lớn.
-- Vây ngực cá heo, cá mập có hai mặt và xếp lớp theo chiều sâu; xem GDI+ 5 góc, cài lại. Gate 170 test, Windows 128 test đạt.
+- Vây ngực cá heo, cá mập có hai mặt, xếp lớp theo chiều sâu; xem GDI+, cài lại.
 - Đuôi cá heo, cá mập có hai mặt, xoay theo tiếp tuyến sống thân; xem GDI+ 5 góc, hai pha, cài lại. Gate bản PR 171 test (6 bỏ qua), coverage 100%, Windows 129 test đạt. Biển 1920×48 median 9,99–11,33 → 10,13–11,11 ms, p95 28,82–28,87 → 26,23–29,07 ms.
 - Cá nhỏ và cá mòi uốn thân 3D; đuôi, vây và hoa văn theo thân. Xem GDI+ 5 góc, hai pha, cài lại. Gate 172 test (6 bỏ qua), Windows 130 test đạt. Lưới tối ưu 200 mẫu trùng chính xác; đệm 512 lưới khoảng 16 MiB.
 - Taskbar thật 3840×120 DPI 240: lớp phủ đúng khung, 15 điểm dò không trúng; mask qua sáu chuyển cảnh đạt 234 phép kiểm. Chưa bấm thật hoặc thử DPI khác.

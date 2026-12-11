@@ -822,6 +822,38 @@ class CreatureBehaviourTest(unittest.TestCase):
                         for x, y in zip(cmd[1::2], cmd[2::2]):
                             self.assertTrue(-90 + margin < x < 90 - margin and -90 + margin < y < 35 - margin)
 
+    def test_butterfly_antennae_keep_depth_when_turning(self):
+        fly = nature.Butterfly(self.scene("meadow"), 0, 20, 40, 60)
+        original = nature.turning_trunk_mesh
+        antennae = []
+
+        def mesh(points, widths, yaw, *args):
+            if widths == (1.8, 1.2, 0.7):
+                antennae.append((points, yaw, original(points, widths, yaw, *args)))
+            return original(points, widths, yaw, *args)
+
+        with patch.object(nature, "turning_trunk_mesh", side_effect=mesh):
+            fly.paint(nature.Recorder(), 0.5, math.pi / 3)
+        self.assertEqual(len(antennae), 2)
+        self.assertTrue(all(yaw == math.pi / 3 and faces for _, yaw, faces in antennae))
+        self.assertLess(antennae[0][0][-1][2], 0)
+        self.assertGreater(antennae[1][0][-1][2], 0)
+
+    def test_butterfly_antennae_layer_around_body(self):
+        fly = nature.Butterfly(self.scene("meadow"), 0, 20, 40, 60)
+        original = nature.turning_trunk_mesh
+        for yaw, expected in ((0, [-1, "body", 1]), (math.pi / 2, ["body", -1, 1]),
+                              (math.pi, [1, "body", -1])):
+            order = []
+
+            def mesh(points, widths, angle, *args):
+                order.append((-1 if points[-1][2] < 0 else 1) if widths == (1.8, 1.2, 0.7) else "body")
+                return original(points, widths, angle, *args)
+
+            with self.subTest(yaw=yaw), patch.object(nature, "turning_trunk_mesh", side_effect=mesh):
+                fly.paint(nature.Recorder(), 0.5, yaw)
+            self.assertEqual(order, expected)
+
     def test_ocean_bubble_batch_preserves_overlap_order(self):
         ocean = self.scene("ocean")
         ocean.kelp = []

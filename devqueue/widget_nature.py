@@ -2577,6 +2577,20 @@ class Butterfly(Creature):
                              for i in range(8))
                 c.fill(wing(spot, angle, side), fade(shade(color, 0.75), 180 if far else 230))
 
+        antennae = [((25, -3, side * 2), (30, -9, side * 5), (34, -10, side * 8)) for side in (-1, 1)]
+        head_depth = bird_camera(28, 2, 0, yaw, 10)[2]
+
+        def antenna_depth(points):
+            return sum(bird_camera(x, -y, z, yaw, 10)[2] for x, y, z in points) / len(points)
+
+        def draw_antenna(antenna):
+            c.stroke(blob([project(*p) for p in antenna], closed=False), (40, 30, 20), 0.9)
+            for face, light in turning_trunk_mesh(antenna, (1.8, 1.2, 0.7), yaw, 10):
+                c.fill(face, shade((40, 30, 20), light - 0.35))
+
+        for antenna in antennae:
+            if antenna_depth(antenna) < head_depth:
+                draw_antenna(antenna)
         far = -1 if math.cos(yaw) >= 0 else 1
         draw_wing(far, True)
         body = ((-24, 2, 0), (10, 0, 0), (28, -2, 0))
@@ -2585,9 +2599,9 @@ class Butterfly(Creature):
         for shape, light in mesh:
             c.fill(shape, shade((40, 30, 20), light - 0.25))
         draw_wing(-far, False)
-        for side in (-1, 1):
-            antenna = [project(*p) for p in ((25, -3, side * 2), (30, -9, side * 5), (34, -10, side * 8))]
-            c.stroke(blob(antenna, closed=False), (40, 30, 20), 0.9)
+        for antenna in antennae:
+            if antenna_depth(antenna) >= head_depth:
+                draw_antenna(antenna)
 
 
 # ---------------------------------------------------------------- thú bốn chân: khung xương và dáng đi
