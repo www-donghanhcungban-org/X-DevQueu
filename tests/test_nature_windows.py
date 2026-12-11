@@ -11,6 +11,39 @@ from devqueue import widget_nature as nature
 
 @unittest.skipUnless(sys.platform == "win32", "cần GDI+ của Windows")
 class TransitionMaskTest(unittest.TestCase):
+    def test_all_scenes_keep_icon_cutouts_at_taskbar_scales(self):
+        class GpInput(ctypes.Structure):
+            _fields_ = [("version", ctypes.c_uint32), ("callback", ctypes.c_void_p),
+                        ("no_thread", ctypes.c_int), ("no_codecs", ctypes.c_int)]
+
+        gp = nature.gdiplus()
+        gp.GdipBitmapGetPixel.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
+                                         ctypes.POINTER(ctypes.c_uint32)]
+        token = ctypes.c_size_t()
+        self.assertEqual(gp.GdiplusStartup(ctypes.byref(token), ctypes.byref(GpInput(1, None, 0, 0)), None), 0)
+        try:
+            for width, height in ((768, 48), (1152, 72), (1536, 96), (1920, 120)):
+                surface = nature.Surface(gp, width, height)
+                stage = nature.Stage(gp, surface)
+                top = nature.Cutout(gp, [(8, 8, 12, 12)], 24, 8, 2, 2, bytes((20, 40, 200, 255)) * 4)
+                try:
+                    for index, scene in enumerate(nature.SCENES):
+                        with self.subTest(width=width, height=height, scene=scene):
+                            stage.show(scene, 7 + index, animate=False)
+                            stage.frame(0.05, top=top)
+                            hole, icon, content = ctypes.c_uint32(), ctypes.c_uint32(), ctypes.c_uint32()
+                            for x, y, pixel in ((14, 14, hole), (24, 8, icon), (width // 2, height // 2, content)):
+                                self.assertEqual(gp.GdipBitmapGetPixel(surface.bitmap, x, y, ctypes.byref(pixel)), 0)
+                            self.assertEqual(hole.value >> 24, 0)
+                            self.assertEqual(icon.value, 0xFFC82814)
+                            self.assertGreater(content.value >> 24, 0)
+                finally:
+                    top.close()
+                    stage.close()
+                    surface.close()
+        finally:
+            gp.GdiplusShutdown(token.value)
+
     def test_batched_closed_paths_match_fallback_pixels(self):
         class GpInput(ctypes.Structure):
             _fields_ = [("version", ctypes.c_uint32), ("callback", ctypes.c_void_p),

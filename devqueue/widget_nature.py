@@ -3225,6 +3225,8 @@ def turning_beast_mesh(body: tuple, yaw: float, pattern: str, count: int = 20, s
         rows.append([camera(x, -(mid - radius * sine), depth + radius * 0.65 * cosine) for sine, cosine in angles])
     groups = {}
     spots = giraffe_spots(count, sides, 6, 6) if pattern == "giraffe" else ()
+    latitudes = tuple(math.sin(TAU * (j + 0.5) / sides) for j in range(sides))
+    bands = tuple(round((1 - latitude) * 8) / 16 for latitude in latitudes)
     for i in range(len(rows) - 1):
         x = (sections[i][0] + sections[i + 1][0]) / 2
         for j in range(sides):
@@ -3233,8 +3235,7 @@ def turning_beast_mesh(body: tuple, yaw: float, pattern: str, count: int = 20, s
                     (points[1][1] - points[0][1]) * (points[3][0] - points[0][0]))
             if area >= 0:
                 continue
-            latitude = math.sin(TAU * (j + 0.5) / sides)
-            band = round((1 - latitude) * 8) / 16
+            latitude, band = latitudes[j], bands[j]
             if pattern == "zebra":
                 mark = int((x + 80 + 4 * latitude) / 5) % 2 == 0
             elif pattern == "giraffe":
