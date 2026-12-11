@@ -2210,9 +2210,12 @@ def beast_leg(sp: dict, i: int, foot: tuple, tf) -> tuple:
     return end, far, pivot, knee, fet, (fet[0] + leg["p"] * ux, fet[1] + leg["p"] * uy), phi
 
 
-def draw_leg(c: Canvas, sp: dict, col: dict, end: str, far: bool, pivot, knee, fet, toe, phi) -> None:
+def draw_leg(c: Canvas, sp: dict, col: dict, end: str, far: bool, pivot, knee, fet, toe, phi,
+             perspective: tuple = (1, 1, 1, 1)) -> None:
     leg = sp[end]
-    w0, w1, w2, w3, w4 = leg["w"]
+    p0, p1, p2, p3 = perspective
+    w0, w1, w2, w3, w4 = (width * scale for width, scale in
+                           zip(leg["w"], (p0, p1, (p1 + p2) / 2, p2, p3)))
     up = (pivot[0] - knee[0], pivot[1] - knee[1])
     n = math.hypot(*up) or 1.0
     top = (pivot[0] + up[0] / n * w0 * 0.6, pivot[1] + up[1] / n * w0 * 0.6)
@@ -2236,15 +2239,15 @@ def draw_leg(c: Canvas, sp: dict, col: dict, end: str, far: bool, pivot, knee, f
         for p, q, count in ((pivot, knee, 4), (knee, fet, 4)):
             nx, ny = -(q[1] - p[1]), q[0] - p[0]
             d = math.hypot(nx, ny) or 1.0
-            nx, ny = nx / d * 9, ny / d * 9
+            nx, ny = nx / d * 9 * p1, ny / d * 9 * p1
             for j in range(count):
                 m = along(p, q, (j + 0.5) / count)
                 stripes.extend(poly([(m[0] - nx, m[1] - ny + 1), (m[0] + nx, m[1] + ny - 1)], False))
-        c.stroke(tuple(stripes), shade(lower, -0.75), 2.0)
+        c.stroke(tuple(stripes), shade(lower, -0.75), 2.0 * (p0 + p1 + p2) / 3)
         c.restore()
     if kind == "hoof":
         a, s = math.radians(phi), math.radians(phi - 118)
-        h = leg["hoof"]
+        h = leg["hoof"] * p3
         front = (toe[0] - math.sin(a) * h, toe[1] - math.cos(a) * h)
         heel = (toe[0] + math.sin(s) * h * 1.05, toe[1] + math.cos(s) * h * 1.05)
         back = (heel[0] - math.sin(a) * h * 0.5, heel[1] - math.cos(a) * h * 0.5)
@@ -2257,7 +2260,7 @@ def draw_leg(c: Canvas, sp: dict, col: dict, end: str, far: bool, pivot, knee, f
         c.fill(poly([(fet[0] - nx, fet[1] - ny), (fet[0] + nx, fet[1] + ny), (toe[0] + nx, toe[1] + ny),
                      (toe[0] - nx, toe[1] - ny)]), lower)
         for k in (-0.28, 0.05, 0.36):
-            c.oval(toe[0] + w4 * k, toe[1] - 1.4, 1.7, 1.2, shade(lower, 0.4))
+            c.oval(toe[0] + w4 * k, toe[1] - 1.4 * p3, 1.7 * p3, 1.2 * p3, shade(lower, 0.4))
     else:  # bàn chân đệm thịt: móng sẫm ở mũi
         c.oval(toe[0] + w4 * 0.15, toe[1] - w4 * 0.3, w4 * 0.3, w4 * 0.22, fade(shade(lower, -0.4), 200))
 
@@ -2725,7 +2728,8 @@ def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
         pp, pk, pf, pt = (project(p, z) for p in (pivot, knee, fet, toe))
         phi = math.degrees(math.atan2(pt[0] - pf[0], pt[1] - pf[1]))
         shaded = z * math.cos(yaw) < -radius * 0.12
-        legs.append((pp[2], (end, shaded, pp[:2], pk[:2], pf[:2], pt[:2], phi)))
+        perspective = tuple(450 / (450 - p[2]) for p in (pp, pk, pf, pt))
+        legs.append((pp[2], (end, shaded, pp[:2], pk[:2], pf[:2], pt[:2], phi, perspective)))
     legs.sort(key=lambda item: item[0])
     root = tf(sp["tail_root"])
     if sp["head"]["kind"] == "sheep":
@@ -2921,7 +2925,8 @@ def draw_turning_elephant(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
         z = -radius if far else radius
         pp, pk, pf, pt = (project(p, z) for p in (pivot, knee, fet, toe))
         phi = math.degrees(math.atan2(pt[0] - pf[0], pt[1] - pf[1]))
-        legs.append((pp[2], (end, z * math.cos(yaw) < -radius * 0.12, pp[:2], pk[:2], pf[:2], pt[:2], phi)))
+        perspective = tuple(450 / (450 - p[2]) for p in (pp, pk, pf, pt))
+        legs.append((pp[2], (end, z * math.cos(yaw) < -radius * 0.12, pp[:2], pk[:2], pf[:2], pt[:2], phi, perspective)))
     legs.sort(key=lambda item: item[0])
     root = tf(sp["tail_root"])
     sway = 4 * math.sin(TAU * pose["phase"]) * pose["speed"]
@@ -3039,7 +3044,8 @@ def draw_turning_stocky(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw:
         pp, pk, pf, pt = (project(p, z) for p in (pivot, knee, fet, toe))
         phi = math.degrees(math.atan2(pt[0] - pf[0], pt[1] - pf[1]))
         shaded = z * math.cos(yaw) < -radius * 0.12
-        legs.append((pp[2], (end, shaded, pp[:2], pk[:2], pf[:2], pt[:2], phi)))
+        perspective = tuple(450 / (450 - p[2]) for p in (pp, pk, pf, pt))
+        legs.append((pp[2], (end, shaded, pp[:2], pk[:2], pf[:2], pt[:2], phi, perspective)))
     legs.sort(key=lambda item: item[0])
 
     tail_root = tf(sp["tail_root"])

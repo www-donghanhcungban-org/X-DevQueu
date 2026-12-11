@@ -1012,6 +1012,29 @@ class BeastTest(unittest.TestCase):
                                 for x, y in points:
                                     self.assertTrue(left < x < right and top < y < bottom)
 
+    def test_leg_width_follows_perspective(self):
+        sp = nature.BEASTS["horse"]
+        widths = []
+        for scale in (1, 1.5):
+            canvas = nature.Recorder()
+            nature.draw_leg(canvas, sp, sp["colors"], "fore", False, (0, -50), (0, -30), (0, -10), (0, 0), 0,
+                            (scale,) * 4)
+            coords = [cmd[1] for cmd in canvas.ops[0][1] if len(cmd) > 1]
+            widths.append(max(coords) - min(coords))
+        self.assertAlmostEqual(widths[1] / widths[0], 1.5)
+
+    def test_beast_legs_receive_camera_scales(self):
+        for kind in ("horse", "elephant", "lion"):
+            sp = nature.BEASTS[kind]
+            painter = nature.draw_turning_elephant if kind == "elephant" else (
+                nature.draw_turning_stocky if kind == "lion" else nature.draw_turning_ungulate)
+            with self.subTest(kind=kind), patch.object(nature, "draw_leg", wraps=nature.draw_leg) as legs:
+                painter(nature.Recorder(), sp, nature.beast_pose(sp, "walk", 0.25), None, math.pi / 2)
+                scales = [call.args[-1] for call in legs.call_args_list]
+                self.assertEqual(len(scales), 4)
+                self.assertGreater(max(p[0] for p in scales), min(p[0] for p in scales))
+                self.assertTrue(all(all(value > 0 for value in p) for p in scales))
+
     def test_elephant_tail_follows_phase_and_turn(self):
         sp = nature.BEASTS["elephant"]
         tails = []
