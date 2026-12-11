@@ -3344,7 +3344,8 @@ def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
         x, y = rot((p[0] * hd["scale"], p[1] * hd["scale"]), head_angle)
         head_shape.append((poll[0] + x, poll[1] + y))
     head_mesh = turning_beast_mesh(tuple(head_shape), yaw, "", rings, sides)
-    c.fill(tuple(cmd for shape, _, _ in head_mesh for cmd in shape), col["side"] if hd["kind"] != "sheep" else col["face"])
+    head_outline = tuple(cmd for shape, _, _ in head_mesh for cmd in shape)
+    c.fill(head_outline, col["side"] if hd["kind"] != "sheep" else col["face"])
     for shape, band, _ in head_mesh:
         c.fill(shape, shade(col["face"], (0.3 - band) * 0.2) if hd["kind"] == "sheep" else beast_coat_color(col, band * 0.65))
     ex, ey = head_points[2][0], head_points[2][1] + 2.3
@@ -3352,6 +3353,19 @@ def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
     def eye_center(x, y):
         dx, dy = rot((x * hd["scale"], y * hd["scale"]), head_angle)
         return poll[0] + dx, poll[1] + dy
+
+    if hd["kind"] == "horse" and col.get("stripes"):
+        stripes = []
+        for side in (-1, 1):
+            for k in range(5):
+                x = 6 + 4 * k
+                points = tuple(eye_center(x, lerp(-1.5, 5.5, i / 8)) for i in range(9))
+                stripes.extend(beast_surface_line(tuple(head_shape), points, side, yaw))
+        if stripes:
+            c.save()
+            c.clip(head_outline)
+            c.stroke(tuple(stripes), col["marks"], 1.0 * hd["scale"])
+            c.restore()
 
     for side in (-1, 1):
         for center, radius, ink in ((eye_center(ex, ey), 1.5, (25, 18, 12)),
@@ -3364,16 +3378,6 @@ def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
             if hd["kind"] == "horse":
                 muzzle = project(head_shape[4], side * hd["scale"] * 2)
                 c.oval(muzzle[0], muzzle[1], 3.3 * hd["scale"], 2.6 * hd["scale"], col.get("muzzle", col["back"]))
-                if col.get("stripes"):
-                    stripes = []
-                    for k in range(5):
-                        x = (6 + 4 * k) * hd["scale"]
-                        segment = []
-                        for y in (-3, 7):
-                            dx, dy = rot((x, y * hd["scale"]), head_angle)
-                            segment.append(project((poll[0] + dx, poll[1] + dy), side * 3 * hd["scale"])[:2])
-                        stripes.extend(poly(segment, False))
-                    c.stroke(tuple(stripes), col["marks"], 1.0 * hd["scale"])
                 if col.get("blaze"):
                     stripe = []
                     for x, y in ((7, -3), (15, -3), (24, -1), (31, 3)):
@@ -4424,6 +4428,49 @@ def wader_wing_mesh(points: tuple, ridge: tuple, yaw: float) -> tuple:
         light = round(clamp(0.87 + (-0.3 * nx - 0.55 * ny + 0.55 * nz) / length * 0.15, 0.6, 1.1) * 8) / 8
         faces.append(((center[2] + a[2] + b[2]) / 3, poly((center[:2], a[:2], b[:2])), light))
     return tuple(merge_mesh_faces(faces))
+
+
+@lru_cache(maxsize=512)
+def beast_surface_line(head: tuple, points: tuple, side: int, yaw: float) -> tuple:
+    """Chiếu đường bám mặt cong và cắt các đoạn nằm sau đường chân trời."""
+    sections = beast_sections(head, 20)
+
+    def profile(x, y):
+        for a, b in zip(sections, sections[1:]):
+            if a[0] <= x <= b[0]:
+                t = (x - a[0]) / (b[0] - a[0])
+                top, bottom = lerp(a[1], b[1], t), lerp(a[2], b[2], t)
+                mid, radius = (top + bottom) / 2, max(0.1, (bottom - top) / 2)
+                return 0.65 * radius * math.sqrt(max(0.0001, 1 - ((y - mid) / radius) ** 2))
+        return 0.01
+
+    e = math.radians(7)
+    camera = (450 * math.sin(yaw) * math.cos(e), -450 * math.sin(e), 450 * math.cos(yaw) * math.cos(e))
+    vertices = []
+    for x, y in points:
+        depth = profile(x, y)
+        normal = (-(profile(x + 0.01, y) - profile(x - 0.01, y)) / 0.02,
+                  -(profile(x, y + 0.01) - profile(x, y - 0.01)) / 0.02, side)
+        point = (x, y, side * depth)
+        visibility = sum(normal[k] * (camera[k] - point[k]) for k in range(3))
+        vertices.append((point, visibility))
+    commands, drawing = [], False
+    for (a, av), (b, bv) in zip(vertices, vertices[1:]):
+        if av < 0 and bv < 0:
+            drawing = False
+            continue
+        if (av >= 0) != (bv >= 0):
+            t = av / (av - bv)
+            edge = tuple(lerp(a[k], b[k], t) for k in range(3))
+            if av < 0:
+                a = edge
+            else:
+                b = edge
+        if not drawing:
+            commands.append(("M", *bird_camera(a[0], -a[1], a[2], yaw, 7)[:2]))
+        commands.append(("L", *bird_camera(b[0], -b[1], b[2], yaw, 7)[:2]))
+        drawing = bv >= 0
+    return tuple(commands)
 
 
 @lru_cache(maxsize=512)

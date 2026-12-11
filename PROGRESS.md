@@ -16,7 +16,7 @@
 - Voi có ngà, vòi và mắt 3D; mắt còn thấy chính diện. Xem GDI+ 5 góc; gate 198 test, Windows 1 test đạt. Sprite median trước 26,26–26,50, sau 26,51–27,29 ms; tải dao động.
 - Mỏ và cánh mòng biển, choắt có chiều sâu, quay cùng đầu; xem GDI+, kiểm biên, cài lại. Gate 147 test (4 bỏ qua), Windows đạt.
 - Càng cua có lòng và ngón 3D, kiểm 300 tư thế; 100 ảnh GDI+ giống pixel sau gộp mặt kề, cài lại.
-- Sáu loài ăn cỏ có đuôi và mắt 3D; xem GDI+ 5 góc. Gate 197 test, Windows 1 test đạt. Sprite median trước 19,93–19,96, sau 20,30–20,42 ms.
+- Sáu loài ăn cỏ có đuôi, mắt 3D; vằn mặt ngựa vằn bám mặt đầu. Xem GDI+ 5 góc; gate 199 test, Windows 2 test đạt. Sprite ngựa vằn median trước 30,13–32,39, sau 36,14–36,19 ms; cần theo dõi hiệu năng cảnh.
 - Hoa văn hươu cao cổ thành mảng liên tục trên thân và cổ; 52 ảnh GDI+ trước/sau gộp mặt trùng pixel, cài lại. Gate 153 test (6 bỏ qua), coverage 100%, Windows 4 test đạt.
 - Chân thú được đổi kích thước theo phối cảnh và tô tối theo thứ tự che khuất; xem GDI+, cài lại. Gate 159 test (6 bỏ qua), Windows 4 test, coverage 100%.
 - Đuôi sư tử, báo, cáo, sói, lợn rừng và voi có 3D; xem GDI+, cài lại.

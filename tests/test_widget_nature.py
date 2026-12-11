@@ -1570,6 +1570,18 @@ class BeastTest(unittest.TestCase):
                     self.assertEqual(len(inner), 2 if yaw == math.pi / 2 else 1)
                     self.assertGreater(inner[-1], head_index)
 
+    def test_head_surface_lines_follow_visibility(self):
+        head = ((-9, 0), (-6, -6), (0, -8), (6, -6), (9, 0), (6, 6), (0, 8), (-6, 6))
+        points = tuple((2, y) for y in range(-4, 5))
+        self.assertFalse(nature.beast_surface_line(head, points, -1, 0))
+        self.assertTrue(nature.beast_surface_line(head, points, 1, 0))
+        self.assertTrue(nature.beast_surface_line(head, points, -1, math.pi))
+        self.assertFalse(nature.beast_surface_line(head, points, 1, math.pi))
+        for side in (-1, 1):
+            line = nature.beast_surface_line(head, points, side, math.pi / 2)
+            self.assertTrue(line)
+            self.assertTrue(all(math.isfinite(value) for cmd in line for value in cmd[1:]))
+
     def test_ungulate_eyes_follow_head_visibility(self):
         original = nature.wader_eye_mark
         for kind in ("horse", "zebra", "deer", "gazelle", "giraffe", "sheep"):
