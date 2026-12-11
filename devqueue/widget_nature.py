@@ -915,43 +915,6 @@ class School(Mover):
                      (-80, -d - 5, 80, d + 5), x, y, self.size * s)
 
 
-def draw_turtle(c: Canvas, phase: float) -> None:
-    """Rùa biển nhìn ngang: mai vòm, vây trước dài quạt chậm."""
-    stroke = math.sin(phase)
-    skin, dark = (124, 118, 72), (78, 76, 44)
-
-    def flipper(x, y, angle, length, color):
-        c.save()
-        c.translate(x, y)
-        c.rotate(angle)
-        fin = blob([(2, -3), (-10, -3.5), (-length, 5), (-length - 4, 10), (-length * 0.55, 8), (-6, 5)])
-        c.fill(fin, Linear(0, 0, -length, 0, ((0, color), (1, shade(color, -0.25)))))
-        paint_volume(c, fin, color, 7, 0, x=-length / 2, y=3, width=(length + 6) / 84)
-        c.restore()
-
-    flipper(22, 4, -20 + 38 * stroke, 34, shade(skin, -0.3))
-    flipper(-30, 7, 10 + 10 * stroke, 14, shade(skin, -0.3))
-    c.fill(blob([(-42, 6), (-36, 9), (0, 12), (32, 9), (38, 6), (0, 8)]), (214, 198, 140))
-    shell = blob([(-44, 4), (-38, -12), (-18, -24), (10, -26), (32, -16), (42, -2), (36, 7), (0, 9), (-30, 8)])
-    c.fill(shell, Radial(-4, -14, 54, 34, ((0, (160, 132, 74)), (0.55, (112, 88, 46)), (1, (52, 42, 22)))))
-    paint_volume(c, shell, (124, 99, 54), 24, 0.35 * math.sin(phase))
-    c.save()
-    c.clip(shell)
-    for scute in ([(-14, -22), (8, -24), (12, -10), (-10, -8)], [(-36, -10), (-14, -22), (-10, -8), (-32, 0)],
-                  [(8, -24), (30, -14), (36, 0), (12, -10)], [(-10, -8), (12, -10), (14, 6), (-12, 6)]):
-        c.stroke(poly(scute), (214, 180, 112, 110), 1.3)
-    c.fill(shell, Linear(0, -26, 0, 9, ((0, (255, 240, 200, 60)), (0.4, (255, 255, 255, 0)), (1, (0, 0, 0, 60)))))
-    c.restore()
-    head = blob([(32, -2), (46, -9), (58, -9), (65, -4), (61, 2), (47, 4), (33, 6)])
-    c.fill(head, Linear(48, -10, 48, 5, ((0, skin), (1, (196, 184, 126)))))
-    paint_volume(c, head, skin, 8, 0, x=49, y=-2, width=0.4)
-    for x, y in ((44, -5), (50, -6), (55, -4), (47, -1)):
-        c.oval(x, y, 1.6, 1.2, fade(dark, 120))
-    eye(c, 57, -5, 1.8)
-    flipper(24, 6, 20 + 42 * stroke, 40, skin)
-    flipper(-30, 8, 18 + 12 * stroke, 16, skin)
-
-
 @lru_cache(maxsize=128)
 def turning_ellipsoid(center: tuple, axes: tuple, yaw: float, grid: bool = False) -> tuple:
     """Lưới elip khép kín có loại mặt khuất; dùng cho các bộ phận sinh vật biển."""
@@ -981,6 +944,33 @@ def turning_ellipsoid(center: tuple, axes: tuple, yaw: float, grid: bool = False
     return tuple((tuple(shape), light, seam) for (light, seam), shape in groups.items())
 
 
+@lru_cache(maxsize=32)
+def turtle_shell_seams(yaw: float) -> tuple:
+    """Đường ráp các tấm mai nằm trên bề mặt elip và bị khuất theo góc nhìn."""
+    def vertex(t, a):
+        s = math.sin(t)
+        point = fish_turn_point((-2 - 43 * math.cos(t), -8 + 18 * s * math.sin(a), 23 * s * math.cos(a)), yaw)
+        normal = fish_turn_point((-math.cos(t) / 43, s * math.sin(a) / 18, s * math.cos(a) / 23), yaw)
+        visible = normal[0] * -point[0] + normal[1] * -point[1] + normal[2] * (220 - point[2]) > 0
+        return fish_project(point) if visible else None
+
+    curves = []
+    for t in (math.pi * i / 6 for i in range(1, 6)):
+        curves.append([vertex(t, TAU * j / 32) for j in range(33)])
+    for a in (TAU * i / 8 for i in range(8)):
+        curves.append([vertex(math.pi * j / 24, a) for j in range(1, 24)])
+    commands = []
+    for curve in curves:
+        drawing = False
+        for point in curve:
+            if point is None:
+                drawing = False
+            else:
+                commands.append(("L" if drawing else "M", *point))
+                drawing = True
+    return tuple(commands)
+
+
 def draw_turning_turtle(c: Canvas, phase: float, yaw: float) -> None:
     """Rùa quay với mai, đầu và bốn vây bơi cùng hệ chiếu phối cảnh."""
     beat = math.sin(phase)
@@ -1002,9 +992,14 @@ def draw_turning_turtle(c: Canvas, phase: float, yaw: float) -> None:
         c.fill(project(points), (90, 84, 52))
     tail = ((-39, 4, -2), (-52, 10, 0), (-39, 6, 2))
     c.fill(project(tail), (96, 90, 56))
-    for shape, light, seam in turning_ellipsoid((-2, -8, 0), (43, 18, 23), yaw, True):
-        c.fill(shape, shade((118, 96, 55) if seam else (132, 108, 62), light - 1))
-    for shape, light, _ in turning_ellipsoid((48, -2, 0), (17, 7, 7), yaw):
+    shell = turning_ellipsoid((-2, -8, 0), (43, 18, 23), yaw)
+    c.fill(tuple(cmd for shape, _, _ in shell for cmd in shape), (132, 108, 62))
+    for shape, light, _ in shell:
+        c.fill(shape, shade((132, 108, 62), light - 1))
+    c.stroke(turtle_shell_seams(yaw), (78, 61, 37, 155), 0.8)
+    head = turning_ellipsoid((48, -2, 0), (17, 7, 7), yaw)
+    c.fill(tuple(cmd for shape, _, _ in head for cmd in shape), (151, 143, 91))
+    for shape, light, _ in head:
         c.fill(shape, shade((151, 143, 91), light - 1))
     for side in (-1, 1):
         position = fish_turn_point((53, -3, side * 5.5), yaw)
@@ -1029,12 +1024,8 @@ class Turtle(Mover):
         q = quant(self.phase, 24)
         turn = round((1 - clamp(self.face, -1, 1)) * 6)
         angle = -3 * math.sin(self.phase) * (1 if self.face > 0 else -1)
-        if 0 < turn < 12:
-            c.sprite(self, (q, turn), lambda k: draw_turning_turtle(k, q * TAU / 24, turn * math.pi / 12),
-                     (-100, -70, 100, 70), self.x, self.y, self.size, 1.0, angle)
-        else:
-            c.sprite(self, q, lambda k: draw_turtle(k, q * TAU / 24), (-62, -42, 72, 52), self.x, self.y, self.size,
-                     self.face, angle)
+        c.sprite(self, (q, turn), lambda k: draw_turning_turtle(k, q * TAU / 24, turn * math.pi / 12),
+                 (-100, -70, 100, 70), self.x, self.y, self.size, 1.0, angle)
 
 
 class Jelly(Creature):

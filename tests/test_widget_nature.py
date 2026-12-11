@@ -946,18 +946,20 @@ class BirdAndSeaTest(unittest.TestCase):
     def test_turtle_turns_with_volume_and_bounded_flippers(self):
         scene = nature.make_scene("ocean", 1000, 3)
         turtle = nature.Turtle(scene, 0.25, 60, 9, 40)
-        turtle.face = 0
-        captured = Sprites()
-        turtle.draw(captured)
-        self.assertEqual(captured.sprites[0][1][-1], 6)
+        for face in (-1, 0, 1):
+            turtle.face = face
+            captured = Sprites()
+            turtle.draw(captured)
+            self.assertEqual(captured.sprites[0][1][-1], round((1 - face) * 6))
         self.assertEqual({seam for _, _, seam in nature.turning_ellipsoid((-2, -8, 0), (43, 18, 23), math.pi / 2, True)},
                          {False, True})
         for phase in (0, math.pi / 2, math.pi, 3 * math.pi / 2):
-            for yaw in (step * math.pi / 12 for step in range(1, 12)):
+            for yaw in (step * math.pi / 12 for step in range(13)):
                 with self.subTest(phase=phase, yaw=yaw):
                     c = nature.Recorder()
                     nature.draw_turning_turtle(c, phase, yaw)
                     self.assertEqual(c.depth, 0)
+                    self.assertTrue(nature.turtle_shell_seams(yaw))
                     for op in c.ops:
                         if op[0] not in ("fill", "stroke"):
                             continue
