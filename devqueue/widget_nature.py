@@ -5573,6 +5573,40 @@ def draw_falling_leaf(c: Canvas, color: tuple, tilt: float) -> None:
     c.stroke(poly((tip, base), False), fade(shade(color, 0.45), 150), 0.28)
 
 
+@lru_cache(maxsize=8)
+def fern_fronds(yaw: float) -> tuple:
+    """Bảy tàu dương xỉ với sống cong và hai hàng lá chét trong không gian."""
+    fronds = []
+    for index in range(7):
+        angle = TAU * index / 7
+        dx, dz = math.cos(angle), math.sin(angle)
+
+        def point(t):
+            return (11 * dx * t, 5.5 * t + 3.2 * math.sin(math.pi * t), 11 * dz * t)
+
+        def project(p):
+            return bird_camera(*p, yaw, 25)[:2]
+
+        stem = blob([project(point(i / 8)) for i in range(9)], closed=False)
+        halves = [[], []]
+        for i in range(7):
+            t = 0.18 + i * 0.105
+            x, h, z = point(t)
+            length = 3.4 * math.sin(math.pi * t) ** 0.8
+            for side in (-1, 1):
+                tip = (x - dz * side * length + dx * length * 0.35,
+                       h - length * 0.24, z + dx * side * length + dz * length * 0.35)
+                middle = tuple((a + b) / 2 for a, b in zip((x, h, z), tip))
+                ridge = (middle[0], middle[1] + 0.3, middle[2])
+                edges = [(middle[0] + dx * length * sign * 0.24, middle[1],
+                          middle[2] + dz * length * sign * 0.24) for sign in (-1, 1)]
+                for half, edge in zip(halves, edges):
+                    half.extend(poly([project(p) for p in ((x, h, z), edge, tip, ridge)]))
+        depth = bird_camera(*point(0.65), yaw, 25)[2]
+        fronds.append((depth, stem, tuple(halves[0]), tuple(halves[1])))
+    return tuple(sorted(fronds, key=lambda frond: frond[0]))
+
+
 class Forest(Scene):
     name = "forest"
     haze = (170, 196, 176)
@@ -5686,10 +5720,14 @@ class Forest(Scene):
             c.oval(x - 1, y - 5.5, 0.6, 0.5, (255, 255, 255))
         for _ in range(int(w / 160) + 1):
             x, y = rng.uniform(0, w), rng.uniform(90, 100)
-            for i in range(7):
-                a = math.radians(-160 + i * 23)
-                end = (x + math.cos(a) * 12, y + math.sin(a) * 10)
-                c.fill(ribbon([(x, y), (lerp(x, end[0], 0.5), min(y, end[1]) - 3), end], [1.5, 3.5, 0.5]), (60, 110, 44))
+            yaw = round(math.sin(x) * 2) * math.pi / 8
+            c.save()
+            c.translate(x, y)
+            for _, stem, dark, light in fern_fronds(yaw):
+                c.stroke(stem, (62, 105, 42), 0.6)
+                c.fill(dark, (49, 96, 37))
+                c.fill(light, (77, 127, 50))
+            c.restore()
         for _ in range(int(w / 90) + 1):
             x, y = rng.uniform(0, w), rng.uniform(88, 99)
             h = rng.uniform(3, 6)

@@ -313,6 +313,21 @@ class ShapesTest(unittest.TestCase):
         self.assertLess(min(p[0] for p in projections), -20)
         self.assertGreater(max(p[1] for p in projections) - min(p[1] for p in projections), 20)
 
+    def test_fern_fronds_project_leaflets_and_sort_by_depth(self):
+        meshes = []
+        for turn in range(-2, 3):
+            fronds = nature.fern_fronds(turn * math.pi / 8)
+            self.assertEqual(len(fronds), 7)
+            depths = [depth for depth, _, _, _ in fronds]
+            self.assertEqual(depths, sorted(depths))
+            self.assertGreater(depths[-1] - depths[0], 10)
+            for _, stem, left, right in fronds:
+                self.assertEqual(sum(cmd[0] == "M" for cmd in left), 14)
+                self.assertEqual(sum(cmd[0] == "M" for cmd in right), 14)
+                self.assertTrue(all(math.isfinite(v) for shape in (stem, left, right) for cmd in shape for v in cmd[1:]))
+            meshes.append(fronds)
+        self.assertNotEqual(meshes[0], meshes[-1])
+
     def test_fish_mesh_has_depth_and_moves_with_swimming(self):
         still = nature.fish_mesh(25, 0)
         turning = nature.fish_mesh(25, math.pi / 2)
