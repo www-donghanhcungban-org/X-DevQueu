@@ -1430,6 +1430,15 @@ class BeastTest(unittest.TestCase):
                     self.assertEqual([call.args[4] for call in legs.call_args_list], [True, True, False, False])
                     self.assertGreater(max(p[0] for p in scales), min(p[0] for p in scales))
                     self.assertTrue(all(all(value > 0 for value in p) for p in scales))
+                    depths = []
+                    for call in legs.call_args_list:
+                        points, rig_yaw = call.kwargs["rig"]
+                        self.assertEqual(rig_yaw, yaw)
+                        depths.append(points[0][2])
+                        for (x, y, z), projected in zip(points, call.args[5:8]):
+                            self.assertEqual(nature.bird_camera(x, -y, z, yaw, 7)[:2], projected)
+                    self.assertLess(min(depths), 0)
+                    self.assertGreater(max(depths), 0)
 
     def test_elephant_tail_follows_phase_and_turn(self):
         sp = nature.BEASTS["elephant"]

@@ -2757,7 +2757,7 @@ def beast_leg(sp: dict, i: int, foot: tuple, tf) -> tuple:
 
 
 def draw_leg(c: Canvas, sp: dict, col: dict, end: str, far: bool, pivot, knee, fet, toe, phi,
-             perspective: tuple = (1, 1, 1, 1)) -> None:
+             perspective: tuple = (1, 1, 1, 1), rig: tuple | None = None) -> None:
     leg = sp[end]
     p0, p1, p2, p3 = perspective
     w0, w1, w2, w3, w4 = (width * scale for width, scale in
@@ -2773,8 +2773,13 @@ def draw_leg(c: Canvas, sp: dict, col: dict, end: str, far: bool, pivot, knee, f
     if far:
         upper, lower, hoof = shade(upper, -0.3), shade(lower, -0.3), shade(hoof, -0.3)
     c.fill(shape, Linear(pivot[0], pivot[1], fet[0], fet[1], ((0, upper), (0.5, mix(upper, lower, 0.65)), (1, lower))))
-    for face, light in tube_mesh((pivot, knee, fet), (w0, w1, w3)):
-        c.fill(face, shade(lower, light - 1))
+    if rig is None:
+        for face, light in tube_mesh((pivot, knee, fet), (w0, w1, w3)):
+            c.fill(face, shade(lower, light - 1))
+    else:
+        points, yaw = rig
+        for face, light in turning_trunk_mesh(points, (leg["w"][0], leg["w"][1], leg["w"][3]), yaw):
+            c.fill(face, shade(lower, (0.45 - light) * 0.3 - 0.12))
     if not far:  # mép trước bắt sáng: chân tròn trịa
         c.fill(ribbon([(x + w * 0.2, y) for (x, y), w in zip((pivot, knee, fet), (w0, w1, w3))], [w0 * 0.3, w1 * 0.3, w3 * 0.25]),
                (255, 255, 255, 34))
@@ -3283,7 +3288,8 @@ def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
         pp, pk, pf, pt = (project(p, z) for p in (pivot, knee, fet, toe))
         phi = math.degrees(math.atan2(pt[0] - pf[0], pt[1] - pf[1]))
         perspective = tuple(450 / (450 - p[2]) for p in (pp, pk, pf, pt))
-        legs.append((pp[2], (end, pp[:2], pk[:2], pf[:2], pt[:2], phi, perspective)))
+        rig = (tuple((p[0], p[1], z) for p in (pivot, knee, fet)), yaw)
+        legs.append((pp[2], (end, pp[:2], pk[:2], pf[:2], pt[:2], phi, perspective, rig)))
     legs.sort(key=lambda item: item[0])
     root = tf(sp["tail_root"])
     if sp["head"]["kind"] == "sheep":
@@ -3301,7 +3307,7 @@ def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
     for shape, light in tail_mesh:
         c.fill(shape, shade(color, (0.45 - light) * 0.25))
     for _, leg in legs[:2]:
-        draw_leg(c, sp, col, leg[0], True, *leg[1:])
+        draw_leg(c, sp, col, leg[0], True, *leg[1:-1], rig=leg[-1])
     pattern = sp.get("pattern", "")
     mark_color = col.get("rump", (236, 222, 196)) if pattern == "rump" else col.get("marks", (24, 20, 18))
     compact = sp["kind"] in ("horse", "zebra", "deer", "gazelle")
@@ -3425,7 +3431,7 @@ def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
                     dx, dy, dz = (lerp(a, b, t) for a, b in zip(start, end))
                     horn_tube(((dx, dy, dz), (dx + 4, dy - 5, dz + 5)), (1.2, 0.15))
     for _, leg in legs[2:]:
-        draw_leg(c, sp, col, leg[0], False, *leg[1:])
+        draw_leg(c, sp, col, leg[0], False, *leg[1:-1], rig=leg[-1])
 
 
 @lru_cache(maxsize=256)
@@ -3498,7 +3504,8 @@ def draw_turning_elephant(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
         pp, pk, pf, pt = (project(p, z) for p in (pivot, knee, fet, toe))
         phi = math.degrees(math.atan2(pt[0] - pf[0], pt[1] - pf[1]))
         perspective = tuple(450 / (450 - p[2]) for p in (pp, pk, pf, pt))
-        legs.append((pp[2], (end, pp[:2], pk[:2], pf[:2], pt[:2], phi, perspective)))
+        rig = (tuple((p[0], p[1], z) for p in (pivot, knee, fet)), yaw)
+        legs.append((pp[2], (end, pp[:2], pk[:2], pf[:2], pt[:2], phi, perspective, rig)))
     legs.sort(key=lambda item: item[0])
     root = tf(sp["tail_root"])
     sway = 4 * math.sin(TAU * pose["phase"]) * pose["speed"]
@@ -3512,13 +3519,13 @@ def draw_turning_elephant(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
         for shape, light in mesh:
             c.fill(shape, shade(color, (0.45 - light) * 0.25))
     for _, leg in legs[:2]:
-        draw_leg(c, sp, col, leg[0], True, *leg[1:])
+        draw_leg(c, sp, col, leg[0], True, *leg[1:-1], rig=leg[-1])
     mesh = turning_beast_mesh(body, yaw, "")
     c.fill(tuple(cmd for shape, _, _ in mesh for cmd in shape), col["side"])
     for shape, band, _ in mesh:
         c.fill(shape, beast_coat_color(col, band))
     for _, leg in legs[2:]:
-        draw_leg(c, sp, col, leg[0], False, *leg[1:])
+        draw_leg(c, sp, col, leg[0], False, *leg[1:-1], rig=leg[-1])
     nk, hd = sp["neck"], sp["head"]
     top, bottom = tf(nk["top"]), tf(nk["bot"])
     neck, poll, graze = turning_beast_neck(top, bottom, nk, pose)
@@ -3618,7 +3625,8 @@ def draw_turning_stocky(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw:
         pp, pk, pf, pt = (project(p, z) for p in (pivot, knee, fet, toe))
         phi = math.degrees(math.atan2(pt[0] - pf[0], pt[1] - pf[1]))
         perspective = tuple(450 / (450 - p[2]) for p in (pp, pk, pf, pt))
-        legs.append((pp[2], (end, pp[:2], pk[:2], pf[:2], pt[:2], phi, perspective)))
+        rig = (tuple((p[0], p[1], z) for p in (pivot, knee, fet)), yaw)
+        legs.append((pp[2], (end, pp[:2], pk[:2], pf[:2], pt[:2], phi, perspective, rig)))
     legs.sort(key=lambda item: item[0])
 
     tail_root = tf(sp["tail_root"])
@@ -3671,7 +3679,7 @@ def draw_turning_stocky(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw:
         for shape, band, _ in turning_beast_mesh(tail, yaw, ""):
             c.fill(shape, beast_coat_color(col, band))
     for _, leg in legs[:2]:
-        draw_leg(c, sp, col, leg[0], True, *leg[1:])
+        draw_leg(c, sp, col, leg[0], True, *leg[1:-1], rig=leg[-1])
     body_mesh = turning_beast_mesh(body, yaw, sp.get("pattern", ""))
     c.fill(tuple(cmd for shape, _, _ in body_mesh for cmd in shape), col["side"])
     for shape, band, mark in body_mesh:
@@ -3756,7 +3764,7 @@ def draw_turning_stocky(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw:
             c.stroke(blob(tear, closed=False), col["marks"], hd["scale"])
     draw_ear(-far)
     for _, leg in legs[2:]:
-        draw_leg(c, sp, col, leg[0], False, *leg[1:])
+        draw_leg(c, sp, col, leg[0], False, *leg[1:-1], rig=leg[-1])
 
 
 # Đầu từng loài, vẽ trong hệ toạ độ của đầu: gốc ở gáy, trục x dọc sống mũi tới mõm, trục y về phía hàm.
