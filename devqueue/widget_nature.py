@@ -3673,6 +3673,13 @@ def draw_crab(c: Canvas, step: float, wave: float, yaw: float = 0.0) -> None:
     c.fill(tuple(cmd for face, _, _ in mesh for cmd in face), dark)
     for face, light, _ in mesh:
         c.fill(face, shade(shell, light - 1))
+    # Những chấm sáng nằm trên mặt cong mai, dịch chuyển theo góc nhìn.
+    marks = []
+    for x, y in ((-17, -21), (-10, -25), (-4, -22), (3, -26), (10, -22), (17, -20)):
+        z = 19 * math.sqrt(max(0, 1 - (x / 28) ** 2 - ((y + 19) / 12) ** 2))
+        point, _ = project((x, y, z))
+        marks.append((point[0], point[1], 0.9, 0.65))
+    c.fill(ellipses(marks), fade(shade(shell, 0.55), 150))
     for item in limbs:
         if item[0] >= 0:
             leg(item)
