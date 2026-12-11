@@ -1734,29 +1734,68 @@ def draw_turning_bird(c: Canvas, sp: dict, phase: float, glide: float, view: flo
     far = -1 if math.cos(yaw) >= 0 else 1
     draw_wing(c, sp, plan, arm, hand, far, view, root, yaw=yaw)
     length, depth = sp["len"], sp["depth"]
-    tail_len = sp["tail"][0]
-    tail = [bird_camera(x, 0, z, yaw, view)[:2] for x, z in
-            ((-length * 0.4, -4), (-length * 0.5 - tail_len, -5),
-             (-length * 0.5 - tail_len, 5), (-length * 0.4, 4))]
-    c.fill(blob(tail), sp["tail"][2])
+    tail_len, spread, tail_color, tail_kind = sp["tail"]
+    tx, fan = -length * 0.5, spread * (0.7 + 0.5 * glide)
+    if tail_kind == "fork":
+        tail_points = ((tx + 4, -3), (tx - tail_len, -fan * 0.5), (tx - tail_len * 0.45, 0),
+                       (tx - tail_len, fan * 0.5), (tx + 4, 3))
+    elif tail_kind == "long":
+        tail_points = ((tx + 4, -3), (tx - tail_len, -2), (tx - tail_len - 4, 0),
+                       (tx - tail_len, 2), (tx + 4, 3))
+    else:
+        tail_points = ((tx + 4, -3), (tx - tail_len * 0.75, -fan * 0.5),
+                       (tx - tail_len, -fan * 0.35), (tx - tail_len * 1.06, 0),
+                       (tx - tail_len, fan * 0.35), (tx - tail_len * 0.75, fan * 0.5), (tx + 4, 3))
+    tail = [bird_camera(x, 0, z, yaw, view)[:2] for x, z in tail_points]
+    c.fill(blob(tail), tail_color)
+    if sp.get("legs"):
+        reach, color = sp["legs"]
+        for side in (-1, 1):
+            hip = bird_camera(-length * 0.3, -depth * 0.5, side * depth * 0.2, yaw, view)
+            foot = bird_camera(-length * 0.3 - reach, -depth * 0.5 - 2, side * depth * 0.2, yaw, view)
+            tip = bird_camera(-length * 0.3 - reach - 5, -depth * 0.5 - 3, side * depth * 0.2, yaw, view)
+            c.stroke(poly((hip[:2], foot[:2], tip[:2]), False), shade(color, -0.2 if side == far else 0), 2)
     for shape, band in turning_bird_mesh(length, depth, yaw, view):
         c.fill(shape, mix(sp["back"], sp["belly"], band))
+    side = 1 if math.cos(yaw) >= 0 else -1
+    for feature, x, y, radius in (("throat", length * 0.38, -depth * 0.25, 6),
+                                   ("bib", length * 0.4, -depth * 0.2, 5),
+                                   ("sheen", length * 0.24, -depth * 0.1, 5)):
+        if sp.get(feature):
+            point = bird_camera(x, y, side * depth * 0.4, yaw, view)
+            c.oval(point[0], point[1], radius, radius * 0.7, sp[feature])
     nx, ny = sp["neck"]
     hx, hy = length * 0.36 + nx * 0.4, ny
     neck_start = bird_camera(length * 0.25, depth * 0.12, 0, yaw, view)
     head = bird_camera(hx, -hy, 0, yaw, view)
     c.fill(ribbon([neck_start[:2], head[:2]], [depth * 0.75, sp["hr"] * 1.1]), sp.get("neck_color", sp["back"]))
     r = sp["hr"] * 450 / (450 - head[2])
+    if sp.get("ruff"):
+        collar = bird_camera(hx - sp["hr"] * 0.9, -hy - sp["hr"] * 0.3, 0, yaw, view)
+        c.oval(collar[0], collar[1], r * 1.1, r * 0.9, sp["ruff"])
     c.oval(head[0], head[1], r, r * 0.92,
            Radial(head[0] - r * 0.25, head[1] - r * 0.25, r * 1.2, r * 1.1,
                   ((0, shade(sp["head"], 0.15)), (1, shade(sp["head"], -0.2)))))
+    if sp.get("crown"):
+        crown = bird_camera(hx, -hy + sp["hr"] * 0.7, 0, yaw, view)
+        c.oval(crown[0], crown[1], r * 0.7, r * 0.28, sp["crown"])
     beak = bird_camera(hx + sp["beak"][0], -hy, 0, yaw, view)
     base1 = bird_camera(hx + r * 0.45, -hy, -sp["beak"][1] * 0.5, yaw, view)
     base2 = bird_camera(hx + r * 0.45, -hy, sp["beak"][1] * 0.5, yaw, view)
-    c.fill(poly([base1[:2], beak[:2], base2[:2]]), sp["beak"][2])
+    kind = sp["beak"][3]
+    if kind in ("hook", "parrot", "pouch"):
+        amount = 1.5 if kind == "pouch" else 0.65
+        lower = bird_camera(hx + sp["beak"][0] * 0.6, -hy - sp["beak"][1] * amount, 0, yaw, view)
+        c.fill(blob([base1[:2], beak[:2], lower[:2], base2[:2]]), sp["beak"][2])
+    else:
+        c.fill(poly([base1[:2], beak[:2], base2[:2]]), sp["beak"][2])
     for side in (-1, 1):
         ep = bird_camera(hx + r * 0.25, -hy + r * 0.1, side * r * 0.75, yaw, view)
         if (side * math.cos(yaw)) > -0.15:
+            for feature, offset, size in (("cheek", -0.25, 0.55), ("face", 0.2, 0.6), ("disc", 0.35, 0.7)):
+                if sp.get(feature):
+                    patch = bird_camera(hx + r * offset, -hy, side * r * 0.72, yaw, view)
+                    c.oval(patch[0], patch[1], r * size, r * size, sp[feature])
             eye(c, ep[0], ep[1], max(1.0, r * 0.18), sp["eye"])
     draw_wing(c, sp, plan, arm, hand, -far, view, root, yaw=yaw)
     c.restore()
@@ -1782,12 +1821,22 @@ def bird_bounds(sp: dict) -> tuple:
     return (-max(back, reach * 0.45), -reach, max(front, reach * 0.4), reach)
 
 
+def turning_bird_bounds(sp: dict) -> tuple:
+    """Chừa chỗ cho cánh và đuôi dài khi quay, hạn chế ảnh đệm rỗng."""
+    reach = max(sp["span"] * 1.25 + 10, (sp["len"] * 0.5 + sp["tail"][0] * 1.1 + 10) * 1.15)
+    return (-reach, -reach, reach, reach)
+
+
+FLYER_LOOKS: dict = {}
+
+
 class Flyer(Mover):
     def __init__(self, scene: Scene, kind: str, z: float, size: float, y: float, speed: float, soar: float = 0.3,
                  view: float | None = None):
-        super().__init__(scene, z, size, speed, y, turn=0.008)
+        super().__init__(scene, round(z, 1), size, speed, y, turn=0.008)
         self.sp, self.soar = BIRDS[kind], soar
         self.view = scene.view if view is None else view
+        self.look = FLYER_LOOKS.setdefault((kind, self.view), object())
         self.phase, self.glide, self.gliding, self.angle = self.rng.random(), 0.0, False, 0.0
 
     def update(self, dt, scene):
@@ -1807,13 +1856,8 @@ class Flyer(Mover):
     def draw(self, c):
         q, g = quant(self.phase, 16, 1.0), round(self.glide * 4) / 4
         turn = round((1 - clamp(self.face, -1, 1)) * 6)
-        if 0 < turn < 12:
-            reach = self.sp["span"] * 1.8
-            c.sprite(self, (q, g, turn), lambda k: draw_turning_bird(k, self.sp, q / 16, g, self.view, turn * math.pi / 12),
-                     (-reach, -reach, reach, reach), self.x, self.y, self.size, 1.0, self.angle)
-        else:
-            c.sprite(self, (q, g), lambda k: draw_bird(k, self.sp, q / 16, g, self.view), bird_bounds(self.sp),
-                     self.x, self.y, self.size, 1.0 if turn == 0 else -1.0, self.angle)
+        c.sprite(self.look, (q, g, turn), lambda k: draw_turning_bird(k, self.sp, q / 16, g, self.view, turn * math.pi / 12),
+                 turning_bird_bounds(self.sp), self.x, self.y, self.size, 1.0, self.angle)
 
 
 class Flock(Mover):
@@ -1834,18 +1878,11 @@ class Flock(Mover):
         for ox, oy, lag in self.members:
             q = quant(self.phase - lag, 16, 1.0)
             turn = round((1 - clamp(self.face, -1, 1)) * 6)
-            if 0 < turn < 12:
-                reach = self.sp["span"] * 1.8
-                yaw = turn * math.pi / 12
-                formation_x = ox * math.cos(yaw) - 2 * oy * math.sin(yaw)
-                c.sprite(self, (q, turn), lambda k, q=q: draw_turning_bird(k, self.sp, q / 16, 0.0, self.view,
-                                                                           yaw),
-                         (-reach, -reach, reach, reach), self.x + formation_x,
-                         self.y + oy + math.sin(self.t + lag * 10), self.size)
-            else:
-                c.sprite(self, q, lambda k, q=q: draw_bird(k, self.sp, q / 16, 0.0, self.view), bird_bounds(self.sp),
-                         self.x + ox * self.face, self.y + oy + math.sin(self.t + lag * 10), self.size,
-                         1.0 if turn == 0 else -1.0)
+            yaw = turn * math.pi / 12
+            formation_x = ox * math.cos(yaw) - 2 * oy * math.sin(yaw)
+            c.sprite(self, (q, turn), lambda k, q=q: draw_turning_bird(k, self.sp, q / 16, 0.0, self.view, yaw),
+                     turning_bird_bounds(self.sp), self.x + formation_x,
+                     self.y + oy + math.sin(self.t + lag * 10), self.size)
 
 
 def butterfly_wing(points: tuple, angle: float, side: int) -> tuple:

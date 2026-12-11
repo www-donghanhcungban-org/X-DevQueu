@@ -1007,8 +1007,8 @@ class BirdAndSeaTest(unittest.TestCase):
         self.assertGreater(width(math.pi / 2), width(0) * 0.2)
         self.assertLess(width(math.pi / 2), width(0) * 0.5)
         for kind, bird in nature.BIRDS.items():
-            reach = bird["span"] * 1.8
-            for yaw in (math.pi / 12, math.pi / 2, 11 * math.pi / 12):
+            reach = nature.turning_bird_bounds(bird)[2]
+            for yaw in (0, math.pi / 12, math.pi / 2, 11 * math.pi / 12, math.pi):
                 for view in (-30, 28):
                     for phase, glide in ((0, 0), (0.25, 0), (0.5, 0), (0.75, 0), (0.3, 0.5), (0.3, 1)):
                         with self.subTest(kind=kind, yaw=yaw, view=view, phase=phase, glide=glide):
@@ -1047,15 +1047,47 @@ class BirdAndSeaTest(unittest.TestCase):
                             self.assertLess(abs(x - sp["len"] * 0.30), sp["len"] * 0.1)
                             self.assertLess(abs(y), sp["depth"])
 
+    def test_large_bird_wings_keep_shoulder_when_turning(self):
+        for kind in ("eagle", "vulture", "pelican", "stork", "gull"):
+            sp = nature.BIRDS[kind]
+            for yaw in (math.pi / 12, math.pi / 2, 11 * math.pi / 12):
+                for phase in (0, 0.25, 0.5, 0.75):
+                    with self.subTest(kind=kind, yaw=yaw, phase=phase), patch.object(nature, "draw_wing") as wing:
+                        nature.draw_turning_bird(nature.Recorder(), sp, phase, 0, 28, yaw)
+                        self.assertEqual(wing.call_count, 2)
+                        for call in wing.call_args_list:
+                            self.assertEqual(call.args[-1], nature.bird_shoulder(sp))
+                            self.assertEqual(call.kwargs["yaw"], yaw)
+
+    def test_turning_stork_keeps_legs(self):
+        sp = nature.BIRDS["stork"]
+        with_legs, without_legs = nature.Recorder(), nature.Recorder()
+        with patch.object(nature, "draw_wing"):
+            nature.draw_turning_bird(with_legs, sp, 0.25, 0, 28, math.pi / 2)
+            nature.draw_turning_bird(without_legs, dict(sp, legs=None), 0.25, 0, 28, math.pi / 2)
+        self.assertEqual(sum(op[0] == "stroke" for op in with_legs.ops),
+                         sum(op[0] == "stroke" for op in without_legs.ops) + 2)
+
     def test_flyer_and_flock_use_turning_sprite(self):
         scene = nature.make_scene("sky", 1000, 3)
         birds = (nature.Flyer(scene, "eagle", 0, 30, 40, 20),
                  nature.Flock(scene, "goose", 0, 3, 20, 40, 20))
         for bird in birds:
-            bird.face = 0
-            c = Sprites()
-            bird.draw(c)
-            self.assertTrue(all(isinstance(sprite[1], tuple) and sprite[1][-1] == 6 for sprite in c.sprites))
+            for face in (-1, 0, 1):
+                bird.face = face
+                c = Sprites()
+                bird.draw(c)
+                self.assertTrue(all(isinstance(sprite[1], tuple) and sprite[1][-1] == round((1 - face) * 6)
+                                    for sprite in c.sprites))
+
+    def test_flyers_share_compatible_sprite_owner(self):
+        scene = nature.make_scene("sky", 1000, 3)
+        a = nature.Flyer(scene, "gull", 0.31, 30, 40, 20, view=28)
+        b = nature.Flyer(scene, "gull", 0.34, 30, 40, 20, view=28)
+        below = nature.Flyer(scene, "gull", 0.31, 30, 40, 20, view=-30)
+        self.assertEqual(a.z, b.z)
+        self.assertIs(a.look, b.look)
+        self.assertIsNot(a.look, below.look)
 
     def test_every_bird_flaps_glides_and_is_seen_from_above_and_below(self):
         for kind, sp in nature.BIRDS.items():
