@@ -266,6 +266,21 @@ class CanvasTest(unittest.TestCase):
 
 
 class ScenesTest(unittest.TestCase):
+    def test_clouds_project_depth_and_cache_by_lighting(self):
+        scene = nature.make_scene("sky", 1000, 3)
+        cloud = scene.clouds[0]
+        depths = [p[0] for p in cloud.puffs]
+        self.assertEqual(depths, sorted(depths))
+        self.assertLess(min(depths), max(depths))
+        first, second = Sprites(), Sprites()
+        cloud.draw(first)
+        cloud.draw(second, lit=(255, 248, 236), dark=(226, 206, 186))
+        self.assertNotEqual(first.sprites[0][1], second.sprites[0][1])
+        self.assertEqual(first.depth, 0)
+        left, top, right, bottom = first.sprites[0][2]
+        for _, x, y, rx, ry in cloud.shape:
+            self.assertTrue(left < x - rx and x + rx < right and top < y - ry and y + ry < bottom)
+
     def check(self, c):
         self.assertEqual(c.depth, 0)
         for op in c.ops:

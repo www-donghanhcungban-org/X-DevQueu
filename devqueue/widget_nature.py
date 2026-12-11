@@ -3617,11 +3617,23 @@ def cloud_shape(x: float, y: float, w: float, h: float, rng: random.Random) -> t
     return ellipses(items)
 
 
+def cloud_puffs(shape: tuple, width: float, height: float) -> tuple:
+    """Xếp các khối mây theo chiều sâu rồi chiếu về mặt phẳng ảnh."""
+    puffs = []
+    for i, (_, x, y, rx, ry) in enumerate(shape[:-1]):
+        z = height * (((i * 7) % 11) / 10 - 0.5)
+        scale = 200 / (200 - z)
+        puffs.append((z, width / 2 + (x - width / 2) * scale, y * scale, rx * scale, ry * scale))
+    return tuple(sorted(puffs))
+
+
 class Cloud:
     def __init__(self, scene: Scene, rng: random.Random, y: float, h: float, speed: float, alpha: int):
         self.x, self.y, self.h, self.speed, self.alpha = rng.uniform(-40, scene.w), y, h, speed, alpha
         self.w = h * rng.uniform(2.5, 5)
-        self.shape = cloud_shape(0, 0, self.w, h, rng)
+        outline = cloud_shape(0, 0, self.w, h, rng)
+        self.puffs = cloud_puffs(outline, self.w, self.h)
+        self.shape = ellipses((x, y, rx, ry) for _, x, y, rx, ry in self.puffs) + outline[-1:]
 
     def update(self, dt, scene):
         self.x += self.speed * dt
@@ -3631,7 +3643,20 @@ class Cloud:
     def draw(self, c, lit=(255, 255, 255), dark=(196, 206, 222)):
         paint = Linear(0, -self.h * 1.2, 0, self.h * 0.4, ((0, fade(lit, self.alpha)), (0.55, fade(lit, self.alpha)),
                                                           (1, fade(dark, self.alpha))))
-        c.sprite(self, 0, lambda k: k.fill(self.shape, paint),
+        def render(k):
+            k.fill(self.shape, paint)
+            k.save()
+            k.clip(self.shape)
+            for _, x, y, rx, ry in self.puffs:
+                shadow_color = shade(dark, -0.28)
+                k.oval(x, y + ry * 0.35, rx, ry * 0.75,
+                       Radial(x, y + ry * 0.35, rx, ry * 0.75,
+                              ((0, fade(shadow_color, round(self.alpha * 0.32))), (1, fade(shadow_color, 0)))))
+                k.oval(x - rx * 0.12, y - ry * 0.18, rx * 0.9, ry * 0.9,
+                       Radial(x - rx * 0.25, y - ry * 0.35, rx * 0.9, ry * 0.9,
+                              ((0, fade(lit, round(self.alpha * 0.24))), (1, fade(lit, 0)))))
+            k.restore()
+        c.sprite(self, (lit, dark), render,
                  (-self.h * 1.2, -self.h * 1.6, self.w + self.h * 1.2, self.h * 0.7), self.x, self.y)
 
 
