@@ -40,11 +40,11 @@
 - Thêm sao biển có bóng và chuyển sắc trong nền biển tĩnh; xem preview GDI+, đã cài lại. Đo xen kẽ sứa trước/sau: median 37–38 ms, p95 102–106 ms khi máy tải cao; cần đo lại khi ổn định.
 - Sứa có xúc tu theo chiều sâu; xem GDI+, kiểm 20 pha, gate 131 test (2 bỏ qua).
 - Bướm có thân, gân, đốm và râu phối cảnh; xem GDI+, kiểm 13 góc. Gate 130 test (2 bỏ qua); cần đo lại hiệu năng đồng cỏ.
-- Đã xem taskbar thảo nguyên ở 3840×120, biểu tượng và ô CPU/RAM hiện; chưa kiểm DPI khác.
+- Đã xem taskbar thực 3840×120: biểu tượng và ô CPU/RAM hiện. Cửa sổ DevqNature đang hiện có cờ layered, transparent, no-activate; chưa thử click hay DPI khác.
 - Cáo, sói, gấu, lợn rừng, báo săn đã dùng 3D ở cả hai hướng; xem ảnh GDI+, kiểm giới hạn và cài lại. Sư tử đã có bờm 3D và dùng mô hình quay ở mọi hướng; xem GDI+, gate 129 test (2 bỏ qua), đã cài lại.
 - Cua và cá ngựa có 3D, đã xem GDI+ nhiều góc và cài lại; vẫn còn cách điệu. Gate 128 test (2 bỏ qua); cần tiếp tục kiểm taskbar và các phần 3D khác.
 - Đã chỉnh ô kính và thanh tải; thêm mô hình có phối cảnh cho nhiều loài, cây, rong, san hô và nấm. Thêm bọt biển, dừa và hoa rừng; đã cài và khởi động widget.
-- Còn mở: các loài đã chuyển vẫn còn cách điệu; các loài khác vẫn quay bằng co ngang/lật, nhiều bộ phận và nền còn vector 2D, hình còn cách điệu. Cần tiếp tục chuyển đổi, tăng độ chân thật, xem preview kích thước taskbar thật và kiểm widget ở các mức DPI, nền và cảnh khác nhau.
+- Còn mở: các loài đã chuyển vẫn còn cách điệu; nhiều bộ phận và nền còn vector 2D. Cần tiếp tục chuyển đổi, tăng độ chân thật, xem preview kích thước taskbar thật và kiểm widget ở các mức DPI, nền và cảnh khác nhau.
 
 Mục tiêu: repo chỉ giữ widget taskbar Windows (theo yêu cầu "xoá hết, chỉ giữ lại widget").
 
