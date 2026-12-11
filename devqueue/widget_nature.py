@@ -4668,8 +4668,8 @@ def beast_surface_line(head: tuple, points: tuple, side: int, yaw: float) -> tup
 
 
 @lru_cache(maxsize=512)
-def wader_eye_mark(head: tuple, center: tuple, side: int, yaw: float, radius: float) -> tuple:
-    """Mảng mắt bám các tiết diện đầu và được cắt tại đường chân trời của mặt cong."""
+def eye_surface_samples(head: tuple, center: tuple, radius: float) -> tuple:
+    """Mẫu mặt đầu dùng chung cho mảng mắt hai bên và mọi góc quay."""
     sections = beast_sections(head, 10)
     pairs = tuple(zip(sections, sections[1:]))
     ends = tuple(b[0] for _, b in pairs)
@@ -4692,15 +4692,24 @@ def wader_eye_mark(head: tuple, center: tuple, side: int, yaw: float, radius: fl
         mid, r = (top + bottom) / 2, max(0.1, (bottom - top) / 2)
         return 0.65 * r * math.sqrt(max(0.0001, 1 - ((y - mid) / r) ** 2))
 
-    e = math.radians(7)
-    camera = (450 * math.sin(yaw) * math.cos(e), -450 * math.sin(e), 450 * math.cos(yaw) * math.cos(e))
-    vertices = []
+    samples = []
     for i in range(16):
         a = TAU * i / 16
         x, y = center[0] + radius * math.cos(a), center[1] + radius * math.sin(a)
         depth = profile(x, y)
         nx = -(profile(x + 0.01, y) - profile(x - 0.01, y)) / 0.02
         ny = -(profile(x, y + 0.01) - profile(x, y - 0.01)) / 0.02
+        samples.append((x, y, depth, nx, ny))
+    return tuple(samples)
+
+
+@lru_cache(maxsize=512)
+def wader_eye_mark(head: tuple, center: tuple, side: int, yaw: float, radius: float) -> tuple:
+    """Mảng mắt bám các tiết diện đầu và được cắt tại đường chân trời của mặt cong."""
+    e = math.radians(7)
+    camera = (450 * math.sin(yaw) * math.cos(e), -450 * math.sin(e), 450 * math.cos(yaw) * math.cos(e))
+    vertices = []
+    for x, y, depth, nx, ny in eye_surface_samples(head, center, radius):
         point = (x, y, side * depth)
         visibility = nx * (camera[0] - x) + ny * (camera[1] - y) + side * (camera[2] - point[2])
         vertices.append((point, visibility))

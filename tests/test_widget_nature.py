@@ -1834,6 +1834,19 @@ class BeastTest(unittest.TestCase):
                 self.assertTrue(eye)
                 self.assertTrue(all(math.isfinite(value) for cmd in line + eye for value in cmd[1:]))
 
+    def test_eye_surface_is_shared_across_sides_and_camera_angles(self):
+        head = ((-9, 0), (-6, -6), (0, -8), (6, -6), (9, 0), (6, 6), (0, 8), (-6, 6))
+        nature.eye_surface_samples.cache_clear()
+        nature.wader_eye_mark.cache_clear()
+        near = nature.wader_eye_mark(head, (2, 0), 1, 0, 1.5)
+        far = nature.wader_eye_mark(head, (2, 0), -1, 0, 1.5)
+        turned = nature.wader_eye_mark(head, (2, 0), -1, math.pi, 1.5)
+        self.assertTrue(near)
+        self.assertFalse(far)
+        self.assertTrue(turned)
+        info = nature.eye_surface_samples.cache_info()
+        self.assertEqual((info.misses, info.hits), (1, 2))
+
     def test_head_marks_handle_descending_sections_and_nan(self):
         narrow = ((0, -1), (0.01, -1), (0.01, 1), (0, 1))
         self.assertGreater(nature.beast_sections(narrow, 10)[0][0], nature.beast_sections(narrow, 10)[-1][0])
