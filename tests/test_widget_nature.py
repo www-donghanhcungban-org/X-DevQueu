@@ -87,6 +87,96 @@ class TaskbarSpaceTest(unittest.TestCase):
 
 
 class ShapesTest(unittest.TestCase):
+    def test_elephant_trunk_wrinkles_follow_the_turn(self):
+        trunk = ((0, 0, 0), (2, 12, 0), (4, 24, 1), (3, 36, 2), (5, 46, 3), (9, 50, 4))
+        widths = (13, 11, 9, 7, 5.5, 4.5)
+        poses = []
+        for step in range(13):
+            shape = nature.trunk_wrinkles(trunk, widths, step * math.pi / 12)
+            self.assertTrue(shape)
+            self.assertTrue(all(math.isfinite(value) for cmd in shape for value in cmd[1:]))
+            poses.append(shape)
+        self.assertNotEqual(poses[0], poses[6])
+        self.assertNotEqual(poses[6], poses[12])
+
+    def test_falling_leaf_turns_edge_on_within_sprite_bounds(self):
+        heights = []
+        for step in range(24):
+            canvas = nature.Recorder()
+            nature.draw_falling_leaf(canvas, (200, 140, 40), step * math.tau / 24)
+            points = [(x, y) for op in canvas.ops for cmd in op[1]
+                      for x, y in zip(cmd[1::2], cmd[2::2])]
+            self.assertTrue(all(math.isfinite(x) and math.isfinite(y) and -4 < x < 4 and -3 < y < 3
+                                for x, y in points))
+            heights.append(max(y for _, y in points) - min(y for _, y in points))
+        self.assertLess(heights[6], heights[0] * 0.05)
+        self.assertLess(heights[18], heights[12] * 0.05)
+
+    def test_kelp_leaves_stay_inside_cached_sprite_at_each_phase(self):
+        ocean = nature.make_scene("ocean", 900, 7)
+        for height in (40, 75):
+            for width in (3, 5.5):
+                for phase in range(20):
+                    with self.subTest(height=height, width=width, phase=phase):
+                        canvas = nature.Recorder()
+                        ocean.paint_kelp(canvas, height, phase * math.tau / 20, width, (70, 120, 40))
+                        x, y, stack = 0, 0, []
+                        for op in canvas.ops:
+                            if op[0] == "save":
+                                stack.append((x, y))
+                            elif op[0] == "restore":
+                                x, y = stack.pop()
+                            elif op[0] == "translate":
+                                x, y = x + op[1], y + op[2]
+                            elif op[0] in ("fill", "stroke"):
+                                for cmd in op[1]:
+                                    for px, py in zip(cmd[1::2], cmd[2::2]):
+                                        self.assertTrue(-24 < x + px < 34)
+                                        self.assertTrue(-height - 14 < y + py < 3)
+                        self.assertFalse(stack)
+
+    def test_wing_lighting_follows_camera_as_bird_turns(self):
+        bird = nature.BIRDS["gull"]
+        plan = nature.wing_plan(bird, 0)
+
+        def wing_color(side, yaw):
+            canvas = nature.Recorder()
+            nature.draw_wing(canvas, bird, plan, 0, 0, side, 28, nature.bird_shoulder(bird), yaw=yaw)
+            return next(op[2].stops[0][1] for op in canvas.ops if op[0] == "fill")
+
+        self.assertGreater(wing_color(1, 0)[0], wing_color(1, math.pi)[0])
+        self.assertGreater(wing_color(-1, math.pi)[0], wing_color(-1, 0)[0])
+        for side in (-1, 1):
+            before = wing_color(side, math.pi / 2 - 0.001)
+            after = wing_color(side, math.pi / 2 + 0.001)
+            self.assertLessEqual(max(abs(a - b) for a, b in zip(before, after)), 1)
+
+    def test_bird_beaks_keep_volume_across_species_and_turns(self):
+        for name, bird in nature.BIRDS.items():
+            for yaw in (0, math.pi / 2, math.pi, 3 * math.pi / 2):
+                with self.subTest(name=name, yaw=yaw):
+                    mesh = nature.bird_beak_mesh(40, -4, bird["hr"], bird["beak"], yaw, 28)
+                    points = [cmd[1:] for shape, _ in mesh for cmd in shape if cmd[0] in ("M", "L")]
+                    self.assertTrue(all(math.isfinite(value) for point in points for value in point))
+                    self.assertGreater(max(x for x, _ in points) - min(x for x, _ in points), 0.1)
+                    self.assertGreater(max(y for _, y in points) - min(y for _, y in points), 0.1)
+                    self.assertGreater(max(light for _, light in mesh) - min(light for _, light in mesh), 0.1)
+
+    def test_palm_fronds_project_two_rows_of_leaflets_in_all_directions(self):
+        projections = []
+        for i in range(8):
+            leaves, spine = nature.palm_frond_mesh(math.radians(20 + i * 45))
+            self.assertEqual(len(leaves), 2)
+            self.assertEqual(len(spine), 13)
+            for row in leaves:
+                self.assertEqual(sum(cmd[0] == "M" for cmd in row), 9)
+                self.assertTrue(all(math.isfinite(v) for cmd in row for v in cmd[1:]))
+            self.assertTrue(all(math.isfinite(v) for point in spine for v in point))
+            projections.append(spine[-1])
+        self.assertGreater(max(p[0] for p in projections), 20)
+        self.assertLess(min(p[0] for p in projections), -20)
+        self.assertGreater(max(p[1] for p in projections) - min(p[1] for p in projections), 20)
+
     def test_fish_mesh_has_depth_and_moves_with_swimming(self):
         still = nature.fish_mesh(25, 0)
         turning = nature.fish_mesh(25, math.pi / 2)
@@ -531,6 +621,20 @@ class CreatureBehaviourTest(unittest.TestCase):
                         for x, y in zip(cmd[1::2], cmd[2::2]):
                             self.assertTrue(-90 + margin < x < 90 - margin and -90 + margin < y < 35 - margin)
 
+    def test_ocean_bubble_batch_preserves_overlap_order(self):
+        ocean = self.scene("ocean")
+        ocean.kelp = []
+        ocean.bubbles = [[20, 40, 2, 0], [80, 40, 2, 0], [81, 40, 2, 0]]
+        canvas = nature.Recorder()
+        ocean.front(canvas)
+        self.assertEqual([op[0] for op in canvas.ops], ["fill", "fill", "stroke", "fill", "fill", "stroke", "fill"])
+        self.assertEqual(len(canvas.ops[2][1]), 2)
+        self.assertEqual(len(canvas.ops[5][1]), 1)
+        ocean.bubbles = []
+        empty = nature.Recorder()
+        ocean.front(empty)
+        self.assertEqual(empty.ops, [])
+
     def test_ocean_caustics_group_and_fade(self):
         ocean = self.scene("ocean")
         ocean.kelp, ocean.anemones = [], []
@@ -774,15 +878,20 @@ class BeastTest(unittest.TestCase):
 
     def test_crab_depth_and_sprite_bounds(self):
         self.assertNotEqual(nature.crab_shell(0), nature.crab_shell(math.pi / 9))
-        for step in (0, 0.25, 0.5, 0.75):
-            for wave in (0, 1):
-                for yaw in (-math.pi / 9, 0, math.pi / 9):
+        crab = nature.Crab(nature.make_scene("shore", 1000, 3), 0, 20, 90, 10)
+        captured = Sprites()
+        crab.draw(captured)
+        left, top, right, bottom = captured.sprites[0][2]
+        for step in (i / 12 for i in range(12)):
+            for wave in (0, 0.25, 0.5, 0.75, 1):
+                for yaw in (-math.pi / 9, -math.pi / 18, 0, math.pi / 18, math.pi / 9):
                     c = nature.Recorder()
                     nature.draw_crab(c, step, wave, yaw)
                     self.assertEqual(c.depth, 0)
                     for op in c.ops:
                         if op[0] not in ("fill", "stroke"):
                             continue
+                        margin = op[3] / 2 if op[0] == "stroke" else 0
                         for cmd in op[1]:
                             if cmd[0] == "E":
                                 _, x, y, rx, ry = cmd
@@ -790,7 +899,39 @@ class BeastTest(unittest.TestCase):
                             else:
                                 points = zip(cmd[1::2], cmd[2::2])
                             for x, y in points:
-                                self.assertTrue(-70 < x < 70 and -90 < y < 12, (step, wave, yaw, x, y))
+                                self.assertTrue(left + margin < x < right - margin and top + margin < y < bottom - margin,
+                                                (step, wave, yaw, x, y))
+
+    def test_crab_palm_merges_adjacent_faces_without_changing_materials(self):
+        for yaw in (-math.pi / 9, 0, math.pi / 9):
+            for side in (-1, 1):
+                center = (side * 30, -48, 24)
+                original = nature.turning_ellipsoid(center, (8, 9, 6), yaw)
+                merged = nature.crab_palm(center, yaw)
+                self.assertEqual([(light, seam) for _, light, seam in original],
+                                 [(light, seam) for _, light, seam in merged])
+                original_count = sum(cmd[0] == "M" for shape, _, _ in original for cmd in shape)
+                merged_count = sum(cmd[0] == "M" for shape, _, _ in merged for cmd in shape)
+                self.assertLess(merged_count, original_count)
+
+    def test_crab_claws_follow_depth_when_turning(self):
+        original_shell, original_pincer = nature.crab_shell, nature.crab_pincer_mesh
+        for yaw, fingers_before in ((0, 0), (math.pi / 2, 2), (math.pi, 4)):
+            calls = []
+
+            def shell(angle):
+                calls.append("shell")
+                return original_shell(angle)
+
+            def pincer(points, widths, angle):
+                calls.append("pincer")
+                return original_pincer(points, widths, angle)
+
+            with self.subTest(yaw=yaw), patch.object(nature, "crab_shell", side_effect=shell), \
+                    patch.object(nature, "crab_pincer_mesh", side_effect=pincer):
+                nature.draw_crab(nature.Recorder(), 0.25, 0.75, yaw)
+                self.assertEqual(calls.count("pincer"), 4)
+                self.assertEqual(calls.index("shell"), fingers_before)
 
     def test_hoppers_turn_with_limbs_and_fit_sprite(self):
         scene = nature.make_scene("forest", 1000, 3)
@@ -856,6 +997,36 @@ class BeastTest(unittest.TestCase):
                                     points = zip(cmd[1::2], cmd[2::2])
                                 for x, y in points:
                                     self.assertTrue(left < x < right and top < y < bottom)
+
+    def test_elephant_tusks_are_layered_around_trunk_as_it_turns(self):
+        sp = nature.BEASTS["elephant"]
+        pose = nature.beast_pose(sp, "walk", 0.25)
+        for yaw in (0, math.pi / 3, 2 * math.pi / 3, math.pi):
+            with self.subTest(yaw=yaw), patch.object(nature, "turning_trunk_mesh", wraps=nature.turning_trunk_mesh) as mesh:
+                nature.draw_turning_elephant(nature.Recorder(), sp, pose, None, yaw)
+                self.assertEqual(mesh.call_count, 3)
+                far, trunk, near = (call.args[0] for call in mesh.call_args_list)
+                self.assertLess(far[0][2] * math.cos(yaw), 0)
+                self.assertEqual(trunk[0][2], 0)
+                self.assertGreater(near[0][2] * math.cos(yaw), 0)
+
+    def test_elephant_ears_change_lighting_with_view(self):
+        sp = nature.BEASTS["elephant"]
+        pose = nature.beast_pose(sp, "walk", 0.25)
+
+        def ear_colors(yaw):
+            canvas = nature.Recorder()
+            nature.draw_turning_elephant(canvas, sp, pose, None, yaw)
+            gradients = [canvas.ops[i - 2][2] for i, op in enumerate(canvas.ops)
+                         if op[0] == "clip" and i >= 2 and canvas.ops[i - 2][0] == "fill"
+                         and isinstance(canvas.ops[i - 2][2], nature.Linear)]
+            self.assertEqual(len(gradients), 2)
+            return [gradient.stops[1][1] for gradient in gradients]
+
+        side_view = ear_colors(0)
+        front_view = ear_colors(math.pi / 2)
+        self.assertNotEqual(side_view[0], side_view[1])
+        self.assertEqual(front_view[0], front_view[1])
 
     def test_horse_turn_has_volume_and_zebra_surface_marks(self):
         self.assertEqual(nature.beast_sections(((1, 0), (1, 2), (1, 3)), 2), ())
@@ -1126,6 +1297,35 @@ class BirdAndSeaTest(unittest.TestCase):
                             for x, y in points:
                                 self.assertTrue(-100 < x < 100 and -70 < y < 70)
 
+    def test_wader_wing_follows_rotation_and_peck(self):
+        for kind, bird in nature.WADERS.items():
+            wings = []
+            for yaw, peck in ((0, 0), (math.pi / 2, 0), (math.pi / 2, 1), (math.pi, 1)):
+                with self.subTest(kind=kind, yaw=yaw, peck=peck):
+                    canvas = nature.Recorder()
+                    nature.draw_turning_wader(canvas, bird, 0.25, peck, 1, yaw)
+                    clips = [op[1] for op in canvas.ops if op[0] == "clip"]
+                    self.assertEqual(len(clips), 1)
+                    self.assertTrue(all(math.isfinite(v) for cmd in clips[0] for v in cmd[1:]))
+                    wings.append(clips[0])
+            self.assertNotEqual(wings[0], wings[1])
+            self.assertNotEqual(wings[1], wings[2])
+
+    def test_wader_bill_has_volume_and_follows_peck(self):
+        for kind, bird in nature.WADERS.items():
+            colors = {nature.shade(bird["beak"], light) for light in (0.12, 0.04, -0.18, -0.1)}
+            projections = []
+            for yaw, peck in ((0, 0), (math.pi / 2, 0), (math.pi / 2, 1), (math.pi, 1)):
+                with self.subTest(kind=kind, yaw=yaw, peck=peck):
+                    canvas = nature.Recorder()
+                    nature.draw_turning_wader(canvas, bird, 0.25, peck, 1, yaw)
+                    faces = [op[1] for op in canvas.ops if op[0] == "fill" and op[2][:3] in colors]
+                    self.assertEqual(len(faces), 4)
+                    self.assertTrue(all(math.isfinite(value) for face in faces for cmd in face for value in cmd[1:]))
+                    projections.append(faces)
+            self.assertNotEqual(projections[0], projections[1])
+            self.assertNotEqual(projections[1], projections[2])
+
     def test_waders_turn_with_two_legs_and_fit_sprite(self):
         scene = nature.make_scene("shore", 1000, 3)
         for kind, sp in nature.WADERS.items():
@@ -1143,7 +1343,7 @@ class BirdAndSeaTest(unittest.TestCase):
                             c = nature.Recorder()
                             nature.draw_turning_wader(c, sp, step, peck, 1, yaw)
                             self.assertEqual(c.depth, 0)
-                            self.assertEqual(sum(op[0] == "stroke" for op in c.ops), 2)
+                            self.assertEqual(sum(op[0] == "stroke" and op[3] == 1.3 for op in c.ops), 2)
                             for op in c.ops:
                                 if op[0] not in ("fill", "stroke"):
                                     continue

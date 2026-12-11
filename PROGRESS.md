@@ -3,31 +3,45 @@
 ## Ô CPU/RAM
 
 - Mục tiêu: làm nổi ô và chữ, RAM hiển thị số nguyên; CPU và RAM xanh lá đến 70%, vàng trên 70–80%, cam `#FF8C00` trên 80–90%, đỏ trên 90%.
-- Đã thêm mép khối, thanh tải chuyển sáng/tối, nhãn đậm nổi, bóng chữ và tự thu font. GHz đọc PDH `Actual Frequency`, dùng `_Total` hoặc trung bình lõi hợp lệ nếu không có tổng, hiển thị hai chữ số thập phân: lấy max từng lõi trước đó thường làm tròn thành 2,5 GHz. Đã cài và khởi động lại, xác nhận cửa sổ tồn tại; bản cài đọc được 3,93 GHz trong phép thử.
-- Kiểm tra: `bash scripts/gate.sh` xanh, 113 test đạt, 2 test Windows bỏ qua trên Bash; 15 test widget Windows đạt; coverage nhánh 100%; lint cục bộ chưa chạy vì thiếu ruff. Đã xem PNG cùng bộ vẽ GDI+ ở size 24/32/44 và `128/128G`. Computer Use không kết nối được native pipe nên chưa quan sát trực tiếp trên taskbar.
+- Đã thêm chiều sâu ô và chữ. GHz đọc PDH `Actual Frequency`, dùng `_Total` hoặc trung bình lõi hợp lệ, hiển thị hai chữ số thập phân. Đã cài lại; phép thử đọc 3,93 GHz.
+- Gate xanh: 113 test (2 bỏ qua), 15 test Windows đạt, coverage nhánh 100%; xem PNG GDI+ nhiều kích thước.
 
 ## Làm đẹp widget taskbar
 
+- Bọt biển có bóng, miệng nổi; giữ sửa thân chim. Dừa có lá chét 3D; mỏ chim có thể tích và che khuất theo hướng. Xem GDI+, cài lại; gate 137 test (3 bỏ qua), Windows đạt.
+- Cánh chim đổi sáng, thêm lông; xem GDI+. Cảnh trời 3840×120 mask median/p95 15,17/19,40–15,47/19,89 ms.
+- Rong thêm lá; kiểm 20 pha, cài lại. Biển 3840×120 mask median/p95 46,15/63,59–47,67/66,69 ms khi tải. Gate 139 test (3 bỏ qua), Windows đạt. Taskbar biển, bờ biển hiện biểu tượng, CPU/RAM; chưa kiểm DPI khác.
+- Gộp nét bong bóng không giao nhau: 30 khung GDI+ giống pixel ở ba kích thước, kể cả chồng nhau; cài lại. Hai lượt biển 3840×120 có mask median 50,43/48,17 và 44,82/44,05 ms; máy tải. Gate 141 test (4 bỏ qua), Windows 2 test đạt; cần tối ưu biển, kiểm DPI thực.
+- Thùy sứa xoắn 3D; xem GDI+, kiểm biên 20 pha, cài lại. Biển 3840×120 mask median/p95 32,06/57,09–31,88/57,80 ms. Gate 141 test (4 bỏ qua), Windows 2 test đạt.
+- Cây gần thêm nhánh 3D; xem GDI+, cài lại. Dựng nền rừng 3840×120 median 215/261 ms. Gate 141 test (4 bỏ qua), Windows đạt.
+- Lá rơi lật 3D, có hai mặt và gân; xem GDI+, kiểm 24 pha, cài lại. Rừng 3840×120 mask median/p95 19,13/43,15–18,74/40,58 ms. Gate 142 test (4 bỏ qua), Windows đạt. Gộp cỏ không cải thiện ổn định, đã bỏ.
+- Núi tuyết thảo nguyên có sườn sáng/tối; xem GDI+, cài lại. Nền 3840×120 median 119,7/116,9 ms; gate 142 test (4 bỏ qua), Windows đạt.
+- Voi có ngà 3D được vòi che, nếp vòi theo mặt và tai chuyển sáng; xem bốn góc GDI+, kiểm vùng đệm, cài lại. Ba lượt thảo nguyên 3840×120 mask khi máy tải: median trước/sau 32,48/34,73; 34,92/35,95; 35,15/36,33 ms, p95 dao động 92,86–113,51 ms. Gate 145 test (4 bỏ qua), Windows 2 test đạt.
+- Mỏ mòng biển và choắt có bốn mặt, quay và cúi cùng đầu; xem GDI+ bốn góc, kiểm biên, cài lại. Bờ biển 3840×120 mask, median/p95 28,06/56,03–28,28/59,02 ms (60 khung). Gate 146 test (4 bỏ qua), Windows 2 test đạt.
+- Cánh hai loài chim bờ biển có chiều sâu, chuyển sáng và lông bám cánh; xem GDI+ bốn góc, kiểm biên, cài lại. Bờ biển 3840×120 mask, median/p95 28,34/61,36–28,19/58,58 ms (60 khung). Gate 147 test (4 bỏ qua), Windows 2 test đạt.
+- Càng cua có lòng và ngón 3D, xoay cùng mai, sắp lớp theo độ sâu; mở rộng sprite, kiểm 300 tư thế. Gộp mặt kề đồng màu: 100 ảnh GDI+ giống pixel ở bốn tỷ lệ; vẽ riêng median 13,41 xuống 11,85 ms (100 mẫu, máy tải), cài lại. Hai lượt toàn cảnh dao động. Gate 150 test (5 bỏ qua), Windows 3 test đạt.
+- Kiểm tích hợp: gate 150 test (5 bỏ qua), coverage nhánh 100%, Windows 18 test đạt. PR #32 nháp; kiểm CI ở commit mới.
+
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
-- Ảnh đệm chia theo cảnh, chỉ xóa cảnh cũ sau hòa tan. Kiểm Windows cả sáu chuyển cảnh, đổi liên tiếp, mask và giới hạn đệm; gate 135 test (3 bỏ qua). Đo hai lượt 3840×120 có mask tổng hợp, khung sau hòa tan từ 95–144 xuống 3–4 ms, năm khung giống pixel; cần kiểm tương tác taskbar thật. Đã cài lại.
-- Đảo xa ở bờ biển có chuyển sáng và sườn núi có chiều sâu; xem GDI+, gate 135 test (3 bỏ qua), đã cài lại. Vây cá: đo xen kẽ biển 1920×48 không mask median trước/sau 9,0–9,2/9,2–11,7 ms; p95 27–29/24–30 ms.
-- Vây ngực cá heo và cá mập có chuyển sáng theo góc quay; xem GDI+ ba góc, kiểm 13 góc và các pha. Gate 135 test (3 bỏ qua), coverage 100%, đã cài lại; cần đo hiệu năng toàn cảnh.
-- Tối ưu phép chiếu lưới thú: 208 lưới giống chính xác; đo riêng median 81–84 xuống 60–61 ms, toàn cảnh thảo nguyên 3840×120 có mask trung vị 14–16 ms, p95 dao động 58–68 ms. Gate 135 test (3 bỏ qua), coverage 100%, đã cài lại.
-- Dựng cỏ bằng danh sách thay nối tuple: GDI+ trùng pixel 32 pha ở 1536×48, 3840×120. Đo Recorder riêng khi máy tải, median đồng cỏ 1,5–2,4 xuống 0,8–1,1 ms; thảo nguyên 2,2–2,7 xuống 1,0–1,5 ms. Gate 135 test (3 bỏ qua), đã cài lại.
-- Thu vùng đệm cỏ đồng cỏ/thảo nguyên phía ngoài taskbar: ảnh 32 pha giống pixel ở 1536×48 và 3840×120; đệm đủ pha giảm 14,56 xuống 13,15 MB. Đo đơn có mask tổng hợp thảo nguyên median/p95 40,6/136,3 xuống 35,4/110,1 ms; tải máy thay đổi. Gate 135 test (3 bỏ qua), đã cài lại.
-- Bầu trời có tia nắng trong nền đệm; xem GDI+, đã cài lại. Gate 135 test (3 bỏ qua), coverage nhánh 100%.
-- Đồng bộ `origin/main`: ba hàm đọc CPU/RAM/giao diện trùng bản sửa; giữ Actual Frequency và test tương ứng. Windows 15 test widget + 1 test GDI+ đạt; gate 135 test (3 bỏ qua Linux). PR #32 đã chuyển base sang main; CI đang chạy.
-- Manta có vây chuyển sáng theo bốn đoạn, xem ba góc GDI+, đã cài lại. Gate 135 test (3 bỏ qua), coverage 100%; đo đơn 1920×48 khi máy tải, median trước/sau 36,1/35,8 ms, p95 98/92 ms, cần đo lại.
-- Biển thêm vệt sáng chuyển động, gộp theo độ sáng; xem GDI+, đã cài lại. Gate 135 test (3 bỏ qua), coverage 100%; đo xen kẽ 1920×48 khi máy tải: median trước/sau 34–35/33–34 ms, p95 91–93/94–98 ms; cần đo lại.
-- Mai rùa có đốm bám bề mặt và ẩn theo góc; vây có chuyển sáng và đường gân; xem GDI+ ba góc, hai nhịp, kiểm giới hạn. Gate 134 test (3 bỏ qua), coverage 100%, đã cài lại; cần đo hiệu năng khi máy ổn định.
-- Đồng cỏ thêm hoa nhiều lớp và cây xa có chuyển sáng, đã xem GDI+ và cài lại. Bỏ nhánh vẽ thú cũ không còn được gọi; coverage nhánh 100%, gate 133 test (3 bỏ qua Linux), test GDI+ Windows đạt; đã cài lại.
-- Test Windows GDI+ kiểm thứ tự thú gần/xa, lỗ khoét và màu biểu tượng trong sáu chuyển cảnh ở 900×48 và 1800×96; chạy Python Windows đạt, gate 132 test (3 bỏ qua trên Linux). Chưa thay thế kiểm tương tác taskbar thật.
+- Đệm chia theo cảnh, xóa cảnh cũ sau hòa tan. Kiểm Windows sáu chuyển cảnh, mask, giới hạn đệm; gate 135 test (3 bỏ qua). Sau hòa tan 3840×120 từ 95–144 xuống 3–4 ms; cần kiểm tương tác thật.
+- Đảo xa chuyển sáng; xem GDI+, gate 135 test (3 bỏ qua). Vây cá: biển 1920×48 median 9,0–9,2/9,2–11,7 ms.
+- Vây cá heo, cá mập chuyển sáng; xem GDI+, kiểm 13 góc. Gate 135 test (3 bỏ qua), coverage 100%; cần đo toàn cảnh.
+- Phép chiếu thú tối ưu, 208 lưới giống chính xác; median 81–84 xuống 60–61 ms; gate 135 test (3 bỏ qua).
+- Tối ưu dựng cỏ: 32 pha GDI+ giống pixel; Recorder median đồng cỏ 1,5–2,4 xuống 0,8–1,1 ms, thảo nguyên 2,2–2,7 xuống 1,0–1,5 ms; gate 135 test (3 bỏ qua).
+- Thu đệm cỏ: 32 pha giống pixel, giảm 14,56 xuống 13,15 MB; thảo nguyên median/p95 40,6/136,3 xuống 35,4/110,1 ms khi máy tải thay đổi. Gate 135 test (3 bỏ qua).
+- Bầu trời có tia nắng; gate 135 test, coverage 100%.
+- Đồng bộ `origin/main`, giữ Actual Frequency. Windows 15 test widget và GDI+ đạt; gate 135 test (3 bỏ qua). PR #32 đã chuyển base sang main.
+- Vây manta chuyển sáng; xem GDI+, gate 135 test (3 bỏ qua); cần đo lại hiệu năng khi máy ổn định.
+- Biển có vệt sáng động; xem GDI+, gate 135 test (3 bỏ qua), coverage 100%; cần đo lại hiệu năng khi máy ổn định.
+- Mai rùa có đốm theo góc, vây có gân và chuyển sáng; xem GDI+, gate 134 test (3 bỏ qua). Cần đo hiệu năng.
+- Đồng cỏ có hoa, cây xa chuyển sáng; bỏ mã thú cũ. Gate 133 test (3 bỏ qua), GDI+ Windows đạt.
+- Windows GDI+ kiểm lớp thú, lỗ khoét và màu biểu tượng qua sáu chuyển cảnh ở 900×48 và 1800×96; gate 132 test (3 bỏ qua Linux). Cần kiểm tương tác taskbar thật.
 - Thêm sao biển có bóng và chuyển sắc trong nền biển tĩnh; xem preview GDI+, đã cài lại. Đo xen kẽ sứa trước/sau: median 37–38 ms, p95 102–106 ms khi máy tải cao; cần đo lại khi ổn định.
-- Sứa có xúc tu xếp quanh chuông theo chiều sâu, vẽ lớp trước/sau; đã xem bốn pha GDI+, kiểm vùng đệm 20 pha. Gate xanh 131 test (2 bỏ qua), đã cài lại; cần đo hiệu năng cảnh biển.
-- Bướm có thân, gân, đốm và râu phối cảnh, quay mượt theo hướng bay; xem GDI+ ba góc, hai nhịp, kiểm vùng đệm 13 góc. Gate xanh 130 test (2 bỏ qua), đã cài lại. Đo đơn thêm chi tiết đồng cỏ 1920×48 không mask: median 27,1/26,0 ms, p95 114/104 ms; máy tải cao, cần đo lại.
-- Đã cài và khởi động lại bản hiện tại, giữ config; checksum cảnh khớp, cửa sổ widget và thiên nhiên tồn tại, lớp thiên nhiên hiện tại 1536×48. Đã xem taskbar thảo nguyên thực tế ở 3840×120, biểu tượng và ô CPU/RAM hiện; chưa kiểm DPI khác.
+- Sứa có xúc tu theo chiều sâu; xem GDI+, kiểm 20 pha, gate 131 test (2 bỏ qua).
+- Bướm có thân, gân, đốm và râu phối cảnh; xem GDI+, kiểm 13 góc. Gate 130 test (2 bỏ qua); cần đo lại hiệu năng đồng cỏ.
+- Đã xem taskbar thảo nguyên ở 3840×120, biểu tượng và ô CPU/RAM hiện; chưa kiểm DPI khác.
 - Cáo, sói, gấu, lợn rừng, báo săn đã dùng 3D ở cả hai hướng; xem ảnh GDI+, kiểm giới hạn và cài lại. Sư tử đã có bờm 3D và dùng mô hình quay ở mọi hướng; xem GDI+, gate 129 test (2 bỏ qua), đã cài lại.
-- Nhánh `feat/tiep-tuc-3d`: cua có mai 3D với đốm sáng, chân theo chiều sâu, càng và xoay nhẹ; đã xem ba góc và cài lại. Cá ngựa 3D: đầu cùng camera và nối cổ, vạch theo hướng; đã xem ba góc GDI+, còn cách điệu. Dựng lệnh Recorder sau làm nóng: 0,11 ms/lần; chưa đo khung hình Windows. Gate xanh: 128 test, 2 bỏ qua. Đã xem GDI+ cảnh bờ biển và ba góc cua; còn cần kiểm trên taskbar Windows và tiếp tục các phần 3D bên dưới.
+- Cua và cá ngựa có 3D, đã xem GDI+ nhiều góc và cài lại; vẫn còn cách điệu. Gate 128 test (2 bỏ qua); cần tiếp tục kiểm taskbar và các phần 3D khác.
 - Đã chỉnh ô kính và thanh tải; thêm mô hình có phối cảnh cho nhiều loài, cây, rong, san hô và nấm. Thêm bọt biển, dừa và hoa rừng; đã cài và khởi động widget.
 - Còn mở: các loài đã chuyển vẫn còn cách điệu; các loài khác vẫn quay bằng co ngang/lật, nhiều bộ phận và nền còn vector 2D, hình còn cách điệu. Cần tiếp tục chuyển đổi, tăng độ chân thật, xem preview kích thước taskbar thật và kiểm widget ở các mức DPI, nền và cảnh khác nhau.
 

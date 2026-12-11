@@ -1,5 +1,6 @@
 """Kiểm tra GDI+ và mặt nạ qua chuyển cảnh trên Windows thật."""
 import ctypes
+import math
 import sys
 import unittest
 
@@ -8,6 +9,84 @@ from devqueue import widget_nature as nature
 
 @unittest.skipUnless(sys.platform == "win32", "cần GDI+ của Windows")
 class TransitionMaskTest(unittest.TestCase):
+    def test_crab_palm_merged_faces_match_original_pixels(self):
+        class GpInput(ctypes.Structure):
+            _fields_ = [("version", ctypes.c_uint32), ("callback", ctypes.c_void_p),
+                        ("no_thread", ctypes.c_int), ("no_codecs", ctypes.c_int)]
+
+        gp = nature.gdiplus()
+        token = ctypes.c_size_t()
+        self.assertEqual(gp.GdiplusStartup(ctypes.byref(token), ctypes.byref(GpInput(1, None, 0, 0)), None), 0)
+        try:
+            for scale in (0.24, 0.48, 0.96, 1.2):
+                for turn in (-2, 0, 2):
+                    for side in (-1, 1):
+                        for wave in (0, 1):
+                            with self.subTest(scale=scale, turn=turn, side=side, wave=wave):
+                                width, height = round(160 * scale) + 8, round(120 * scale) + 8
+                                center, yaw = (side * 30, -48 - 10 * wave, 24), turn * math.pi / 18
+                                outputs = []
+                                for merged in (False, True):
+                                    pixels = ctypes.create_string_buffer(width * height * 4)
+                                    surface = nature.Surface(gp, width, height, pixels)
+                                    try:
+                                        c = surface.canvas
+                                        c.fill(nature.rect(0, 0, width, height), (220, 198, 160))
+                                        c.translate(width / 2, height - 8)
+                                        c.scale(scale, scale)
+                                        mesh = (nature.crab_palm(center, yaw) if merged else
+                                                nature.turning_ellipsoid(center, (8, 9, 6), yaw))
+                                        c.fill(tuple(cmd for face, _, _ in mesh for cmd in face), (150, 44, 20))
+                                        for face, light, _ in mesh:
+                                            c.fill(face, nature.shade((214, 78, 38), light - 1))
+                                        outputs.append(bytes(pixels))
+                                    finally:
+                                        surface.close()
+                                self.assertEqual(outputs[0], outputs[1])
+        finally:
+            gp.GdiplusShutdown(token.value)
+
+    def test_bubble_batch_matches_separate_drawing_at_multiple_scales(self):
+        class GpInput(ctypes.Structure):
+            _fields_ = [("version", ctypes.c_uint32), ("callback", ctypes.c_void_p),
+                        ("no_thread", ctypes.c_int), ("no_codecs", ctypes.c_int)]
+
+        gp = nature.gdiplus()
+        token = ctypes.c_size_t()
+        self.assertEqual(gp.GdiplusStartup(ctypes.byref(token), ctypes.byref(GpInput(1, None, 0, 0)), None), 0)
+        try:
+            for height in (24, 48, 96, 120):
+                with self.subTest(height=height):
+                    width, scale = height * 8, height / 100
+                    outputs = []
+                    for grouped in (False, True):
+                        pixels = ctypes.create_string_buffer(width * height * 4)
+                        surface = nature.Surface(gp, width, height, pixels)
+                        try:
+                            c = surface.canvas
+                            c.unit = scale
+                            c.scale(scale, scale)
+                            c.fill(nature.rect(0, 0, 800, 100), (12, 92, 145))
+                            scene = nature.make_scene("ocean", 800, 7)
+                            scene.kelp = []
+                            scene.bubbles = [[20, 40, 2, 0], [21, 40, 2, 0], [80, 70, 1.5, 0],
+                                             [160, 20, 2.2, 0], [165, 20, 2.2, 0]]
+                            if grouped:
+                                scene.front(c)
+                            else:
+                                for x, y, r, _ in scene.bubbles:
+                                    c.oval(x, y, r, r, nature.Radial(x - r * 0.35, y - r * 0.4, r * 1.4, r * 1.4,
+                                           ((0, (245, 255, 255, 70)), (0.6, (115, 205, 240, 18)),
+                                            (1, (205, 238, 255, 85)))))
+                                    c.stroke(nature.ellipse(x, y, r, r), (220, 244, 255, 150), 0.5)
+                                    c.oval(x - r * 0.35, y - r * 0.35, r * 0.3, r * 0.3, (255, 255, 255, 200))
+                            outputs.append(bytes(pixels))
+                        finally:
+                            surface.close()
+                    self.assertEqual(outputs[0], outputs[1])
+        finally:
+            gp.GdiplusShutdown(token.value)
+
     def test_cutouts_and_depth_during_scene_transitions(self):
         class GpInput(ctypes.Structure):
             _fields_ = [("version", ctypes.c_uint32), ("callback", ctypes.c_void_p),
