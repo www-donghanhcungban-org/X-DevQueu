@@ -1609,8 +1609,8 @@ class BeastTest(unittest.TestCase):
                 with self.subTest(kind=kind, phase=phase), \
                         patch.object(nature, "turning_trunk_mesh", wraps=nature.turning_trunk_mesh) as mesh:
                     nature.draw_turning_ungulate(nature.Recorder(), sp, pose, None, math.pi / 3)
-                    mesh.assert_called_once()
-                    directions.append(mesh.call_args.args[0][-1][2])
+                    self.assertTrue(mesh.called)
+                    directions.append(mesh.call_args_list[0].args[0][-1][2])
             self.assertGreater(directions[0], 0)
             self.assertLess(directions[1], 0)
 
@@ -1694,8 +1694,8 @@ class BeastTest(unittest.TestCase):
         plain, antlered = nature.Recorder(), nature.Recorder()
         nature.draw_turning_ungulate(plain, sp, pose, None, math.pi / 2)
         nature.draw_turning_ungulate(antlered, sp, pose, {"antlers": True}, math.pi / 2)
-        self.assertGreater(sum(op[0] == "stroke" for op in antlered.ops),
-                           sum(op[0] == "stroke" for op in plain.ops))
+        self.assertGreater(sum(op[0] == "fill" for op in antlered.ops),
+                           sum(op[0] == "fill" for op in plain.ops))
 
     def test_turning_horse_preserves_blaze(self):
         sp = nature.BEASTS["horse"]
@@ -1712,8 +1712,8 @@ class BeastTest(unittest.TestCase):
         plain, horned = nature.Recorder(), nature.Recorder()
         nature.draw_turning_ungulate(plain, sp, pose, {"horns": False}, math.pi / 2)
         nature.draw_turning_ungulate(horned, sp, pose, None, math.pi / 2)
-        self.assertGreater(sum(op[0] == "stroke" for op in horned.ops),
-                           sum(op[0] == "stroke" for op in plain.ops))
+        self.assertGreater(sum(op[0] == "fill" for op in horned.ops),
+                           sum(op[0] == "fill" for op in plain.ops))
 
     def test_carnivores_and_boar_turning_poses_keep_volume_and_fit(self):
         scene = nature.make_scene("forest", 1000, 3)

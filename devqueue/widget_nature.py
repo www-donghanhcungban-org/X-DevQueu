@@ -3401,19 +3401,23 @@ def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
             c.oval(*horn[-1], 1.6 * hd["scale"], 1.5 * hd["scale"], (40, 30, 24))
         if hd["kind"] == "deer" and (col.get("antlers") or col.get("horns")):
             length = 35 if col.get("antlers") else 22
-            horn = []
-            for dx, dy, dz in ((1, -3, 0), (-2, -length * 0.5, 4), (3, -length, 8)):
+            def horn_point(dx, dy, dz):
                 hx, hy = rot((dx * hd["scale"], dy * hd["scale"]), head_angle)
-                horn.append(project((poll[0] + hx, poll[1] + hy), side * (3 + dz) * hd["scale"])[:2])
-            c.stroke(blob(horn, closed=False), (150, 124, 90) if col.get("antlers") else (62, 50, 40), 1.8 * hd["scale"])
+                return poll[0] + hx, poll[1] + hy, side * (3 + dz) * hd["scale"]
+
+            def horn_tube(points, widths):
+                color = (150, 124, 90) if col.get("antlers") else (62, 50, 40)
+                mesh = turning_trunk_mesh(tuple(horn_point(*p) for p in points),
+                                          tuple(width * hd["scale"] for width in widths), yaw)
+                for shape, light in mesh:
+                    c.fill(shape, shade(color, (0.45 - light) * 0.35))
+
+            horn_tube(((1, -3, 0), (-2, -length * 0.5, 4), (3, -length, 8)), (2.0, 1.4, 0.25))
             if col.get("antlers"):
-                for t in (0.35, 0.65):
-                    dx, dy, dz = lerp(1, 3, t), lerp(-3, -length, t), lerp(0, 8, t)
-                    branch = []
-                    for ax, ay, az in ((dx, dy, dz), (dx + 4, dy - 5, dz + 5)):
-                        hx, hy = rot((ax * hd["scale"], ay * hd["scale"]), head_angle)
-                        branch.append(project((poll[0] + hx, poll[1] + hy), side * (3 + az) * hd["scale"])[:2])
-                    c.stroke(poly(branch, False), (150, 124, 90), 1.2 * hd["scale"])
+                for start, end, t in (((1, -3, 0), (-2, -length * 0.5, 4), 0.7),
+                                      ((-2, -length * 0.5, 4), (3, -length, 8), 0.4)):
+                    dx, dy, dz = (lerp(a, b, t) for a, b in zip(start, end))
+                    horn_tube(((dx, dy, dz), (dx + 4, dy - 5, dz + 5)), (1.2, 0.15))
     for _, leg in legs[2:]:
         draw_leg(c, sp, col, leg[0], False, *leg[1:])
 
