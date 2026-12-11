@@ -183,8 +183,9 @@ class ShapesTest(unittest.TestCase):
                             patch.object(nature, "turning_trunk_mesh", wraps=nature.turning_trunk_mesh) as neck, \
                             patch.object(nature, "turning_bird_head", wraps=nature.turning_bird_head) as head:
                         nature.draw_turning_bird(nature.Recorder(), bird, 0.25, 0, view, yaw)
-                        neck.assert_called_once()
+                        self.assertTrue(neck.called)
                         self.assertEqual(neck.call_args.args[2:], (yaw, view))
+                        self.assertTrue(all(call.args[2:] == (yaw, view) for call in neck.call_args_list))
                         head.assert_called_once()
                         self.assertEqual(head.call_args.args[3:], (yaw, view))
                         shape = nature.turning_bird_head(*head.call_args.args)
@@ -2184,8 +2185,8 @@ class BirdAndSeaTest(unittest.TestCase):
         with patch.object(nature, "draw_wing"):
             nature.draw_turning_bird(with_legs, sp, 0.25, 0, 28, math.pi / 2)
             nature.draw_turning_bird(without_legs, dict(sp, legs=None), 0.25, 0, 28, math.pi / 2)
-        self.assertEqual(sum(op[0] == "stroke" for op in with_legs.ops),
-                         sum(op[0] == "stroke" for op in without_legs.ops) + 2)
+        self.assertGreater(sum(op[0] == "fill" for op in with_legs.ops),
+                           sum(op[0] == "fill" for op in without_legs.ops))
 
     def test_flyer_and_flock_use_turning_sprite(self):
         scene = nature.make_scene("sky", 1000, 3)

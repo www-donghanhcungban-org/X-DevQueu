@@ -2337,17 +2337,23 @@ def draw_turning_bird(c: Canvas, sp: dict, phase: float, glide: float, view: flo
     ridge = bird_camera(tx - tail_len * 0.3, 1.8, 0, yaw, view)[:2]
     feathers = tuple(cmd for point in tail[1:-1] for cmd in poly((ridge, along(ridge, point, 0.9)), False))
     c.stroke(feathers, fade(shade(tail_color, -0.3), 95), 0.55)
-    if sp.get("legs"):
+    def flying_leg(side):
         reach, color = sp["legs"]
-        for side in (-1, 1):
-            hip = bird_camera(-length * 0.3, -depth * 0.5, side * depth * 0.2, yaw, view)
-            foot = bird_camera(-length * 0.3 - reach, -depth * 0.5 - 2, side * depth * 0.2, yaw, view)
-            tip = bird_camera(-length * 0.3 - reach - 5, -depth * 0.5 - 3, side * depth * 0.2, yaw, view)
-            c.stroke(poly((hip[:2], foot[:2], tip[:2]), False), shade(color, -0.2 if side == far else 0), 2)
+        z = side * depth * 0.2
+        points = ((-length * 0.3, depth * 0.5, z), (-length * 0.3 - reach, depth * 0.5 + 2, z),
+                  (-length * 0.3 - reach - 5, depth * 0.5 + 3, z))
+        color = shade(color, -0.2 if side == far else 0)
+        for shape, light in turning_trunk_mesh(points, (2.2, 1.6, 0.7), yaw, view):
+            c.fill(shape, shade(color, (0.45 - light) * 0.25))
+
+    if sp.get("legs"):
+        flying_leg(far)
     body_mesh = turning_bird_mesh(length, depth, yaw, view)
     c.fill(tuple(cmd for shape, _ in body_mesh for cmd in shape), sp["back"])
     for shape, band in body_mesh:
         c.fill(shape, mix(sp["back"], sp["belly"], band))
+    if sp.get("legs"):
+        flying_leg(-far)
     side = 1 if math.cos(yaw) >= 0 else -1
     for feature, x, y, radius in (("throat", length * 0.38, -depth * 0.25, 6),
                                    ("bib", length * 0.4, -depth * 0.2, 5),
