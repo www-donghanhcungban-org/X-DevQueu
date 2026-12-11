@@ -977,18 +977,20 @@ class BirdAndSeaTest(unittest.TestCase):
         scene = nature.make_scene("shore", 1000, 3)
         for kind, sp in nature.WADERS.items():
             wader = nature.Wader(scene, kind, 0, 30, 90, 20)
-            wader.face = 0
-            captured = Sprites()
-            wader.draw(captured)
-            self.assertEqual(captured.sprites[0][1][-1], 6)
+            for face in (-1, 0, 1):
+                wader.face = face
+                captured = Sprites()
+                wader.draw(captured)
+                self.assertEqual(captured.sprites[0][1][-1], round((1 - face) * 6))
             left, top, right, bottom = captured.sprites[0][2]
             for step in (0, 0.25, 0.5, 0.75):
                 for peck in (0, 1):
-                    for yaw in (math.pi / 12, math.pi / 2, 11 * math.pi / 12):
+                    for yaw in (0, math.pi / 12, math.pi / 2, 11 * math.pi / 12, math.pi):
                         with self.subTest(kind=kind, step=step, peck=peck, yaw=yaw):
                             c = nature.Recorder()
                             nature.draw_turning_wader(c, sp, step, peck, 1, yaw)
                             self.assertEqual(c.depth, 0)
+                            self.assertEqual(sum(op[0] == "stroke" for op in c.ops), 2)
                             for op in c.ops:
                                 if op[0] not in ("fill", "stroke"):
                                     continue
