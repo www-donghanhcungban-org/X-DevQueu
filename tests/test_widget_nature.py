@@ -1077,6 +1077,46 @@ class BeastTest(unittest.TestCase):
             self.assertEqual(fin_index > body_index, depth >= 0)
         self.assertNotEqual(*fin_shapes)
 
+    def test_seahorse_muzzle_layers_with_head(self):
+        trunk, head = nature.turning_trunk_mesh, nature.seahorse_head
+        for yaw, expected in ((math.pi / 2, ["head", "muzzle"]),
+                              (-math.pi / 2, ["muzzle", "head"])):
+            order = []
+
+            def mesh(points, widths, angle):
+                if widths == (6, 4, 3.4):
+                    order.append("muzzle")
+                return trunk(points, widths, angle)
+
+            def head_mesh(angle):
+                order.append("head")
+                return head(angle)
+
+            with patch.object(nature, "turning_trunk_mesh", side_effect=mesh), \
+                    patch.object(nature, "seahorse_head", side_effect=head_mesh):
+                nature.draw_seahorse(nature.Recorder(), 0, (236, 170, 60), yaw)
+            self.assertEqual(order, expected)
+
+    def test_seahorse_crest_retains_volume_at_front_view(self):
+        faces = nature.seahorse_crest(math.pi / 2)
+        self.assertEqual(len(faces), 12)
+        areas = []
+        for shape, _ in faces:
+            points = [cmd[1:] for cmd in shape if cmd[0] in ("M", "L")]
+            areas.append(abs(sum(a[0] * b[1] - b[0] * a[1]
+                                 for a, b in zip(points, points[1:] + points[:1]))))
+        self.assertGreater(max(areas), 0.1)
+
+    def test_seahorse_eyes_clip_at_head_silhouette(self):
+        self.assertTrue(nature.seahorse_eye_mark(1, 0, 1.4))
+        self.assertFalse(nature.seahorse_eye_mark(-1, 0, 1.4))
+        self.assertTrue(nature.seahorse_eye_mark(-1, math.pi, 1.4))
+        self.assertFalse(nature.seahorse_eye_mark(1, math.pi, 1.4))
+        partial = nature.seahorse_eye_mark(-1, 37 * math.pi / 100, 1.4)
+        self.assertGreater(len(partial), 3)
+        self.assertLess(len(partial), 17)
+        self.assertTrue(all(math.isfinite(value) for cmd in partial for value in cmd[1:]))
+
     def test_seahorse_turns_fit_sprite(self):
         for turn in range(13):
             for phase in (0, math.pi / 2):
@@ -1143,7 +1183,8 @@ class BeastTest(unittest.TestCase):
                 return original_shell(angle)
 
             def pincer(points, widths, angle):
-                calls.append("pincer")
+                if widths == (6, 4, 0.7):
+                    calls.append("pincer")
                 return original_pincer(points, widths, angle)
 
             with self.subTest(yaw=yaw), patch.object(nature, "crab_shell", side_effect=shell), \
@@ -1151,6 +1192,48 @@ class BeastTest(unittest.TestCase):
                 nature.draw_crab(nature.Recorder(), 0.25, 0.75, yaw)
                 self.assertEqual(calls.count("pincer"), 4)
                 self.assertEqual(calls.index("shell"), fingers_before)
+
+    def test_crab_claw_arms_keep_depth_before_projection(self):
+        original = nature.crab_pincer_mesh
+        arms = []
+
+        def mesh(points, widths, yaw):
+            if widths == (5, 5, 4):
+                arms.append((points, yaw))
+            return original(points, widths, yaw)
+
+        with patch.object(nature, "crab_pincer_mesh", side_effect=mesh):
+            nature.draw_crab(nature.Recorder(), 0.25, 0.5, -math.pi / 9)
+        self.assertEqual(len(arms), 2)
+        self.assertTrue(all(yaw == -math.pi / 9 and [p[2] for p in arm] == [13, 22, 24]
+                            for arm, yaw in arms))
+
+    def test_crab_legs_keep_depth_before_projection(self):
+        original = nature.crab_pincer_mesh
+        legs = []
+        shell_seen = False
+
+        def mesh(points, widths, yaw):
+            if widths == (3.2, 3.0, 1.5):
+                legs.append((points, yaw, shell_seen))
+            return original(points, widths, yaw)
+
+        original_shell = nature.crab_shell
+
+        def shell(yaw):
+            nonlocal shell_seen
+            shell_seen = True
+            return original_shell(yaw)
+
+        with patch.object(nature, "crab_pincer_mesh", side_effect=mesh), \
+                patch.object(nature, "crab_shell", side_effect=shell):
+            nature.draw_crab(nature.Recorder(), 0.25, 0, math.pi / 9)
+        self.assertEqual(len(legs), 8)
+        self.assertTrue(all(yaw == math.pi / 9 and any(point[2] for point in spine) for spine, yaw, _ in legs))
+        self.assertGreater(len({spine[0][2] for spine, _, _ in legs}), 1)
+        for spine, yaw, after_shell in legs:
+            depth = sum(nature.fish_turn_point(point, yaw)[2] for point in spine) / len(spine)
+            self.assertEqual(after_shell, depth >= 0)
 
     def test_hoppers_turn_with_limbs_and_fit_sprite(self):
         scene = nature.make_scene("forest", 1000, 3)
@@ -1383,6 +1466,18 @@ class BeastTest(unittest.TestCase):
                     directions.append(mesh.call_args.args[0][-1][2])
             self.assertGreater(directions[0], 0)
             self.assertLess(directions[1], 0)
+
+    def test_cheetah_spots_remain_curved_at_multiple_angles(self):
+        body = tuple(nature.BEASTS["cheetah"]["body"])
+        for yaw in (0, math.pi / 2, math.pi):
+            with self.subTest(yaw=yaw):
+                mesh = nature.turning_beast_mesh(body, yaw, "cheetah")
+                spots = [shape for shape, _, mark in mesh if mark]
+                self.assertTrue(spots)
+                commands = [cmd[0] for shape in spots for cmd in shape]
+                self.assertGreater(commands.count("M"), 1)
+                self.assertEqual(commands.count("C"), commands.count("M") * 8)
+                self.assertTrue(all(math.isfinite(value) for shape in spots for cmd in shape for value in cmd[1:]))
 
     def test_horse_turn_has_volume_and_zebra_surface_marks(self):
         self.assertEqual(nature.beast_sections(((1, 0), (1, 2), (1, 3)), 2), ())
@@ -1701,6 +1796,30 @@ class BirdAndSeaTest(unittest.TestCase):
                             for x, y in points:
                                 self.assertTrue(-100 < x < 100 and -70 < y < 70)
 
+    def test_turtle_flippers_are_layered_by_depth(self):
+        original_flipper = nature.aquatic_flipper_mesh
+        original_shell = nature.turning_ellipsoid
+        order = []
+
+        def flipper(points, yaw):
+            order.append("fin")
+            return original_flipper(points, yaw)
+
+        def ellipsoid(center, radii, yaw, *args, **kwargs):
+            if center == (-2, -8, 0):
+                order.append("shell")
+            return original_shell(center, radii, yaw, *args, **kwargs)
+
+        with patch.object(nature, "aquatic_flipper_mesh", side_effect=flipper), \
+                patch.object(nature, "turning_ellipsoid", side_effect=ellipsoid):
+            nature.draw_turning_turtle(nature.Recorder(), 0, math.pi / 4)
+        self.assertEqual(order, ["fin", "fin", "fin", "shell", "fin"])
+
+        before = nature.turtle_fin_color(-0.01, 0)
+        after = nature.turtle_fin_color(0.01, 0)
+        self.assertTrue(all(abs(a - b) <= 1 for a, b in zip(before, after)))
+        self.assertNotEqual(nature.turtle_fin_color(-20, 0), nature.turtle_fin_color(20, 0))
+
     def test_turtle_flippers_have_visible_3d_faces_at_multiple_angles(self):
         points = ((20, 5, 12), (14, 17, 22), (-16, 23, 40), (3.8, 4, 19))
         meshes = []
@@ -1715,6 +1834,18 @@ class BirdAndSeaTest(unittest.TestCase):
                     self.assertEqual(mesh.call_count, 4)
                 meshes.append(faces)
         self.assertNotEqual(meshes[0], meshes[-1])
+    def test_wader_eye_clips_at_head_silhouette(self):
+        head = ((-9, 0), (-6, -6), (0, -8), (6, -6), (9, 0), (6, 6), (0, 8), (-6, 6))
+        center = (2, -2)
+        self.assertTrue(nature.wader_eye_mark(head, center, 1, 0, 1.8))
+        self.assertFalse(nature.wader_eye_mark(head, center, -1, 0, 1.8))
+        self.assertFalse(nature.wader_eye_mark(head, center, 1, math.pi, 1.8))
+        self.assertTrue(nature.wader_eye_mark(head, center, -1, math.pi, 1.8))
+        partial = nature.wader_eye_mark(head, center, 1, 114 * math.pi / 200, 1.8)
+        self.assertGreater(len(partial), 3)
+        self.assertLess(len(partial), len(nature.wader_eye_mark(head, center, 1, 0, 1.8)))
+        self.assertTrue(all(math.isfinite(value) for cmd in partial for value in cmd[1:]))
+
     def test_wader_wing_follows_rotation_and_peck(self):
         for kind, bird in nature.WADERS.items():
             wings = []

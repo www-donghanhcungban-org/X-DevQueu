@@ -2,12 +2,16 @@
 
 ## Ô CPU/RAM
 
-- Mục tiêu: làm nổi ô và chữ, RAM hiển thị số nguyên; CPU và RAM xanh lá đến 70%, vàng trên 70–80%, cam `#FF8C00` trên 80–90%, đỏ trên 90%.
-- Đã thêm chiều sâu ô và chữ; GHz đọc PDH `Actual Frequency`. Đã cài lại; phép thử đọc 3,93 GHz.
+- Đã làm nổi ô và chữ, chỉnh ngưỡng màu CPU/RAM; GHz đọc PDH `Actual Frequency`. Đã cài lại, thử đọc 3,93 GHz.
 - Gate xanh: 113 test (2 bỏ qua), 15 test Windows đạt, coverage nhánh 100%; xem PNG GDI+ nhiều kích thước.
 
 ## Làm đẹp widget taskbar
 
+- Chân và tay càng cua dựng trước phép chiếu, kiểm thứ tự trước/sau mai; xem GDI+ 5 góc, 3 bước. Gate 183 test (6 bỏ qua). Đo bờ biển dao động lớn, chưa kết luận hiệu năng; cần kiểm widget thực và DPI.
+- Gốc hải quỳ có phản sáng mềm; xem GDI+ 12 pha. Cần kiểm cảnh thực và DPI.
+- Lá rong có hai mặt và sống nổi quay theo dòng; xem GDI+ bốn pha, kiểm giới hạn sprite trong gate. Gate 181 test (6 bỏ qua), đã cài và chạy lại; cần xem trong cảnh thực ở các DPI.
+- Ống bọt biển có thân thuôn gồm các mặt chiếu sáng, xem GDI+ phóng lớn ba chiều cao; gate 181 test (6 bỏ qua), đã cài và chạy lại. Cần xem trong cảnh thực và kiểm các DPI.
+- Đã fetch và cập nhật `main` local tới `origin/main`; nhánh 3D đã chứa commit này. Giữ các thay đổi chưa commit về đốm báo và mắt chim; thêm kiểm tra mắt bị che/cắt khi quay. Gate 181 test (6 bỏ qua), `git diff --check` đạt; 135 test thiên nhiên trên Windows đạt. Đã cài và chạy lại widget; xem ảnh GDI+ hai loài chim, hai tư thế và năm góc, cùng báo ở năm góc. Cần kiểm widget thực tế ở các DPI và tiếp tục chuyển các chi tiết 2D sang 3D trước khi kết luận hoàn tất.
 - Voi có ngà 3D được vòi che, nếp vòi theo mặt và tai chuyển sáng; xem GDI+, kiểm vùng đệm, cài lại. Gate 145 test (4 bỏ qua), Windows đạt.
 - Mỏ và cánh mòng biển, choắt có chiều sâu, quay cùng đầu; xem GDI+, kiểm biên, cài lại. Gate 147 test (4 bỏ qua), Windows đạt.
 - Càng cua có lòng và ngón 3D, sắp lớp theo độ sâu; kiểm 300 tư thế. Gộp mặt kề: 100 ảnh GDI+ giống pixel; median 13,41 xuống 11,85 ms, cài lại. Gate 150 test (5 bỏ qua), Windows 3 test đạt.
@@ -17,14 +21,14 @@
 - Đuôi sư tử, báo, cáo, sói, lợn rừng và voi có 3D; xem GDI+, cài lại.
 - Tai thú săn, thú rừng đổi lớp và hiện lòng tai theo góc quay; xem GDI+ 6 loài × 5 góc, cài lại. Còn kiểm widget thực tế và DPI.
 - Chân thỏ, sóc thành ống 3D; đuôi sóc cong và lắc theo chiều sâu. Xem GDI+, cài lại.
-- Vây lưng cá ngựa quay 3D, tia vây đổi lớp; xem GDI+ 5 góc, 4 pha, cài lại. Đo sprite lại bằng canvas đúng phiên bản: median 2,68–2,71 → 2,38–2,78 ms, dao động lớn.
+- Vây và gai cá ngựa quay 3D, mõm xếp theo chiều sâu, mắt bám và được cắt theo mặt đầu; xem GDI+ 5 góc, 4 pha. Gate 187 test (6 bỏ qua), Windows 141 test đạt.
 - Sao biển có mặt nổi, gờ năm tay và cạnh dày; xem GDI+ nhiều góc, preview biển 1920×48, cài lại. Dựng nền median 221–225 → 235–240 ms (6 mẫu/lượt).
-- Vây rùa có hai mặt, sống nổi và loại mặt khuất; xem GDI+ 5 góc × 4 pha, cài lại. Sprite median 4,82–5,05 → 5,23–5,38 ms.
+- Vây rùa có hai mặt, sống nổi, xếp trước/sau mai và chuyển màu liên tục theo chiều sâu; xem GDI+ 5 góc × 4 pha. Gate 184 test (6 bỏ qua).
 - Chân mòng biển, chim dẽ đi bộ là ống 3D, ngón đổi kích thước theo chiều sâu; xem GDI+ 5 góc, hai tư thế, cài lại. Gate bản PR 169 test (6 bỏ qua), coverage 100%, Windows 127 test đạt. Bờ biển 1920×48 median 11,81–12,23 → 11,02–11,57 ms, p95 34,07–34,35 → 34,19–35,50 ms; lượt khác dao động lớn.
 - Vây ngực cá heo, cá mập có hai mặt, nghiêng theo nhịp, xếp lớp theo chiều sâu; xem GDI+ 5 góc, cài lại. Gate bản PR 170 test (6 bỏ qua), coverage 100%, Windows 128 test đạt. Biển 1920×48 median 12,87–13,36 → 12,20–12,72 ms, p95 32,30–34,32 → 31,37–37,59 ms.
 - Đuôi cá heo, cá mập có hai mặt, xoay theo tiếp tuyến sống thân; xem GDI+ 5 góc, hai pha, cài lại. Gate bản PR 171 test (6 bỏ qua), coverage 100%, Windows 129 test đạt. Biển 1920×48 median 9,99–11,33 → 10,13–11,11 ms, p95 28,82–28,87 → 26,23–29,07 ms.
-- Cá nhỏ và cá mòi uốn thân 3D; đuôi nối tiếp tuyến, vây và hoa văn theo thân. Xem GDI+ 5 góc, hai pha, cài lại. Gate bản PR 172 test (6 bỏ qua), coverage 100%, Windows 130 test đạt. Lưới tối ưu 200 mẫu trùng chính xác, 208 phép dựng median 158–179 → 70–75 ms; đệm 512 lưới khoảng 16 MiB. Biển 3840×120 không mask: median 14,82–16,14 → 16,43–17,10 ms, p95 29,95–31,62 → 32,19–38,96 ms (60 khung/lượt).
-- Đo biển 3840×120 DPI 240 với hai lớp mask từ taskbar thật, 4 lượt/bản × 90 khung: median trước 14,38–16,98, sau 14,15–19,44 ms; p95 trước 31,47–46,96, sau 32,50–48,87 ms. Sáu chuyển cảnh giữ trong suốt 13 điểm khay (234 phép kiểm). DevqNature đúng khung, có cờ xuyên chuột/không kích hoạt; 15 điểm dò không trúng lớp phủ. Chưa bấm thật hoặc thử DPI khác.
+- Cá nhỏ và cá mòi uốn thân 3D; đuôi, vây và hoa văn theo thân. Xem GDI+ 5 góc, hai pha, cài lại. Gate 172 test (6 bỏ qua), Windows 130 test đạt. Lưới tối ưu 200 mẫu trùng chính xác; đệm 512 lưới khoảng 16 MiB.
+- Taskbar thật 3840×120 DPI 240: cửa sổ phủ đúng khung, 15 điểm dò không trúng; mask giữ trong suốt 13 điểm qua sáu chuyển cảnh (234 phép kiểm). Chưa bấm thật hoặc thử DPI khác.
 - Vây ngực cá có hai phía, vây xa bị thân che và vây gần nổi trên thân; xem GDI+ 5 góc, 2 pha, cài lại. Gate 173 test (6 bỏ qua), coverage 100%, Windows 131 test đạt.
 - Xúc tu và thùy sứa lặp liên tục; bốn cấu trúc trong chuông đặt theo chiều sâu dưới lưới trong suốt. Xem GDI+ 20 pha, cài lại. Gate 174 test (6 bỏ qua), coverage 100%, Windows 132 test đạt.
 - Vỏ sò nền biển có mặt lồi, gờ 3D và nhiều góc đặt; xem GDI+ 5 góc, cài lại. Dựng nền 1920×48: median 150,53–152,28 → 126,54–131,97 ms (6 mẫu/lượt; dao động). Gate 175 test (6 bỏ qua), coverage 100%, Windows 133 test đạt.
@@ -37,16 +41,7 @@
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
 - Đệm chia theo cảnh, xóa cảnh cũ sau hòa tan; kiểm Windows sáu chuyển cảnh và giới hạn đệm. Gate 135 test (3 bỏ qua); cần kiểm tương tác thật.
 - Taskbar 3840×120 hiện biểu tượng, CPU/RAM; DevqNature layered, transparent, no-activate. Chưa thử click hay DPI khác.
-- Cáo, sói, gấu, lợn rừng, báo và sư tử đã dùng 3D cả hai hướng; xem GDI+, kiểm giới hạn, cài lại.
+- Thú rừng đã dùng 3D cả hai hướng; xem GDI+, kiểm giới hạn, cài lại.
 - Còn mở: thay đổi đốm báo ban đầu chưa commit; các loài còn cách điệu, nhiều bộ phận và nền còn vector 2D. Cần tiếp tục chuyển đổi, tăng độ chân thật và kiểm widget ở các DPI, nền và cảnh khác nhau.
 
-Mục tiêu: repo chỉ giữ widget taskbar Windows (theo yêu cầu "xoá hết, chỉ giữ lại widget").
-
-Đã làm (nhánh `chore/chi-giu-widget`): xoá daemon/hàng đợi/shim/hook/dashboard, installer, script phát hành, test và docs liên quan; bỏ job `kernel-enforcement` và `release` khỏi `tests.yml` (script của chúng đã xoá); bỏ mục menu "Tắt điều phối" khỏi widget; lối vào mới `python3 -m devqueue install|status|uninstall`.
-
-Kết quả kiểm: 96 test, coverage nhánh 100%, `bash scripts/gate.sh` xanh.
-
-Còn mở:
-- PR đổi workflow cần reviewer độc lập ở đúng commit sẽ merge (docs/git-merge.md).
-- Cột RUN/WAIT/OUT của widget vô dụng nếu không còn `devq`; quyết định bỏ hay giữ.
-- Bản `devq` đã cài trên máy (`~/.local/share/devqueue`, daemon `serve`, shim auto trong `.bashrc`) chưa gỡ; cần người xác nhận.
+Repo hiện chỉ giữ widget taskbar Windows. Bản `devq` cũ đã cài trên máy chưa gỡ; cần người xác nhận trước khi gỡ.
