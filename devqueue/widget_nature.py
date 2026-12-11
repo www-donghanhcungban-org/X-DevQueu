@@ -2459,12 +2459,22 @@ def beast_sections(body: tuple, count: int = 20) -> tuple:
 def turning_beast_mesh(body: tuple, yaw: float, pattern: str, count: int = 20, sides: int = 16) -> tuple:
     """Lưới thân theo dáng riêng của loài, hoa văn gắn theo toạ độ mặt thân."""
     sections, view = beast_sections(body, count), 7.0
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    ce, se = math.cos(math.radians(view)), math.sin(math.radians(view))
+    angles = tuple((math.sin(TAU * j / sides), math.cos(TAU * j / sides)) for j in range(sides))
+
+    def camera(x, height, z):
+        screen_x = x * cy - z * sy
+        depth = x * sy + z * cy
+        vertical = -height * ce + depth * se
+        distance = depth * ce + height * se
+        factor = 450 / (450 - distance)
+        return screen_x * factor, vertical * factor, distance
+
     rows = []
     for x, top, bottom in sections:
         mid, radius = (top + bottom) / 2, max(0.1, (bottom - top) / 2)
-        rows.append([bird_camera(x, -(mid - radius * math.sin(TAU * j / sides)),
-                                 radius * 0.65 * math.cos(TAU * j / sides), yaw, view)
-                     for j in range(sides)])
+        rows.append([camera(x, -(mid - radius * sine), radius * 0.65 * cosine) for sine, cosine in angles])
     groups = {}
     for i in range(len(rows) - 1):
         x = (sections[i][0] + sections[i + 1][0]) / 2
