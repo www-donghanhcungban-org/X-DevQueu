@@ -41,7 +41,6 @@
 - Windows GDI+ kiểm lớp thú, lỗ khoét và màu biểu tượng qua sáu chuyển cảnh ở 900×48 và 1800×96; gate 132 test (3 bỏ qua Linux). Cần kiểm tương tác taskbar thật.
 - Thêm sao biển có bóng và chuyển sắc trong nền biển tĩnh; xem preview GDI+, đã cài lại. Đo xen kẽ sứa trước/sau: median 37–38 ms, p95 102–106 ms khi máy tải cao; cần đo lại khi ổn định.
 - Sứa có xúc tu theo chiều sâu; xem GDI+, kiểm 20 pha.
-- Bướm phối cảnh; xem GDI+, kiểm 13 góc; cần đo lại hiệu năng đồng cỏ.
 - Taskbar thực 3840×120 hiện biểu tượng và ô CPU/RAM; DevqNature có cờ layered, transparent, no-activate. Chưa thử click hay DPI khác.
 - Cáo, sói, gấu, lợn rừng, báo săn đã dùng 3D ở cả hai hướng; xem ảnh GDI+, kiểm giới hạn và cài lại. Sư tử đã có bờm 3D và dùng mô hình quay ở mọi hướng; xem GDI+, gate 129 test (2 bỏ qua), đã cài lại.
 - Đã chỉnh ô kính và thanh tải; thêm mô hình có phối cảnh cho nhiều loài, cây, rong, san hô và nấm. Thêm bọt biển, dừa và hoa rừng; đã cài và khởi động widget.
