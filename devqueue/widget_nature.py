@@ -3486,6 +3486,40 @@ def turning_giraffe_neck(root: tuple, poll: tuple, yaw: float) -> tuple:
     return tuple((merge_quad_strips(tuple(shape)), band, mark) for (band, mark), shape in groups.items())
 
 
+@lru_cache(maxsize=256)
+def turning_equine_mane(spine: tuple, yaw: float, phase: float, speed: float, zebra: bool) -> tuple:
+    """Hai mặt bờm bám sống cổ, có độ dày và vạch theo từng đoạn."""
+    points = []
+    for i in range(len(spine) - 1):
+        p0, p1 = spine[max(0, i - 1)], spine[i]
+        p2, p3 = spine[i + 1], spine[min(len(spine) - 1, i + 2)]
+        for step in range(4):
+            t = step / 4
+            points.append(tuple(0.5 * (2 * p1[k] + (-p0[k] + p2[k]) * t +
+                                       (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t * t +
+                                       (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t * t * t)
+                                for k in range(2)))
+    points.append(spine[-1])
+    rows = []
+    for i, (x, y) in enumerate(points):
+        a, b = points[max(0, i - 1)], points[min(len(points) - 1, i + 1)]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        length = math.hypot(dx, dy) or 1
+        width = (4.5 if zebra else 5.5) * (0.6 + 0.4 * math.sin(math.pi * i / (len(points) - 1)))
+        if not zebra:
+            width += speed * (1.2 + 0.6 * math.sin(TAU * phase + i * 0.8))
+        rows.append(((x, y), (x + dy / length * width, y - dx / length * width)))
+    faces = []
+    for side in (-1, 1):
+        for i, (a, b) in enumerate(zip(rows, rows[1:])):
+            vertices = [bird_camera(x, -y, z, yaw, 7) for x, y, z in
+                        ((a[0][0], a[0][1], side * 1.5), (b[0][0], b[0][1], side * 1.5),
+                         (b[1][0], b[1][1], side * 0.35), (a[1][0], a[1][1], side * 0.35))]
+            depth = sum(p[2] for p in vertices) / 4
+            faces.append((depth, poly([p[:2] for p in vertices]), side, zebra and (i // 2) % 2 == 0))
+    return tuple(sorted(faces, key=lambda face: face[0]))
+
+
 def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw: float) -> None:
     """Ngựa, ngựa vằn, hươu và linh dương: thân, cổ, đầu và bốn chân cùng camera."""
     col = dict(sp["colors"], **(coat or {}))
@@ -3565,8 +3599,12 @@ def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
         c.fill(shape, shade(mark_color, (0.45 - band) * 0.12) if mark and pattern == "giraffe" else
                mark_color if mark else beast_coat_color(col, band))
     if hd["kind"] == "horse":
-        mane = [project(point)[:2] for point in (neck[6], neck[5], neck[4], neck[3])]
-        c.fill(ribbon(mane, (6, 8, 7, 3)), col.get("mane", col["back"]))
+        zebra = sp["kind"] == "zebra"
+        hair = col.get("mane", col["back"])
+        for _, shape, side, stripe in turning_equine_mane((neck[6], neck[5], neck[4], neck[3]), yaw,
+                                                          pose["phase"], pose["speed"], zebra):
+            color = col["side"] if zebra and not stripe else hair
+            c.fill(shape, shade(color, 0.08 if side * math.cos(yaw) > 0 else -0.12))
     head_angle = lerp(hd["rest"] + pose["head"] + pose["nod"] * 0.3 - pose["pitch"], hd.get("graze", 95), graze)
     head_shape = []
     head_points = ((0, -2), (6, -4), (12, -3), (19, -1), (22, 1), (21, 5), (15, 7), (6, 9), (0, 8), (-2, 2)) \

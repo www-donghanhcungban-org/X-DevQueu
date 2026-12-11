@@ -2015,6 +2015,25 @@ class BeastTest(unittest.TestCase):
             mesh = nature.turning_beast_mesh(tuple(sp["body"]), 0 if pattern == "rump" else math.pi / 2, pattern)
             self.assertEqual({mark for _, _, mark in mesh}, {False, True})
 
+    def test_equine_mane_turns_in_depth_and_zebra_keeps_stripes(self):
+        for kind in ("horse", "zebra"):
+            sp = nature.BEASTS[kind]
+            pose = nature.beast_pose(sp, "gallop", 0.25)
+            neck, _, _ = nature.turning_beast_neck(sp["neck"]["top"], sp["neck"]["bot"], sp["neck"], pose)
+            spine = tuple(neck[i] for i in (6, 5, 4, 3))
+            meshes = []
+            for yaw in (0, math.pi / 4, math.pi / 2, 3 * math.pi / 4, math.pi):
+                mesh = nature.turning_equine_mane(spine, yaw, pose["phase"], pose["speed"], kind == "zebra")
+                self.assertEqual(len(mesh), 24)
+                self.assertEqual([face[0] for face in mesh], sorted(face[0] for face in mesh))
+                self.assertEqual({face[2] for face in mesh}, {-1, 1})
+                self.assertEqual({face[3] for face in mesh}, {False, True} if kind == "zebra" else {False})
+                self.assertTrue(all(math.isfinite(v) for _, shape, _, _ in mesh for cmd in shape for v in cmd[1:]))
+                meshes.append(mesh)
+            self.assertNotEqual(meshes[0], meshes[2])
+            if kind == "horse":
+                self.assertNotEqual(meshes[0], nature.turning_equine_mane(spine, 0, 0.75, pose["speed"], False))
+
     def test_ungulate_turning_poses_use_bounded_sprites(self):
         scene = nature.make_scene("meadow", 1000, 3)
         for kind in ("horse", "zebra", "deer", "gazelle", "giraffe", "sheep"):
