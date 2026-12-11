@@ -1196,12 +1196,29 @@ def turtle_eye_mark(side: int, yaw: float, radius: float, center: tuple = (57, -
     return poly([fish_project(fish_turn_point(point, yaw)) for point in clipped]) if len(clipped) >= 3 else ()
 
 
+@lru_cache(maxsize=16)
+def turtle_tail_mesh(yaw: float) -> tuple:
+    """Đuôi hình nón thuôn quay trong cùng hệ chiếu với mai."""
+    tip = fish_turn_point((-52, 10, 0), yaw)
+    ring = [fish_turn_point((-39, 5 + 2 * math.sin(TAU * j / 8), 2.5 * math.cos(TAU * j / 8)), yaw)
+            for j in range(8)]
+    faces = []
+    for a, b in zip(ring, ring[1:] + ring[:1]):
+        u = tuple(tip[k] - a[k] for k in range(3))
+        v = tuple(b[k] - a[k] for k in range(3))
+        normal = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+        center = tuple((a[k] + b[k] + tip[k]) / 3 for k in range(3))
+        if normal[0] * -center[0] + normal[1] * -center[1] + normal[2] * (220 - center[2]) <= 0:
+            continue
+        length = math.sqrt(sum(n * n for n in normal)) or 1
+        light = clamp(0.8 + (-0.3 * normal[0] - 0.6 * normal[1] + 0.5 * normal[2]) / length * 0.2, 0.5, 1.1)
+        faces.append((center[2], poly([fish_project(p) for p in (a, tip, b)]), light))
+    return tuple((shape, light) for _, shape, light in sorted(faces, key=lambda face: face[0]))
+
+
 def draw_turning_turtle(c: Canvas, phase: float, yaw: float) -> None:
     """Rùa quay với mai, đầu và bốn vây bơi cùng hệ chiếu phối cảnh."""
     beat = math.sin(phase)
-
-    def project(points):
-        return blob([fish_project(fish_turn_point(point, yaw)) for point in points])
 
     fins = []
     for side in (-1, 1):
@@ -1232,8 +1249,8 @@ def draw_turning_turtle(c: Canvas, phase: float, yaw: float) -> None:
     for depth, points in fins:
         if depth < shell_depth:
             fin(points, depth)
-    tail = ((-39, 4, -2), (-52, 10, 0), (-39, 6, 2))
-    c.fill(project(tail), (96, 90, 56))
+    for shape, light in turtle_tail_mesh(yaw):
+        c.fill(shape, shade((120, 112, 70), light - 1))
     shell = turning_ellipsoid((-2, -8, 0), (43, 18, 23), yaw)
     c.fill(tuple(cmd for shape, _, _ in shell for cmd in shape), (132, 108, 62))
     for shape, light, _ in shell:

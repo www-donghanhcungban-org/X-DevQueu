@@ -1816,6 +1816,15 @@ class BirdAndSeaTest(unittest.TestCase):
                             for x, y in points:
                                 self.assertTrue(-100 < x < 100 and -70 < y < 70)
 
+    def test_turtle_tail_has_volume_at_all_turn_angles(self):
+        meshes = [nature.turtle_tail_mesh(i * math.pi / 12) for i in range(13)]
+        self.assertTrue(all(len(mesh) >= 2 for mesh in meshes))
+        self.assertNotEqual(meshes[0], meshes[6])
+        for mesh in meshes:
+            for shape, light in mesh:
+                self.assertTrue(math.isfinite(light))
+                self.assertTrue(all(math.isfinite(value) for cmd in shape for value in cmd[1:]))
+
     def test_turtle_eye_follows_head_and_clips_when_hidden(self):
         self.assertTrue(nature.turtle_eye_mark(1, 0, 1.8))
         self.assertFalse(nature.turtle_eye_mark(-1, 0, 1.8))
