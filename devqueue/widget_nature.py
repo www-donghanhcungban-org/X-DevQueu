@@ -4374,9 +4374,12 @@ class Meadow(Scene):
             c.fill(area(pts, 102), Linear(0, base - amp * 2, 0, 100, ((0, shade(tone, 0.12)), (1, shade(tone, -0.12)))))
         for _ in range(int(w / 70)):
             x, y = rng.uniform(0, w), rng.uniform(60, 72)
-            c.fill(ellipses([(x + rng.uniform(-3, 3), y - rng.uniform(2, 6), rng.uniform(3, 5), rng.uniform(3, 5)) for _ in range(3)]),
-                   (60, 104, 50))
-            c.stroke(poly([(x, y), (x, y - 2)], False), (70, 56, 40), 1)
+            crowns = [(x + rng.uniform(-3, 3), y - rng.uniform(2, 6), rng.uniform(3, 5), rng.uniform(3, 5))
+                      for _ in range(3)]
+            c.stroke(poly([(x, y), (x, y - 5)], False), (70, 56, 40), 1.2)
+            c.fill(ellipses(crowns), Radial(x - 2, y - 7, 10, 9,
+                                           ((0, (113, 157, 79)), (0.55, (70, 120, 53)), (1, (39, 83, 41)))))
+            c.oval(x - 2, y - 7, 1.4, 0.8, (165, 193, 116, 100))
         for _ in range(int(w / 3)):
             x, y = rng.uniform(0, w), rng.uniform(80, 101)
             c.oval(x, y, 0.7, 0.7, rng.choice(((250, 250, 250), (250, 220, 60), (230, 90, 120), (170, 120, 230))))
