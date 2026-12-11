@@ -24,9 +24,9 @@
 - Cá ngựa có vây, gai và gờ thân 3D; mõm xếp lớp, mắt bám mặt đầu. Xem GDI+ 5 góc, 4 pha; kiểm gờ qua góc chính diện. Đo sprite dao động, chưa kết luận hiệu năng.
 - Đuôi manta có thể tích, xem GDI+ 5 góc, 4 pha và cảnh 4K; Windows 2 test, gate 190 test đạt. Sprite median trước 2,57–2,60, sau 3,11–3,13 ms; cảnh 4K median trước 63,69–70,09, sau 68,70–73,32 ms (tải cao). Gộp toàn bộ mặt làm khác pixel ở 104 tư thế, đã bỏ tối ưu đó.
 - Sao biển có mặt nổi, gờ năm tay và cạnh dày; xem GDI+ nhiều góc, preview biển 1920×48, cài lại. Dựng nền median 221–225 → 235–240 ms (6 mẫu/lượt).
-- Vây rùa xếp lớp, đuôi có thể tích, mắt bám mặt đầu; xem GDI+ 5 góc × 4 pha. Gate 191 test (6 bỏ qua), 2 test Windows đạt. Sprite median trước 6,52–6,70, sau 7,53–7,61 ms; cần theo dõi cảnh thực.
+- Vây rùa xếp lớp, đuôi có thể tích, mắt bám mặt đầu; xem GDI+ 5 góc × 4 pha. Gate 191 test, 2 test Windows đạt. Sprite median trước 6,52–6,70, sau 7,53–7,61 ms; cảnh 4K trước 67,61–71,22, sau 67,18–72,52 ms, tải cao. Thử gộp mặt chưa nhanh hơn, đã hoàn tác.
 - Chân mòng biển, chim dẽ đi bộ là ống 3D, ngón đổi kích thước theo chiều sâu; xem GDI+ 5 góc, hai tư thế, cài lại. Gate bản PR 169 test (6 bỏ qua), coverage 100%, Windows 127 test đạt. Bờ biển 1920×48 median 11,81–12,23 → 11,02–11,57 ms, p95 34,07–34,35 → 34,19–35,50 ms; lượt khác dao động lớn.
-- Vây ngực cá heo, cá mập có hai mặt, nghiêng theo nhịp, xếp lớp theo chiều sâu; xem GDI+ 5 góc, cài lại. Gate bản PR 170 test (6 bỏ qua), coverage 100%, Windows 128 test đạt. Biển 1920×48 median 12,87–13,36 → 12,20–12,72 ms, p95 32,30–34,32 → 31,37–37,59 ms.
+- Vây ngực cá heo, cá mập có hai mặt và xếp lớp theo chiều sâu; xem GDI+ 5 góc, cài lại. Gate 170 test, Windows 128 test đạt.
 - Đuôi cá heo, cá mập có hai mặt, xoay theo tiếp tuyến sống thân; xem GDI+ 5 góc, hai pha, cài lại. Gate bản PR 171 test (6 bỏ qua), coverage 100%, Windows 129 test đạt. Biển 1920×48 median 9,99–11,33 → 10,13–11,11 ms, p95 28,82–28,87 → 26,23–29,07 ms.
 - Cá nhỏ và cá mòi uốn thân 3D; đuôi, vây và hoa văn theo thân. Xem GDI+ 5 góc, hai pha, cài lại. Gate 172 test (6 bỏ qua), Windows 130 test đạt. Lưới tối ưu 200 mẫu trùng chính xác; đệm 512 lưới khoảng 16 MiB.
 - Taskbar thật 3840×120 DPI 240: lớp phủ đúng khung, 15 điểm dò không trúng; mask qua sáu chuyển cảnh đạt 234 phép kiểm. Chưa bấm thật hoặc thử DPI khác.
