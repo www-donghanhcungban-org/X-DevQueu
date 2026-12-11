@@ -1440,6 +1440,16 @@ class BeastTest(unittest.TestCase):
                     self.assertLess(min(depths), 0)
                     self.assertGreater(max(depths), 0)
 
+    def test_zebra_leg_stripes_follow_turning_tube(self):
+        points = ((0, -30, 6), (5, -15, 6), (0, 0, 6))
+        shapes = []
+        for yaw in (0, math.pi / 4, math.pi / 2, 3 * math.pi / 4, math.pi):
+            stripes = nature.zebra_leg_stripes(points, (8, 6, 4), yaw)
+            self.assertGreaterEqual(sum(cmd[0] == "M" for cmd in stripes), 8)
+            self.assertTrue(all(math.isfinite(value) for cmd in stripes for value in cmd[1:]))
+            shapes.append(stripes)
+        self.assertEqual(len(set(shapes)), len(shapes))
+
     def test_elephant_tail_follows_phase_and_turn(self):
         sp = nature.BEASTS["elephant"]
         tails = []

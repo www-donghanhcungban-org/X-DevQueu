@@ -2756,6 +2756,44 @@ def beast_leg(sp: dict, i: int, foot: tuple, tf) -> tuple:
     return end, far, pivot, knee, fet, (fet[0] + leg["p"] * ux, fet[1] + leg["p"] * uy), phi
 
 
+@lru_cache(maxsize=512)
+def zebra_leg_stripes(points: tuple, widths: tuple, yaw: float) -> tuple:
+    """Các vòng vằn bám ống chân, chỉ vẽ phần mặt quay về camera."""
+    sides, rings = 12, []
+    for i, (x, y, z) in enumerate(points):
+        before, after = points[max(i - 1, 0)], points[min(i + 1, len(points) - 1)]
+        dx, dy = after[0] - before[0], after[1] - before[1]
+        length = math.hypot(dx, dy) or 1
+        rings.append(tuple(bird_camera(x - dy / length * widths[i] * 0.5 * math.sin(TAU * j / sides),
+                                       -(y + dx / length * widths[i] * 0.5 * math.sin(TAU * j / sides)),
+                                       z + widths[i] * 0.5 * math.cos(TAU * j / sides), yaw, 7)
+                           for j in range(sides)))
+    commands = []
+    for i in range(len(points) - 1):
+        for stripe in range(4):
+            t = (stripe + 0.5) / 4
+            rows = []
+            for offset in (-0.001, 0.001):
+                u = t + offset
+                row = []
+                for a, b in zip(rings[i], rings[i + 1]):
+                    da, db = 450 - a[2], 450 - b[2]
+                    d = lerp(da, db, u)
+                    row.append((lerp(a[0] * da, b[0] * db, u) / d, lerp(a[1] * da, b[1] * db, u) / d))
+                rows.append(row)
+            active = False
+            for j in range(sides):
+                a, b, c = rows[0][j], rows[1][j], rows[0][(j + 1) % sides]
+                if (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) < 0:
+                    if not active:
+                        commands.append(("M", *a[:2]))
+                    commands.append(("L", *c[:2]))
+                    active = True
+                else:
+                    active = False
+    return tuple(commands)
+
+
 def draw_leg(c: Canvas, sp: dict, col: dict, end: str, far: bool, pivot, knee, fet, toe, phi,
              perspective: tuple = (1, 1, 1, 1), rig: tuple | None = None) -> None:
     leg = sp[end]
@@ -2786,15 +2824,19 @@ def draw_leg(c: Canvas, sp: dict, col: dict, end: str, far: bool, pivot, knee, f
     if sp.get("pattern") == "zebra":
         c.save()
         c.clip(shape)
-        stripes = []
-        for p, q, count in ((pivot, knee, 4), (knee, fet, 4)):
-            nx, ny = -(q[1] - p[1]), q[0] - p[0]
-            d = math.hypot(nx, ny) or 1.0
-            nx, ny = nx / d * 9 * p1, ny / d * 9 * p1
-            for j in range(count):
-                m = along(p, q, (j + 0.5) / count)
-                stripes.extend(poly([(m[0] - nx, m[1] - ny + 1), (m[0] + nx, m[1] + ny - 1)], False))
-        c.stroke(tuple(stripes), shade(lower, -0.75), 2.0 * (p0 + p1 + p2) / 3)
+        if rig is None:
+            stripes = []
+            for p, q, count in ((pivot, knee, 4), (knee, fet, 4)):
+                nx, ny = -(q[1] - p[1]), q[0] - p[0]
+                d = math.hypot(nx, ny) or 1.0
+                nx, ny = nx / d * 9 * p1, ny / d * 9 * p1
+                for j in range(count):
+                    m = along(p, q, (j + 0.5) / count)
+                    stripes.extend(poly([(m[0] - nx, m[1] - ny + 1), (m[0] + nx, m[1] + ny - 1)], False))
+            stripes = tuple(stripes)
+        else:
+            stripes = zebra_leg_stripes(points, (leg["w"][0], leg["w"][1], leg["w"][3]), yaw)
+        c.stroke(stripes, shade(lower, -0.75), 2.0 * (p0 + p1 + p2) / 3)
         c.restore()
     if kind == "hoof":
         a, s = math.radians(phi), math.radians(phi - 118)
