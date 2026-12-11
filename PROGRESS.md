@@ -22,7 +22,7 @@
 - Đuôi sáu loài ăn cỏ quay, lắc 3D; lưới vằn ngựa vằn mịn hơn. Xem GDI+ bốn góc, kiểm tư thế, cài lại. Thảo nguyên 3840×120 mask median trước/sau 8,88/9,40 và 8,78/9,57 ms (60 khung/lượt). Gate 151 test (5 bỏ qua), coverage 100%, Windows 3 test đạt.
 - Hoa văn hươu cao cổ thành các mảng liên tục trên thân và cổ; gộp mặt kề cùng màu. Xem GDI+ nhiều góc; 52 ảnh gộp/trước gộp trùng pixel, cài lại. Thảo nguyên 3840×120 mask median 9,67/9,49 và 10,08/9,45 ms; p95 26,09/26,92 và 26,02/28,02 ms. Gate 153 test (6 bỏ qua), coverage 100%, Windows 4 test đạt.
 - Cá có mang, tia đuôi theo phép quay và chuyển sáng thân mịn hơn; xem GDI+ 12 tư thế, cài lại.
-- Bề rộng chân và móng thú theo phối cảnh khớp; xem GDI+, cài lại. Thảo nguyên 3840×120 median 14,64/15,63 và 15,72/16,25 ms; p95 dao động. Gate 159 test (6 bỏ qua), Windows 4 test, coverage 100%.
+- Chân thú được đổi kích thước theo phối cảnh và tô tối theo thứ tự che khuất; xem GDI+, cài lại. Gate 159 test (6 bỏ qua), Windows 4 test, coverage 100%.
 - Đuôi sư tử và báo là ống cong 3D; xem GDI+, cài lại.
 - Đuôi cáo, sói lắc theo chiều sâu; đuôi lợn rừng thành ống 3D. Xem GDI+, cài lại.
 - Đuôi và chùm lông voi có 3D theo pha bước và góc quay; xem GDI+, cài lại.

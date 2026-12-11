@@ -2727,9 +2727,8 @@ def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
         z = -radius if far else radius
         pp, pk, pf, pt = (project(p, z) for p in (pivot, knee, fet, toe))
         phi = math.degrees(math.atan2(pt[0] - pf[0], pt[1] - pf[1]))
-        shaded = z * math.cos(yaw) < -radius * 0.12
         perspective = tuple(450 / (450 - p[2]) for p in (pp, pk, pf, pt))
-        legs.append((pp[2], (end, shaded, pp[:2], pk[:2], pf[:2], pt[:2], phi, perspective)))
+        legs.append((pp[2], (end, pp[:2], pk[:2], pf[:2], pt[:2], phi, perspective)))
     legs.sort(key=lambda item: item[0])
     root = tf(sp["tail_root"])
     if sp["head"]["kind"] == "sheep":
@@ -2747,7 +2746,7 @@ def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
     for shape, light in tail_mesh:
         c.fill(shape, shade(color, (0.45 - light) * 0.25))
     for _, leg in legs[:2]:
-        draw_leg(c, sp, col, *leg)
+        draw_leg(c, sp, col, leg[0], True, *leg[1:])
     pattern = sp.get("pattern", "")
     mark_color = col.get("rump", (236, 222, 196)) if pattern == "rump" else col.get("marks", (24, 20, 18))
     compact = sp["kind"] in ("horse", "zebra", "deer", "gazelle")
@@ -2853,7 +2852,7 @@ def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
                         branch.append(project((poll[0] + hx, poll[1] + hy), side * (3 + az) * hd["scale"])[:2])
                     c.stroke(poly(branch, False), (150, 124, 90), 1.2 * hd["scale"])
     for _, leg in legs[2:]:
-        draw_leg(c, sp, col, *leg)
+        draw_leg(c, sp, col, leg[0], False, *leg[1:])
 
 
 @lru_cache(maxsize=256)
@@ -2926,7 +2925,7 @@ def draw_turning_elephant(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
         pp, pk, pf, pt = (project(p, z) for p in (pivot, knee, fet, toe))
         phi = math.degrees(math.atan2(pt[0] - pf[0], pt[1] - pf[1]))
         perspective = tuple(450 / (450 - p[2]) for p in (pp, pk, pf, pt))
-        legs.append((pp[2], (end, z * math.cos(yaw) < -radius * 0.12, pp[:2], pk[:2], pf[:2], pt[:2], phi, perspective)))
+        legs.append((pp[2], (end, pp[:2], pk[:2], pf[:2], pt[:2], phi, perspective)))
     legs.sort(key=lambda item: item[0])
     root = tf(sp["tail_root"])
     sway = 4 * math.sin(TAU * pose["phase"]) * pose["speed"]
@@ -2940,13 +2939,13 @@ def draw_turning_elephant(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
         for shape, light in mesh:
             c.fill(shape, shade(color, (0.45 - light) * 0.25))
     for _, leg in legs[:2]:
-        draw_leg(c, sp, col, *leg)
+        draw_leg(c, sp, col, leg[0], True, *leg[1:])
     mesh = turning_beast_mesh(body, yaw, "")
     c.fill(tuple(cmd for shape, _, _ in mesh for cmd in shape), col["side"])
     for shape, band, _ in mesh:
         c.fill(shape, beast_coat_color(col, band))
     for _, leg in legs[2:]:
-        draw_leg(c, sp, col, *leg)
+        draw_leg(c, sp, col, leg[0], False, *leg[1:])
     nk, hd = sp["neck"], sp["head"]
     top, bottom = tf(nk["top"]), tf(nk["bot"])
     neck, poll, graze = turning_beast_neck(top, bottom, nk, pose)
@@ -3043,9 +3042,8 @@ def draw_turning_stocky(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw:
         z = -radius if far else radius
         pp, pk, pf, pt = (project(p, z) for p in (pivot, knee, fet, toe))
         phi = math.degrees(math.atan2(pt[0] - pf[0], pt[1] - pf[1]))
-        shaded = z * math.cos(yaw) < -radius * 0.12
         perspective = tuple(450 / (450 - p[2]) for p in (pp, pk, pf, pt))
-        legs.append((pp[2], (end, shaded, pp[:2], pk[:2], pf[:2], pt[:2], phi, perspective)))
+        legs.append((pp[2], (end, pp[:2], pk[:2], pf[:2], pt[:2], phi, perspective)))
     legs.sort(key=lambda item: item[0])
 
     tail_root = tf(sp["tail_root"])
@@ -3098,7 +3096,7 @@ def draw_turning_stocky(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw:
         for shape, band, _ in turning_beast_mesh(tail, yaw, ""):
             c.fill(shape, beast_coat_color(col, band))
     for _, leg in legs[:2]:
-        draw_leg(c, sp, col, *leg)
+        draw_leg(c, sp, col, leg[0], True, *leg[1:])
     body_mesh = turning_beast_mesh(body, yaw, sp.get("pattern", ""))
     c.fill(tuple(cmd for shape, _, _ in body_mesh for cmd in shape), col["side"])
     for shape, band, mark in body_mesh:
@@ -3162,7 +3160,7 @@ def draw_turning_stocky(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw:
             tear = [project(head_point(p), side * 3 * hd["scale"])[:2] for p in ((12, 0), (15, 3), (18, 5))]
             c.stroke(blob(tear, closed=False), col["marks"], hd["scale"])
     for _, leg in legs[2:]:
-        draw_leg(c, sp, col, *leg)
+        draw_leg(c, sp, col, leg[0], False, *leg[1:])
 
 
 # Đầu từng loài, vẽ trong hệ toạ độ của đầu: gốc ở gáy, trục x dọc sống mũi tới mõm, trục y về phía hàm.

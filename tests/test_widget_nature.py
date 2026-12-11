@@ -1028,12 +1028,14 @@ class BeastTest(unittest.TestCase):
             sp = nature.BEASTS[kind]
             painter = nature.draw_turning_elephant if kind == "elephant" else (
                 nature.draw_turning_stocky if kind == "lion" else nature.draw_turning_ungulate)
-            with self.subTest(kind=kind), patch.object(nature, "draw_leg", wraps=nature.draw_leg) as legs:
-                painter(nature.Recorder(), sp, nature.beast_pose(sp, "walk", 0.25), None, math.pi / 2)
-                scales = [call.args[-1] for call in legs.call_args_list]
-                self.assertEqual(len(scales), 4)
-                self.assertGreater(max(p[0] for p in scales), min(p[0] for p in scales))
-                self.assertTrue(all(all(value > 0 for value in p) for p in scales))
+            for yaw in (0, math.pi / 2, math.pi):
+                with self.subTest(kind=kind, yaw=yaw), patch.object(nature, "draw_leg", wraps=nature.draw_leg) as legs:
+                    painter(nature.Recorder(), sp, nature.beast_pose(sp, "walk", 0.25), None, yaw)
+                    scales = [call.args[-1] for call in legs.call_args_list]
+                    self.assertEqual(len(scales), 4)
+                    self.assertEqual([call.args[4] for call in legs.call_args_list], [True, True, False, False])
+                    self.assertGreater(max(p[0] for p in scales), min(p[0] for p in scales))
+                    self.assertTrue(all(all(value > 0 for value in p) for p in scales))
 
     def test_elephant_tail_follows_phase_and_turn(self):
         sp = nature.BEASTS["elephant"]
