@@ -8,16 +8,16 @@
 ## Làm đẹp widget taskbar
 
 - Râu bướm có tiết diện 3D và đổi lớp theo đầu; xem GDI+ 5 góc, 4 pha. Gate 193 test (6 bỏ qua).
-- Chân và tay càng cua dựng trước phép chiếu, kiểm thứ tự trước/sau mai; xem GDI+ 5 góc, 3 bước. Gate 183 test (6 bỏ qua). Đo bờ biển dao động lớn, chưa kết luận hiệu năng; cần kiểm widget thực và DPI.
+- Chân và càng cua dựng 3D, xếp trước/sau mai; xem GDI+ 5 góc, 3 bước. Gate 183 test; hiệu năng bờ biển dao động.
 - Gốc hải quỳ có phản sáng mềm; xem GDI+ 12 pha. Cần kiểm cảnh thực và DPI.
-- Lá rong có hai mặt và sống nổi quay theo dòng; xem GDI+ bốn pha, kiểm giới hạn sprite trong gate. Gate 181 test (6 bỏ qua), đã cài và chạy lại; cần xem trong cảnh thực ở các DPI.
+- Lá rong có hai mặt và sống nổi theo dòng; xem GDI+ bốn pha, kiểm biên sprite, gate 181 test.
 - Ống bọt biển có thân thuôn 3D; xem GDI+, gate 181 test, đã cài lại. Cần kiểm cảnh thực và DPI.
 - Đã cập nhật `main` local; mắt chim và đốm báo kiểm qua nhiều góc. Gate 181 test (6 bỏ qua), Windows 135 test đạt; cài lại.
 - Voi có ngà, vòi và mắt 3D; xem GDI+ 5 góc, gate 198 test, Windows 1 test đạt; tải dao động.
 - Mỏ và cánh mòng biển, choắt có chiều sâu, quay cùng đầu; xem GDI+, kiểm biên, cài lại. Gate 147 test (4 bỏ qua), Windows đạt.
 - Càng cua có lòng và ngón 3D, kiểm 300 tư thế; 100 ảnh GDI+ giống pixel sau gộp mặt kề, cài lại.
 - Sáu loài ăn cỏ có đuôi, mắt 3D; vằn mặt ngựa vằn bám đầu. Xem GDI+ 5 góc; gate 199 test, Windows 2 test đạt. Sprite chậm hơn; cảnh dao động.
-- Hoa văn hươu cao cổ thành mảng liên tục trên thân và cổ; 52 ảnh GDI+ trước/sau gộp mặt trùng pixel, cài lại. Gate 153 test (6 bỏ qua), coverage 100%, Windows 4 test đạt.
+- Hoa văn hươu cao cổ liên tục trên thân và cổ; 52 ảnh GDI+ trước/sau gộp mặt trùng pixel. Gate 153 test, Windows 4 test đạt.
 - Chân thú dựng từ khớp 3D, vằn ngựa vằn bám ống. Xem GDI+ 13 loài × 5 góc; gate 201 test, Windows 2 test đạt; cài lại.
 - Đuôi sư tử, báo, cáo, sói, lợn rừng và voi có 3D; xem GDI+, cài lại.
 - Tai thú rừng đổi lớp theo góc quay; xem GDI+ 6 loài × 5 góc, cài lại. Cần kiểm widget thực và DPI.
@@ -30,8 +30,8 @@
 - Vây ngực cá heo, cá mập có hai mặt, xếp lớp theo chiều sâu; xem GDI+, cài lại.
 - Đuôi cá heo, cá mập có hai mặt theo sống thân; xem GDI+ 5 góc, hai pha, cài lại. Gate 171 test, Windows 129 test đạt.
 - Cá nhỏ và cá mòi uốn thân 3D; đuôi, vây và hoa văn theo thân. Xem GDI+ 5 góc, hai pha; gate 172 test, Windows 130 test đạt. Lưới tối ưu 200 mẫu trùng chính xác.
-- Taskbar thật 3840×120 DPI 240: lớp phủ đúng khung, 15 điểm dò không trúng; mask qua sáu chuyển cảnh đạt 234 phép kiểm. Chưa bấm thật hoặc thử DPI khác.
-- Vây ngực cá có hai phía, vây xa bị thân che và vây gần nổi trên thân; xem GDI+ 5 góc, 2 pha, cài lại. Gate 173 test (6 bỏ qua), coverage 100%, Windows 131 test đạt.
+- Mask qua sáu chuyển cảnh đạt 234 phép kiểm.
+- Vây ngực cá có hai phía, xếp lớp theo thân; xem GDI+ 5 góc, 2 pha. Gate 173 test, Windows 131 test đạt.
 - Sứa có xúc tu liên tục, cấu trúc trong chuông có chiều sâu. Xem GDI+ 20 pha; gate 174 test, Windows 132 test đạt.
 - Vỏ sò nền biển có mặt lồi, gờ 3D và nhiều góc đặt; xem GDI+ 5 góc, cài lại. Gate 175 test (6 bỏ qua), Windows 133 test đạt.
 - Đuôi cá có hai mặt; xem GDI+ 5 góc, 2 pha. Gate 176 test, Windows 134 test đạt; cài lại.
@@ -44,10 +44,11 @@
 - Nhánh phụ cây keo có mặt 3D; xem cảnh GDI+, gate 199 test (6 bỏ qua), Windows 4 test đạt; đã cài lại. PR #32 nháp.
 - Móng thú ăn cỏ có bề rộng và quay theo chân 3D; xem GDI+ 6 loài × 5 góc, gate 202 test (6 bỏ qua), Windows 2 test đạt; cài và chạy lại widget. Chưa đánh giá hiệu năng hay DPI khác.
 - Rễ tiền cảnh rừng có hai ống thuôn nổi; xem GDI+ toàn cảnh và phóng lớn. Dựng nền 1920×100 median 153–155 → 189–193 ms; gate 204 test, Windows 6 test đạt.
-- Đầu nhánh san hô có thể tích tròn; xem GDI+ phóng lớn và cảnh 1920×48. Dựng nền biển 1920×100 median 126,26–126,79 → 188,71–190,90 ms (5 mẫu/lượt); gate 205 test, coverage 100%, Windows 6 test đạt. Cần đánh giá tốc độ và DPI khác.
+- Đầu nhánh san hô có thể tích tròn; xem GDI+ phóng lớn và cảnh 1920×48. Dựng nền biển median 126–127 → 189–191 ms; gate 205 test, coverage 100%, Windows 6 test đạt.
 - Gộp đa giác kín vào một lệnh GDI+, hình khác dùng đường cũ; ảnh thử 48 khung sáu cảnh trùng pixel và test fill/stroke/clip Windows đạt. ABBA 12 khung 1920×48 xóa cache: median savanna 450–577 → 392–439 ms, rừng 193–195 → 164–165 ms. Tải cao, vẫn cần cải thiện tốc độ.
 - Tính sẵn vĩ độ lưới thân thú: 320 lưới trùng chính xác; median 1,493–1,518 → 1,283–1,290 ms/lưới. Sprite median 18,21–18,74 → 17,66–17,83 ms; tải dao động.
 - Bàn chân cáo, sói, gấu, sư tử, báo có khối quay theo camera; xem GDI+ 5 góc và kiểm biên tư thế. Sprite đệm lạnh median 17,82–17,91 → 19,95–21,32 ms; đệm 512 lưới khoảng 4,8 MiB. Cần kiểm cảnh thực và DPI.
+- Tán keo có mặt cong 3D dùng chung lưới, giữ viền và trình tự ngẫu nhiên; xem GDI+ phóng lớn và cảnh 1920×48. Dựng nền median 1920×48: 127–132 → 155–166 ms; 3840×120: 100–126 → 140–144 ms (5 mẫu/lượt, tải dao động). Gate 210 test, coverage 100%, Windows 2 test đạt; cần kiểm cảnh thực và DPI.
 
 - Mục tiêu: chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
 - Đệm chia theo cảnh, xóa cảnh cũ sau hòa tan; đã kiểm sáu chuyển cảnh. Taskbar thật 3840×120 DPI 240 hiển thị đúng, 15 điểm dò không bị chặn; chưa click thật hay thử DPI thật khác. GDI+ ngoài màn hình kiểm sáu cảnh ở 48, 72, 96, 120 px: điểm nội dung, vùng khoét và biểu tượng đạt.

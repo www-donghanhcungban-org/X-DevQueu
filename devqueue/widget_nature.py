@@ -5773,6 +5773,30 @@ class Meadow(Scene):
         c.fill(tuple(shape), Linear(0, 90, 0, 102, ((0, (160, 196, 80)), (1, (80, 130, 44)))))
 
 
+@lru_cache(maxsize=1)
+def acacia_crown_mesh() -> tuple:
+    """Bề mặt tán dù dẹt, nhìn hơi từ trên; toạ độ chuẩn để dùng lại cho từng cây."""
+    rings, sides = 12, 12
+    rows = []
+    for i in range(rings + 1):
+        angle = math.pi * i / rings
+        x, profile = -29 * math.cos(angle), max(0.01, math.sin(angle))
+        rows.append(tuple(bird_camera(x, -(-2.5 - 3.4 * profile * math.sin(TAU * j / sides)),
+                                      9 * profile * math.cos(TAU * j / sides), 0, 20)
+                          for j in range(sides)))
+    groups = {}
+    for i in range(rings):
+        for j in range(sides):
+            points = (rows[i][j], rows[i + 1][j], rows[i + 1][(j + 1) % sides], rows[i][(j + 1) % sides])
+            area = ((points[1][0] - points[0][0]) * (points[3][1] - points[0][1]) -
+                    (points[1][1] - points[0][1]) * (points[3][0] - points[0][0]))
+            if area >= 0:
+                continue
+            light = round(math.sin(TAU * (j + 0.5) / sides) * 4) / 4
+            groups.setdefault(light, []).extend(poly([point[:2] for point in points]))
+    return tuple((tuple(shape), light) for light, shape in groups.items())
+
+
 class Savanna(Scene):
     """Thảo nguyên châu Phi lúc chiều: cỏ vàng, cây keo tán dù, núi tuyết xa; voi, hươu cao cổ, ngựa vằn, linh dương,
     sư tử, báo săn; kền kền lượn vòng trên cao."""
@@ -5860,7 +5884,15 @@ class Savanna(Scene):
         crown = [(x + lerp(-30, 30, i / 8) * k, top - (3 + 4 * math.sin(math.pi * i / 8)) * k * rng.uniform(0.8, 1.2))
                  for i in range(9)]
         crown += [(x + 26 * k, top + 2 * k), (x - 26 * k, top + 2 * k)]
-        c.fill(blob(crown, tension=0.8), Linear(0, top - 8 * k, 0, top + 3 * k, ((0, (98, 112, 58)), (1, (60, 70, 36)))))
+        outline = blob(crown, tension=0.8)
+        c.fill(outline, Linear(0, top - 8 * k, 0, top + 3 * k, ((0, (98, 112, 58)), (1, (60, 70, 36)))))
+        c.save()
+        c.clip(outline)
+        c.translate(x, top)
+        c.scale(k, k)
+        for face, light in acacia_crown_mesh():
+            c.fill(face, fade(shade((78, 98, 45), light * 0.35), 45))
+        c.restore()
         for _ in range(9):
             lx = x + rng.uniform(-24, 24) * k
             ly = top - rng.uniform(1, 6) * k

@@ -572,6 +572,22 @@ class CanvasTest(unittest.TestCase):
 
 
 class ScenesTest(unittest.TestCase):
+    def test_acacia_crown_has_bounded_faces_and_preserves_random_sequence(self):
+        mesh = nature.acacia_crown_mesh()
+        self.assertGreater(len({light for _, light in mesh}), 1)
+        vertices = [cmd[1:] for shape, _ in mesh for cmd in shape if cmd[0] in ("M", "L")]
+        self.assertTrue(vertices)
+        self.assertTrue(all(math.isfinite(value) for point in vertices for value in point))
+        self.assertTrue(all(abs(x) < 32 and -9 < y < 4 for x, y in vertices))
+        scene = nature.make_scene("savanna", 1000, 3)
+        rng, reference = random.Random(42), random.Random(42)
+        for _ in range(36):
+            reference.random()
+        canvas = nature.Recorder()
+        scene.acacia(canvas, 100, 75, 0.5, rng)
+        self.assertEqual(rng.random(), reference.random())
+        self.check(canvas)
+
     def test_clouds_project_depth_and_cache_by_lighting(self):
         scene = nature.make_scene("sky", 1000, 3)
         cloud = scene.clouds[0]
