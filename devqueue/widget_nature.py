@@ -1733,10 +1733,41 @@ def manta_turn_geometry(phase: float, yaw: float) -> tuple:
     return tail, body, tuple((shape, color) for _, shape, color in faces)
 
 
+@lru_cache(maxsize=16)
+def manta_tail_mesh(yaw: float) -> tuple:
+    """Đuôi manta thuôn thành ống, quay cùng camera nghiêng của thân."""
+    ce, se = math.cos(math.radians(50)), math.sin(math.radians(50))
+    rings = []
+    for x, y, radius in ((-23, 0, 1.8), (-42, 1, 1.15), (-65, 3, 0.18)):
+        ring = []
+        for j in range(8):
+            angle = TAU * j / 8
+            px, py, pz = fish_turn_point((x, y + radius * math.sin(angle), radius * math.cos(angle)), yaw)
+            ring.append((px, py * ce + pz * se, -py * se + pz * ce))
+        rings.append(ring)
+    faces = []
+    for row in range(2):
+        for j in range(8):
+            points = (rings[row][j], rings[row + 1][j], rings[row + 1][(j + 1) % 8], rings[row][(j + 1) % 8])
+            u = tuple(points[1][k] - points[0][k] for k in range(3))
+            v = tuple(points[3][k] - points[0][k] for k in range(3))
+            normal = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+            center = tuple(sum(p[k] for p in points) / 4 for k in range(3))
+            if normal[0] * -center[0] + normal[1] * -center[1] + normal[2] * (240 - center[2]) <= 0:
+                continue
+            length = math.sqrt(sum(n * n for n in normal)) or 1
+            light = round(clamp(0.75 + (-0.3 * normal[0] - 0.5 * normal[1] + 0.7 * normal[2]) / length * 0.2, 0.4, 1.1) * 8) / 8
+            projected = [(x * 240 / (240 - z), y * 240 / (240 - z)) for x, y, z in points]
+            faces.append((center[2], poly(projected), light))
+    return tuple(merge_mesh_faces(faces))
+
+
 def draw_turning_manta(c: Canvas, phase: float, yaw: float) -> None:
     """Manta quay liên tục; vây ngực quạt độc lập theo nhịp trong không gian."""
     tail, body, faces = manta_turn_geometry(phase, yaw)
     c.stroke(poly(tail, closed=False), (33, 39, 49), 1.4)
+    for shape, light in manta_tail_mesh(yaw):
+        c.fill(shape, shade((48, 56, 70), light - 1))
     c.fill(blob(body), (48, 56, 70))
     for shape, color in faces:
         c.fill(shape, color)

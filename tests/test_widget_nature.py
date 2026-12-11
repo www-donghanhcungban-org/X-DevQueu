@@ -1685,6 +1685,15 @@ class BeastTest(unittest.TestCase):
 
 
 class BirdAndSeaTest(unittest.TestCase):
+    def test_manta_tail_has_visible_faces_through_turn(self):
+        meshes = [nature.manta_tail_mesh(step * math.pi / 12) for step in range(13)]
+        self.assertTrue(all(mesh for mesh in meshes))
+        self.assertNotEqual(meshes[0], meshes[6])
+        for mesh in meshes:
+            for shape, light in mesh:
+                self.assertTrue(math.isfinite(light))
+                self.assertTrue(all(math.isfinite(value) for cmd in shape for value in cmd[1:]))
+
     def test_manta_turns_without_flattening_and_fits_sprite(self):
         scene = nature.make_scene("ocean", 1000, 3)
         manta = nature.Swimmer(scene, "manta", 0.25, 60, 40, 9)
