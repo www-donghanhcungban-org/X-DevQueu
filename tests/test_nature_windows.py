@@ -24,7 +24,8 @@ class TransitionMaskTest(unittest.TestCase):
                     surface = nature.Surface(gp, width, height)
                     stage = nature.Stage(gp, surface)
                     # Lỗ ở lớp trên cùng phải luôn trong suốt để biểu tượng thật hiện qua.
-                    top = nature.Cutout(gp, [(8, 8, 12, 12)], 0, 0, 0, 0, b"")
+                    # Ảnh 2×2 giả lập nét biểu tượng được vẽ lại bên cạnh lỗ khoét.
+                    top = nature.Cutout(gp, [(8, 8, 12, 12)], 24, 8, 2, 2, bytes((20, 40, 200, 255)) * 4)
                     try:
                         stage.show(nature.SCENES[0], 7, animate=False)
                         stage.frame(0.05, top=top)
@@ -35,6 +36,8 @@ class TransitionMaskTest(unittest.TestCase):
                                 pixel = ctypes.c_uint32()
                                 self.assertEqual(gp.GdipBitmapGetPixel(surface.bitmap, 14, 14, ctypes.byref(pixel)), 0)
                                 self.assertEqual(pixel.value >> 24, 0, (scene, dt, hex(pixel.value)))
+                                self.assertEqual(gp.GdipBitmapGetPixel(surface.bitmap, 24, 8, ctypes.byref(pixel)), 0)
+                                self.assertEqual(pixel.value, 0xFFC82814, (scene, dt, hex(pixel.value)))
                             self.assertIsNone(stage.previous)
                     finally:
                         top.close()
