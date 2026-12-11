@@ -743,7 +743,7 @@ def turning_fish_mesh(depth: float, yaw: float, pattern: str, rings: int = 16, s
             if normal[0] * -cx + normal[1] * -cy + normal[2] * (220 - cz) <= 0:
                 continue
             n = math.sqrt(sum(v * v for v in normal)) or 1
-            light = round(clamp(0.7 + (-0.3 * normal[0] - 0.6 * normal[1] + 0.8 * normal[2]) / n * 0.25, 0.35, 1.1) * 4) / 4
+            light = round(clamp(0.7 + (-0.3 * normal[0] - 0.6 * normal[1] + 0.8 * normal[2]) / n * 0.25, 0.35, 1.1) * 8) / 8
             latitude = math.sin(TAU * (j + 0.5) / sides)
             if pattern == "clown":
                 distance = min(abs(x - center) for center in (-27, 4, 33))
@@ -778,6 +778,10 @@ def draw_turning_fish(c: Canvas, sp: dict, phase: float, yaw: float, detail: boo
                 (-56, d * 0.85, tail_sway), (-34, 3, 0))
     c.fill(projected(tail), sp.get("tail_color", sp["fin"]))
     if detail:
+        # Tia vây bám vào cuống và theo nhịp quẫy trong cùng hệ chiếu 3D.
+        for endpoint in (tail[1], tail[-2]):
+            ray = [fish_project(fish_turn_point(point, yaw)) for point in ((-34, 0, 0), endpoint)]
+            c.stroke(poly(ray, False), fade(shade(sp.get("tail_color", sp["fin"]), -0.45), 130), 0.65)
         c.fill(projected(((-30, -d * 0.6, 0), (-14, -d * 1.25, 0), (8, -d * 1.3, 0), (20, -d * 0.75, 0))), sp["fin"])
         c.fill(projected(((-31, d * 0.42, 0), (-17, d * 1.16, 0), (-4, d * 0.8, 0))), shade(sp["fin"], -0.12))
     mesh = turning_fish_mesh(d, yaw, pattern, 16, 12) if detail else turning_fish_mesh(d, yaw, "", 8, 8)
@@ -792,6 +796,15 @@ def draw_turning_fish(c: Canvas, sp: dict, phase: float, yaw: float, detail: boo
             eye3 = fish_turn_point((34, -d * 0.23, side * d * 0.2), yaw)
             normal = fish_turn_point((0.65, -0.2, side * 0.75), yaw)
             if normal[0] * -eye3[0] + normal[1] * -eye3[1] + normal[2] * (220 - eye3[2]) > 0:
+                # Đường mang nằm trên mặt elipsoid, không trượt khi cá quay.
+                gill = []
+                for i in range(9):
+                    yy = d * (-0.48 + i * 0.12)
+                    xx = 23 + 3 * (yy / d) ** 2
+                    profile = max(0.02, math.sin(math.pi * clamp((xx + 39) / 84)) ** 0.65)
+                    zz = side * d * 0.55 * profile * math.sqrt(max(0, 1 - (yy / (d * profile)) ** 2))
+                    gill.append(fish_project(fish_turn_point((xx, yy, zz), yaw)))
+                c.stroke(blob(gill, closed=False), fade(shade(sp["mid"], -0.55), 120), 0.7)
                 eye(c, *fish_project(eye3), max(2.4, d * 0.15), iris=(210, 190, 120))
                 fin_z = side * d * 0.4
                 fin = ((24, d * 0.2, fin_z), (10, d * 0.05, fin_z * 1.5),

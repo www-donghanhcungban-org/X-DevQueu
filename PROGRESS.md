@@ -22,11 +22,12 @@
 - Đuôi sáu loài ăn cỏ quay, lắc 3D; lưới vằn ngựa vằn mịn hơn. Xem GDI+ bốn góc, kiểm tư thế, cài lại. Thảo nguyên 3840×120 mask median trước/sau 8,88/9,40 và 8,78/9,57 ms (60 khung/lượt). Gate 151 test (5 bỏ qua), coverage 100%, Windows 3 test đạt.
 - Hoa văn hươu cao cổ thành các mảng liên tục trên thân và cổ; gộp mặt kề cùng màu. Xem GDI+ nhiều góc; 52 ảnh gộp/trước gộp trùng pixel, cài lại. Thảo nguyên 3840×120 mask median 9,67/9,49 và 10,08/9,45 ms; p95 26,09/26,92 và 26,02/28,02 ms. Gate 153 test (6 bỏ qua), coverage 100%, Windows 4 test đạt.
 - Bọt mép sóng bờ biển có nhiều mảng mờ; xem GDI+, cài lại.
-- Mây nền trời có múi sáng tối; xem GDI+, cài lại. Dựng nền 3840×120 median 7,9/20,1 ms (6 mẫu).
+- Mây nền trời có múi sáng tối; xem GDI+, cài lại.
+- Cá có mang, tia đuôi theo phép quay và chuyển sáng thân mịn hơn; xem GDI+ 12 tư thế, cài lại. Biển 3840×120 median 17,65/18,56 ms (60 mẫu). Gate 153 test (6 bỏ qua), Windows 4 test, coverage 100%.
 - Vây rùa có sống nổi và hai mặt sáng tối; xem GDI+ 12 tư thế, cài lại.
-- Gốc và bóng cây rừng bám mặt đất; xem GDI+, cài lại. Dựng nền 3840×120 median 75,7/76,9 ms (6 mẫu). Gate 153 test (6 bỏ qua), Windows 4 test, coverage 100%.
+- Gốc và bóng cây rừng bám mặt đất; xem GDI+, cài lại.
 - Vỏ sò biển có bản lề, gờ tỏa và bóng; xem GDI+, cài lại.
-- Núi đồng cỏ có sườn sáng tối; xem GDI+, cài lại. PR #32 nháp.
+- Núi đồng cỏ có sườn sáng tối; đã cài. PR #32 nháp.
 
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
 - Đệm chia theo cảnh, xóa cảnh cũ sau hòa tan. Kiểm Windows sáu chuyển cảnh, mask, giới hạn đệm; gate 135 test (3 bỏ qua). Sau hòa tan 3840×120 từ 95–144 xuống 3–4 ms; cần kiểm tương tác thật.
