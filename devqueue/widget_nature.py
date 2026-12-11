@@ -4415,16 +4415,16 @@ class Meadow(Scene):
         c.sprite(self, ("grass", q), lambda k: self.paint_grass(k, q * TAU / 32), (-2, 80, self.w + 2, 101), 0, 0)
 
     def paint_grass(self, c, sway_phase):
-        shape = ()
+        shape = []
         for x, y, h, ph, _ in self.grass[::2]:
             sway = math.sin(sway_phase + ph + x * 0.01) * h * 0.25
-            shape += blob([(x - 0.8, y), (x + sway * 0.5, y - h * 0.6), (x + sway, y - h), (x + 0.8, y)])
-        c.fill(shape, Linear(0, 90, 0, 102, ((0, (130, 180, 70)), (1, (60, 110, 36)))))
-        shape = ()
+            shape.extend(blob([(x - 0.8, y), (x + sway * 0.5, y - h * 0.6), (x + sway, y - h), (x + 0.8, y)]))
+        c.fill(tuple(shape), Linear(0, 90, 0, 102, ((0, (130, 180, 70)), (1, (60, 110, 36)))))
+        shape = []
         for x, y, h, ph, _ in self.grass[1::2]:
             sway = math.sin(sway_phase + ph + x * 0.01) * h * 0.25
-            shape += blob([(x - 0.8, y), (x + sway * 0.5, y - h * 0.6), (x + sway, y - h), (x + 0.8, y)])
-        c.fill(shape, Linear(0, 90, 0, 102, ((0, (160, 196, 80)), (1, (80, 130, 44)))))
+            shape.extend(blob([(x - 0.8, y), (x + sway * 0.5, y - h * 0.6), (x + sway, y - h), (x + 0.8, y)]))
+        c.fill(tuple(shape), Linear(0, 90, 0, 102, ((0, (160, 196, 80)), (1, (80, 130, 44)))))
 
 
 class Savanna(Scene):
@@ -4521,11 +4521,11 @@ class Savanna(Scene):
     def paint_grass(self, c, sway_phase):
         for part, top, bottom in ((self.grass[::2], (236, 206, 128), (170, 130, 62)),
                                   (self.grass[1::2], (214, 180, 100), (140, 104, 48))):
-            shape = ()
+            shape = []
             for x, y, h, ph in part:
                 sway = math.sin(sway_phase + ph + x * 0.01) * h * 0.22
-                shape += blob([(x - 0.7, y), (x + sway * 0.5, y - h * 0.6), (x + sway, y - h), (x + 0.7, y)])
-            c.fill(shape, Linear(0, 88, 0, 103, ((0, top), (1, bottom))))
+                shape.extend(blob([(x - 0.7, y), (x + sway * 0.5, y - h * 0.6), (x + sway, y - h), (x + 0.7, y)]))
+            c.fill(tuple(shape), Linear(0, 88, 0, 103, ((0, top), (1, bottom))))
 
 
 SCENE_TYPES = {cls.name: cls for cls in (Ocean, Shore, Forest, Sky, Meadow, Savanna)}
