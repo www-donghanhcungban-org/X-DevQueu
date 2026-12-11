@@ -531,6 +531,22 @@ class CreatureBehaviourTest(unittest.TestCase):
                         for x, y in zip(cmd[1::2], cmd[2::2]):
                             self.assertTrue(-90 + margin < x < 90 - margin and -90 + margin < y < 35 - margin)
 
+    def test_ocean_caustics_group_and_fade(self):
+        ocean = self.scene("ocean")
+        ocean.kelp, ocean.anemones = [], []
+        ocean.caustics = [(100, 30, 0, 4), (120, 40, 0, 5)]
+        bright, dark = nature.Recorder(), nature.Recorder()
+        ocean.t = 0
+        ocean.behind(bright)
+        ocean.t = -math.pi / 1.6
+        ocean.behind(dark)
+        def light_ops(canvas):
+            return [op for op in canvas.ops if op[0] == "fill" and isinstance(op[2], tuple)
+                    and op[2][:3] == (194, 241, 245)]
+        self.assertEqual(len(light_ops(bright)), 1)
+        self.assertEqual(len(light_ops(bright)[0][1]), 2)
+        self.assertEqual(light_ops(dark), [])
+
     def test_shore_reflections_follow_sun_and_change_over_time(self):
         shore = self.scene("shore")
         rng = random.Random(shore.seed + 1)

@@ -3874,6 +3874,9 @@ class Ocean(Scene):
 
     def build(self):
         rng, n, w = self.rng, self.count, self.w
+        light_rng = random.Random(self.seed + 3)
+        self.caustics = [(light_rng.uniform(0, w), light_rng.uniform(8, 76), light_rng.uniform(0, TAU),
+                          light_rng.uniform(3, 9)) for _ in range(int(w / 180) + 2)]
         self.kelp = [[rng.uniform(0, w), rng.uniform(40, 75), rng.uniform(0, TAU), rng.uniform(3, 5.5),
                       rng.choice(((70, 120, 40), (96, 128, 44), (52, 104, 52))), rng.random() < 0.35]
                      for _ in range(int(w / 110))]
@@ -3974,6 +3977,13 @@ class Ocean(Scene):
         wave = [(x, 3 + 1.6 * math.sin(x * 0.045 + t * 1.3) + math.sin(x * 0.11 - t * 0.7)) for x in range(-40, int(self.w) + 80, 40)]
         c.fill(blob(wave, closed=False) + (("L", wave[-1][0], -2), ("L", wave[0][0], -2), ("Z",)),
                Linear(0, 0, 0, 7, ((0, (220, 248, 255, 150)), (1, (190, 236, 255, 30)))))
+        bands = [[] for _ in range(5)]
+        for x, y, phase, width in self.caustics:
+            intensity = (0.5 + 0.5 * math.sin(t * 0.8 + phase)) ** 2
+            bands[round(intensity * 4)].append((x + 3 * math.sin(t * 0.3 + phase), y, width, 0.35))
+        for level, spots in enumerate(bands[1:], 1):
+            if spots:
+                c.fill(ellipses(spots), (194, 241, 245, level * 12))
         for i in range(int(self.w / 150)):
             x = (i * 150 + 40 * math.sin(t * 0.3 + i)) % self.w
             c.oval(x, 92 + 3 * math.sin(i * 1.7), 9 + 3 * math.sin(t + i), 1.6, (230, 250, 230, 40))

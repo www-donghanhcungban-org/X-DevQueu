@@ -9,6 +9,7 @@
 ## Làm đẹp widget taskbar
 
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
+- Biển thêm vệt sáng chuyển động, gộp theo độ sáng; xem GDI+, đã cài lại. Gate 135 test (3 bỏ qua), coverage 100%; chưa đo hiệu năng hiệu ứng mới.
 - Mai rùa có đốm bám bề mặt và ẩn theo góc; xem GDI+ ba góc, hai nhịp, kiểm giới hạn. Gate 134 test (3 bỏ qua), coverage 100%, đã cài lại; cần đo hiệu năng khi máy ổn định.
 - Bờ biển có phản chiếu mặt trời lấp lánh; gộp vệt theo 8 mức sáng. Đo xen kẽ 1920×48 không mask: median trước 21,6–26,3 ms, sau 22,2–23,4 ms, p95 dao động 73–89/73–76 ms, chưa kết luận tốc độ; đã cài lại. Phản chiếu thay đổi theo thời gian; xem GDI+, gate 134 test (3 bỏ qua), coverage 100%, đã cài lại. Đo đơn 1920×48 không mask trước/sau median 24/26 ms, p95 50/87 ms; cần đo lại khi tải ổn định.
 - Đồng cỏ thêm hoa nhiều lớp có bóng, đã xem GDI+ và cài lại. Bỏ nhánh vẽ thú cũ không còn được gọi; coverage nhánh 100%, gate 133 test (3 bỏ qua Linux), test GDI+ Windows đạt; đã cài lại.
@@ -23,7 +24,6 @@
 - Voi, hươu cao cổ, cừu dùng 3D ở cả hai hướng ngang; gate xanh 128 test (2 bỏ qua), đã cài lại. Đo đơn thảo nguyên 1920×48, 180 khung không mask: trước 152/11,66/61 ms, 6,56 MB; sau 163/10,79/95 ms, 7,73 MB (đầu/median/p95, bộ đệm); cần đo lại và tối ưu các khung chậm.
 - Nhánh `feat/tiep-tuc-3d`: cua có mai 3D với đốm sáng, chân theo chiều sâu, càng và xoay nhẹ; đã xem ba góc và cài lại. Cá ngựa 3D: đầu cùng camera và nối cổ, vạch theo hướng; đã xem ba góc GDI+, còn cách điệu. Dựng lệnh Recorder sau làm nóng: 0,11 ms/lần; chưa đo khung hình Windows. Gate xanh: 128 test, 2 bỏ qua. Đã xem GDI+ cảnh bờ biển và ba góc cua; còn cần kiểm trên taskbar Windows và tiếp tục các phần 3D bên dưới.
 - Đã chỉnh ô kính và thanh tải; thêm mô hình có phối cảnh cho nhiều loài, cây, rong, san hô và nấm. Thêm bọt biển, dừa và hoa rừng; đã cài và khởi động widget.
-- Sư tử và báo săn quay phối cảnh với đầu và đuôi riêng, đốm bám lưới và vệt mặt báo. Đã xem ảnh GDI+ ba góc và kiểm các dáng bước, chạy và cúi; hai hướng ngang đã chuyển sang 3D.
 - Hươu cao cổ quay với cổ ống thuôn theo trục, đầu, sừng, chân và hoa văn chiếu cùng góc; xem ảnh GDI+ ba góc và hai dáng, kiểm các dáng và giới hạn ảnh đệm. Hai hướng ngang đã chuyển sang 3D; hoa văn còn cách điệu.
 - Voi quay với thân, đầu, bốn chân, hai tai, ngà tùy chọn và vòi uốn dạng ống theo cùng camera. Đã xem ảnh GDI+ ba góc, hai dáng và kiểm giới hạn qua tư thế bước và cúi; hai hướng ngang đã chuyển sang 3D.
 - Cừu quay với thân, mặt tối, tai, chân và các cụm lông sáng tối theo góc nhìn; đã xem ảnh GDI+ ba góc và kiểm giới hạn qua các dáng. Hình vẫn cách điệu; hai hướng ngang đã dùng 3D.
