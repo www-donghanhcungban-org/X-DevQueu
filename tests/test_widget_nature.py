@@ -1086,6 +1086,7 @@ class BirdAndSeaTest(unittest.TestCase):
             self.assertEqual(captured.sprites[0][1][-1], round((1 - face) * 6))
         self.assertEqual({seam for _, _, seam in nature.turning_ellipsoid((-2, -8, 0), (43, 18, 23), math.pi / 2, True)},
                          {False, True})
+        self.assertNotEqual(nature.turtle_shell_mottling(0), nature.turtle_shell_mottling(math.pi / 2))
         for phase in (0, math.pi / 2, math.pi, 3 * math.pi / 2):
             for yaw in (step * math.pi / 12 for step in range(13)):
                 with self.subTest(phase=phase, yaw=yaw):
@@ -1093,6 +1094,7 @@ class BirdAndSeaTest(unittest.TestCase):
                     nature.draw_turning_turtle(c, phase, yaw)
                     self.assertEqual(c.depth, 0)
                     self.assertTrue(nature.turtle_shell_seams(yaw))
+                    self.assertTrue(nature.turtle_shell_mottling(yaw))
                     for op in c.ops:
                         if op[0] not in ("fill", "stroke"):
                             continue

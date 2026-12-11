@@ -971,6 +971,31 @@ def turtle_shell_seams(yaw: float) -> tuple:
     return tuple(commands)
 
 
+@lru_cache(maxsize=32)
+def turtle_shell_mottling(yaw: float) -> tuple:
+    """Đốm trên các tấm mai bám mặt elipsoid và ẩn đi khi ở phía sau."""
+    marks = []
+    for i in range(1, 6):
+        t = math.pi * (i + 0.5) / 7
+        for j in range(8):
+            a = TAU * (j + 0.5) / 8
+            points = []
+            for k in range(8):
+                tt = t + 0.09 * math.cos(TAU * k / 8)
+                aa = a + 0.12 * math.sin(TAU * k / 8)
+                st = math.sin(tt)
+                point = fish_turn_point((-2 - 43 * math.cos(tt), -8 + 18 * st * math.sin(aa),
+                                         23 * st * math.cos(aa)), yaw)
+                normal = fish_turn_point((-math.cos(tt) / 43, st * math.sin(aa) / 18,
+                                          st * math.cos(aa) / 23), yaw)
+                if normal[0] * -point[0] + normal[1] * -point[1] + normal[2] * (220 - point[2]) <= 0:
+                    break
+                points.append(fish_project(point))
+            if len(points) == 8:
+                marks.extend(blob(points))
+    return tuple(marks)
+
+
 def draw_turning_turtle(c: Canvas, phase: float, yaw: float) -> None:
     """Rùa quay với mai, đầu và bốn vây bơi cùng hệ chiếu phối cảnh."""
     beat = math.sin(phase)
@@ -996,6 +1021,7 @@ def draw_turning_turtle(c: Canvas, phase: float, yaw: float) -> None:
     c.fill(tuple(cmd for shape, _, _ in shell for cmd in shape), (132, 108, 62))
     for shape, light, _ in shell:
         c.fill(shape, shade((132, 108, 62), light - 1))
+    c.fill(turtle_shell_mottling(yaw), (211, 184, 117, 100))
     c.stroke(turtle_shell_seams(yaw), (78, 61, 37, 155), 0.8)
     head = turning_ellipsoid((48, -2, 0), (17, 7, 7), yaw)
     c.fill(tuple(cmd for shape, _, _ in head for cmd in shape), (151, 143, 91))
