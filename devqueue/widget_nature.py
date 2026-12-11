@@ -1,8 +1,8 @@
 """Cảnh thiên nhiên động phủ cả taskbar: cá bơi, chim bay, thú chạy nhảy luồn qua các biểu tượng ứng dụng.
 
 Sáu cảnh luân phiên đúng mốc mỗi `natureMinutes` phút (mặc định 5): dưới nước, bờ biển, rừng, bầu trời,
-đồng cỏ, thảo nguyên; chuyển cảnh bằng hoà tan. Mọi hình là vector (đường cong Bézier, dải màu, đổ bóng) vẽ bằng
-GDI+, không cần ảnh hay thư viện ngoài. Biểu tượng ứng dụng trên taskbar được khoét đúng hình (không ô, không
+đồng cỏ, thảo nguyên; chuyển cảnh bằng hoà tan. Hình vector và lưới 3D chiếu phối cảnh được vẽ bằng GDI+,
+không cần ảnh hay thư viện ngoài. Biểu tượng ứng dụng trên taskbar được khoét đúng hình (không ô, không
 viền) để biểu tượng thật vẫn hiện và vẫn bấm được; chữ và biểu tượng trắng (khay, đồng hồ) được vẽ lại bằng màu
 xanh. Con vật ở xa lượn sau biểu tượng, con vật ở gần lướt trước. Phần mô tả cảnh (hình dạng, chuyển động) chỉ
 nói chuyện với lớp `Canvas` nên test được trên mọi hệ điều hành; phần vẽ thật (`GdipCanvas`, `Panel`) chỉ chạy
@@ -16,7 +16,10 @@ import argparse
 import math
 import random
 import sys
+from array import array
+from bisect import bisect_left
 from collections import namedtuple
+from functools import lru_cache
 from pathlib import Path
 
 TAU = math.tau
@@ -44,9 +47,14 @@ def lerp(a: float, b: float, k: float) -> float:
     return a + (b - a) * k
 
 
-def mix(c1: tuple, c2: tuple, k: float) -> tuple:
-    """Trộn màu; giữ kênh alpha của `c1` nếu `c2` không có."""
+@lru_cache(maxsize=8192)
+def _mix_cached(c1: tuple, c2: tuple, k: float) -> tuple:
     return tuple(round(lerp(a, b, k)) for a, b in zip(c1, c2)) + tuple(c1[len(c2):])
+
+
+def mix(c1: tuple, c2: tuple, k: float) -> tuple:
+    """Trộn màu; giữ alpha và tái dùng những màu lặp lại trong ảnh sprite."""
+    return _mix_cached(tuple(c1), tuple(c2), k)
 
 
 def shade(color: tuple, k: float) -> tuple:
@@ -286,8 +294,8 @@ def rect(x: float, y: float, w: float, h: float) -> tuple:
     return poly([(x, y), (x + w, y), (x + w, y + h), (x, y + h)])
 
 
-def ribbon(points, widths) -> tuple:
-    """Dải mềm có bề rộng thay đổi dọc theo đường đi qua `points` (thân rong, cổ, đuôi)."""
+def ribbon_outline(points, widths) -> tuple:
+    """Hai mép của dải có bề rộng thay đổi, dùng cả cho đường cong và mặt cắt 3D."""
     left, right, n = [], [], len(points)
     for i, (x, y) in enumerate(points):
         ax, ay = points[max(i - 1, 0)]
@@ -296,7 +304,12 @@ def ribbon(points, widths) -> tuple:
         nx, ny, half = -(by - ay) / length, (bx - ax) / length, widths[i] / 2
         left.append((x + nx * half, y + ny * half))
         right.append((x - nx * half, y - ny * half))
-    return blob(left + right[::-1])
+    return tuple(left + right[::-1])
+
+
+def ribbon(points, widths) -> tuple:
+    """Dải mềm có bề rộng thay đổi dọc theo đường đi qua `points` (thân rong, cổ, đuôi)."""
+    return blob(ribbon_outline(points, widths))
 
 
 def ik(hip, foot, a: float, b: float, forward: bool):
@@ -392,7 +405,7 @@ def place(c: Canvas, x: float, y: float, size: float, face: float = 1.0, angle: 
 
 def quant(value: float, steps: int, period: float = TAU) -> int:
     """Lượng tử hoá pha để tái dùng ảnh đệm: số bước trong một chu kỳ."""
-    return int(value / period * steps) % steps
+    return math.floor(value / period * steps) % steps
 
 
 def pitch(vy: float, vx: float, face: float, limit: float = 25.0) -> float:
@@ -470,26 +483,595 @@ def fish_body(d: float, snout: bool) -> tuple:
                  (-34, 0.22 * d), (-18, 0.72 * d), (5, 0.98 * d), (30, 0.84 * d), (45, 0.42 * d)])
 
 
+def merge_mesh_faces(faces: list, convex: bool = False) -> list[tuple[tuple, float]]:
+    """Gộp mặt cùng sáng; chỉ gộp toàn cục khi mặt trước của lưới lồi không chồng nhau."""
+    groups = []
+    indices = {}
+    for z, shape, light in sorted(faces, key=lambda face: face[0]):
+        key = round(light, 6)
+        if convex and key in indices:
+            groups[indices[key]][0] += shape
+        elif groups and not convex and key == groups[-1][2]:
+            groups[-1][0] += shape
+        else:
+            indices[key] = len(groups)
+            groups.append([shape, light, key])
+    return [(shape, light) for shape, light, _ in groups]
+
+
+@lru_cache(maxsize=512)
+def fish_mesh(depth: float, phase: float) -> tuple[tuple[tuple, float], ...]:
+    """Lưới thân cá 3D: mặt cắt elip, quay nhẹ theo nhịp bơi rồi chiếu phối cảnh.
+
+    Trả mặt đa giác theo thứ tự xa đến gần và hệ số sáng Lambert; camera ở phía +z.
+    """
+    rings, sides = 6, 8
+    yaw = 0.26 * math.sin(phase)
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    vertices = []
+    for i in range(rings + 1):
+        x = -39 + 84 * i / rings
+        profile = max(0.02, math.sin(math.pi * i / rings) ** 0.65)
+        ring = []
+        for j in range(sides):
+            angle = TAU * j / sides
+            y = depth * profile * math.sin(angle)
+            z = depth * 0.55 * profile * math.cos(angle)
+            ring.append((x * cy + z * sy, y, -x * sy + z * cy))
+        vertices.append(ring)
+    faces = []
+    for i in range(rings):
+        for j in range(sides):
+            points = [vertices[i][j], vertices[i + 1][j], vertices[i + 1][(j + 1) % sides], vertices[i][(j + 1) % sides]]
+            # Chỉ vẽ nửa hướng về camera; mặt còn lại bị thân che.
+            angle = TAU * (j + 0.5) / sides
+            if math.cos(angle) <= 0:
+                continue
+            light = clamp(0.70 - 0.25 * math.sin(angle) + 0.22 * math.cos(angle) * (cy - 0.5 * sy), 0.35, 1.15)
+            projected = [(x * 220 / (220 - z), y * 220 / (220 - z)) for x, y, z in points]
+            faces.append((sum(p[2] for p in points) / 4, poly(projected), light))
+    return tuple(merge_mesh_faces(faces, convex=True))
+
+
+@lru_cache(maxsize=128)
+def marked_fish_mesh(depth: float, phase: float, pattern: str) -> tuple[tuple[tuple, float, str], ...]:
+    """Lưới cá gắn hoa văn theo vị trí trên bề mặt, không phụ thuộc mặt phẳng màn hình."""
+    rings, sides = 24, 32 if pattern == "emperor" else 16
+    yaw = 0.26 * math.sin(phase)
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    vertices = []
+    for i in range(rings + 1):
+        x = -39 + 84 * i / rings
+        profile = max(0.02, math.sin(math.pi * i / rings) ** 0.65)
+        row = []
+        for j in range(sides):
+            a = TAU * j / sides
+            y, z = depth * profile * math.sin(a), depth * 0.55 * profile * math.cos(a)
+            row.append((x * cy + z * sy, y, -x * sy + z * cy))
+        vertices.append(row)
+    groups = {}
+    for i in range(rings):
+        x = -39 + 84 * (i + 0.5) / rings
+        for j in range(sides):
+            angle = TAU * (j + 0.5) / sides
+            if math.cos(angle) <= 0:
+                continue
+            points = [vertices[i][j], vertices[i + 1][j], vertices[i + 1][(j + 1) % sides], vertices[i][(j + 1) % sides]]
+            if pattern == "clown":
+                distance = min(abs(x - center) for center in (-27, 4, 33))
+                material = "white" if distance < 3.8 else "edge" if distance < 5.5 else "body"
+            elif pattern == "tang":  # dải tối dọc lưng, để lại mảng xanh giữa thân
+                y = math.sin(angle)
+                material = "mark" if -0.82 < y < -0.1 and -32 < x < 32 else "body"
+                if -24 < x < 9 and -0.68 < y < -0.38:
+                    material = "body"
+            elif pattern == "spine":  # cá đuôi gai vàng: gai trắng nhỏ gần cuống đuôi
+                material = "mark" if -35 < x < -28 and abs(math.sin(angle)) < 0.25 else "body"
+            else:  # cá thiên thần hoàng đế: sọc vàng chạy quanh thân và mặt nạ tối
+                material = "mark" if -35 < x < 30 and j % 2 == 0 else "body"
+                if x > 30 and -0.85 < math.sin(angle) < 0.35:
+                    material = "edge"
+            light = round(clamp(0.70 - 0.25 * math.sin(angle) + 0.22 * math.cos(angle) * (cy - 0.5 * sy), 0.35, 1.15) * 4) / 4
+            projected = [(px * 220 / (220 - pz), py * 220 / (220 - pz)) for px, py, pz in points]
+            key = (material, round(light, 6))
+            if key not in groups:
+                groups[key] = [(), light]
+            groups[key][0] += poly(projected)
+    return tuple((shape, light, material) for (material, _), (shape, light) in groups.items())
+
+
+def coral_mesh(height: float, rng, depth: int) -> list[tuple[tuple, float]]:
+    """Các nhánh san hô là ống 3D thuôn dần, chiếu lên mặt phẳng theo camera +z."""
+    segments = []
+
+    def branch(start, length, level, lean):
+        if level == 0 or length < 2:
+            return
+        end = (start[0] + math.sin(lean) * length, start[1] - math.cos(lean) * length,
+               start[2] + rng.uniform(-0.35, 0.35) * length)
+        index = len(segments)
+        segments.append(None)
+        for side in (-1, 1):
+            angle = clamp(lean + side * math.radians(rng.uniform(15, 35)), -1.2, 1.2)
+            branch(end, length * rng.uniform(0.55, 0.75), level - 1, angle)
+        segments[index] = (start, end, 0.6 + level * 0.7, len(segments) == index + 1)
+
+    branch((0.0, 0.0, 0.0), height, depth, math.radians(rng.uniform(-12, 12)))
+    faces = []
+    sides = 8
+    for start, end, radius, terminal in segments:
+        dx, dy, dz = (end[i] - start[i] for i in range(3))
+        length = math.sqrt(dx * dx + dy * dy + dz * dz)
+        # Hai vector đơn vị vuông góc với trục nhánh.
+        horizontal = math.hypot(dx, dy)
+        u = (-dy / horizontal, dx / horizontal, 0.0)
+        v = (-dz * u[1] / length, dz * u[0] / length, horizontal / length)
+        rings = []
+        for center, r in ((start, radius), (end, radius * 0.62)):
+            ring = []
+            for j in range(sides):
+                angle = TAU * j / sides
+                normal = tuple(u[k] * math.cos(angle) + v[k] * math.sin(angle) for k in range(3))
+                ring.append(tuple(center[k] + r * normal[k] for k in range(3)))
+            rings.append(ring)
+        for j in range(sides):
+            angle = TAU * (j + 0.5) / sides
+            normal = tuple(u[k] * math.cos(angle) + v[k] * math.sin(angle) for k in range(3))
+            if normal[2] <= 0:  # mặt sau của ống đặc bị chính nhánh che
+                continue
+            points = [rings[0][j], rings[1][j], rings[1][(j + 1) % sides], rings[0][(j + 1) % sides]]
+            projected = [(x * 240 / (240 - z), y * 240 / (240 - z)) for x, y, z in points]
+            light = round(clamp(0.7 + (-normal[0] - normal[1] + normal[2]) * 0.24, 0.32, 1.2) * 8) / 8
+            faces.append((sum(p[2] for p in points) / 4, poly(projected), light))
+        if terminal:
+            # Bán cầu thuôn khép miệng ống ở đầu nhánh, cùng trục và ánh sáng với thân.
+            axis = (dx / length, dy / length, dz / length)
+            r = radius * 0.62
+            mid = [tuple(end[k] + axis[k] * r * 0.7 + (p[k] - end[k]) * 0.7 for k in range(3))
+                   for p in rings[1]]
+            tip = tuple(end[k] + axis[k] * r for k in range(3))
+            for j in range(sides):
+                angle = TAU * (j + 0.5) / sides
+                radial = tuple(u[k] * math.cos(angle) + v[k] * math.sin(angle) for k in range(3))
+                for low, high, a in ((rings[1], mid, math.pi / 8), (mid, (tip,) * sides, 3 * math.pi / 8)):
+                    normal = tuple(radial[k] * math.cos(a) + axis[k] * math.sin(a) for k in range(3))
+                    if normal[2] <= 0:
+                        continue
+                    points = (low[j], high[j], high[(j + 1) % sides], low[(j + 1) % sides])
+                    projected = [(x * 240 / (240 - z), y * 240 / (240 - z)) for x, y, z in points]
+                    light = round(clamp(0.7 + (-normal[0] - normal[1] + normal[2]) * 0.24, 0.32, 1.2) * 8) / 8
+                    faces.append((sum(p[2] for p in points) / 4, poly(projected), light))
+    return merge_mesh_faces(faces)
+
+
+@lru_cache(maxsize=32)
+def sponge_tube_mesh(height: float) -> tuple:
+    """Ống bọt biển thuôn về gốc, nhìn từ phía trước và hơi từ trên xuống."""
+    sides = 12
+    rings = []
+    for y, radius in ((0, 1.5), (-height, 2.5)):
+        rings.append([(radius * math.cos(TAU * j / sides),
+                       y + radius * 0.52 * math.sin(TAU * j / sides)) for j in range(sides)])
+    faces = []
+    for j in range(sides // 2):
+        a = TAU * (j + 0.5) / sides
+        light = round((0.72 + 0.2 * math.cos(a) + 0.12 * math.sin(a)) * 8) / 8
+        faces.append((poly((rings[0][j], rings[0][j + 1], rings[1][j + 1], rings[1][j])), light))
+    return tuple(faces)
+
+
+def starfish_mesh(angle: float) -> tuple:
+    """Sao biển năm tay: mặt nổi, gờ tay và cạnh dày nằm trên mặt cát."""
+    boundary = []
+    for i in range(30):
+        theta = angle + (i - 3) * TAU / 30
+        radius = (0.43, 0.57, 0.9, 1, 0.9, 0.57)[i % 6]
+        boundary.append((radius * math.cos(theta), radius * math.sin(theta), 0.06))
+
+    def project(point):
+        x, depth, height = point
+        return x, depth * 0.42 - height
+
+    def face(points):
+        return poly([project(point) for point in points])
+
+    outline = blob([project(point) for point in boundary], tension=0.3)
+    sides = []
+    for a, b in zip(boundary, boundary[1:] + boundary[:1]):
+        if b[0] < a[0]:  # cạnh quay về camera nằm phía trước
+            sides.extend(face((a, b, (b[0], b[1], 0), (a[0], a[1], 0))))
+
+    groups = {}
+    center = (0.0, 0.0, 0.24)
+    for arm in range(5):
+        tip = 6 * arm + 3
+        theta = angle + arm * TAU / 5
+        ridge = (0.53 * math.cos(theta), 0.53 * math.sin(theta), 0.19)
+        for k in range(6):
+            a, b = boundary[(tip - 3 + k) % 30], boundary[(tip - 2 + k) % 30]
+            u, v = tuple(a[i] - ridge[i] for i in range(3)), tuple(b[i] - ridge[i] for i in range(3))
+            normal = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+            length = math.sqrt(sum(component * component for component in normal)) or 1
+            light = round(clamp(0.88 + (-0.4 * normal[0] - 0.6 * normal[1] + 0.7 * normal[2]) / length * 0.3,
+                                0.5, 1.2) * 8) / 8
+            groups.setdefault(light, []).extend(face((ridge, a, b)))
+        groups.setdefault(1.0, []).extend(face((center, boundary[tip - 3], ridge)))
+        groups[1.0].extend(face((center, ridge, boundary[(tip + 3) % 30])))
+    return outline, tuple(sides), tuple((tuple(shape), light) for light, shape in groups.items())
+
+
+def paint_volume(c: Canvas, outline: tuple, color: tuple, depth: float, phase: float,
+                 x: float = 0, y: float = 0, width: float = 1) -> None:
+    """Chiếu lưới thể tích trong biên dạng riêng của loài; các chi tiết được vẽ tiếp ở phía trước."""
+    c.save()
+    c.clip(outline)
+    c.translate(x, y)
+    c.scale(width, 1)
+    for face, light in fish_mesh(depth, phase):
+        c.fill(face, shade(color, light - 1))
+    c.restore()
+
+
+@lru_cache(maxsize=64)
+def jelly_mesh(width: float, height: float) -> tuple[tuple[tuple, float], ...]:
+    """Nửa cầu 3D trong suốt của sứa, nhìn hơi từ trên xuống."""
+    rings, sides = 4, 8
+    points = []
+    for i in range(rings + 1):
+        theta = math.pi * 0.5 * i / rings
+        row = []
+        for j in range(sides):
+            phi = TAU * j / sides
+            x = width * math.sin(theta) * math.cos(phi)
+            z = width * 0.7 * math.sin(theta) * math.sin(phi)
+            y = -height * math.cos(theta) + z * 0.16
+            row.append((x, y, z))
+        points.append(row)
+    faces = []
+    for i in range(rings):
+        for j in range(sides):
+            quad = [points[i][j], points[i + 1][j], points[i + 1][(j + 1) % sides], points[i][(j + 1) % sides]]
+            projected = [(x * 220 / (220 - z), y * 220 / (220 - z)) for x, y, z in quad]
+            light = clamp(0.7 + 0.25 * math.cos(TAU * (j + 0.5) / sides), 0.4, 1.0)
+            faces.append((sum(p[2] for p in quad) / 4, poly(projected), light))
+    # Mặt trong suốt phải vẽ riêng từng lớp để alpha ở vùng giao được cộng đúng thứ tự.
+    return tuple((shape, light) for _, shape, light in sorted(faces, key=lambda face: face[0]))
+
+
+@lru_cache(maxsize=128)
+def tube_mesh(spine: tuple, widths: tuple) -> tuple[tuple[tuple, float], ...]:
+    """Quét mặt cắt tròn 3D dọc một sống cong và chiếu phần quay về camera."""
+    sides = 8
+    rings = []
+    normals = []
+    for i, (x, y) in enumerate(spine):
+        before, after = spine[max(0, i - 1)], spine[min(len(spine) - 1, i + 1)]
+        dx, dy = after[0] - before[0], after[1] - before[1]
+        length = math.hypot(dx, dy) or 1.0
+        nx, ny = -dy / length, dx / length
+        ring = []
+        for j in range(sides):
+            angle = TAU * j / sides
+            radius = widths[i] / 2
+            ring.append((x + nx * radius * math.sin(angle), y + ny * radius * math.sin(angle),
+                         radius * math.cos(angle)))
+        rings.append(ring)
+        normals.append((nx, ny))
+    faces = []
+    for i in range(len(spine) - 1):
+        for j in (0, 1, 6, 7):
+            angle = TAU * (j + 0.5) / sides
+            points = [rings[i][j], rings[i + 1][j], rings[i + 1][(j + 1) % sides], rings[i][(j + 1) % sides]]
+            projected = [(x * 220 / (220 - z), y * 220 / (220 - z)) for x, y, z in points]
+            nx, ny = normals[i]
+            light = round(clamp(0.75 + (math.cos(angle) - (nx + ny) * math.sin(angle)) * 0.2, 0.4, 1.1) * 8) / 8
+            faces.append((sum(p[2] for p in points) / 4, poly(projected), light))
+    return tuple(merge_mesh_faces(faces))
+
+
+def fish_fin(points: tuple, root: float, phase: float) -> tuple:
+    """Xoay vây quanh cuống theo nhịp bơi, rồi chiếu về camera."""
+    angle = 0.85 * math.sin(phase)
+    projected = []
+    for x, y in points:
+        dx = x - root
+        z = -dx * math.sin(angle)
+        perspective = 220 / (220 - z)
+        projected.append((root + dx * math.cos(angle) * perspective, y * perspective))
+    return blob(projected)
+
+
+def fish_feature(x: float, y: float, depth: float, phase: float) -> tuple[float, float]:
+    """Chiếu một điểm bám mặt ngoài thân cá theo cùng góc quay với lưới."""
+    yaw = 0.26 * math.sin(phase)
+    profile = max(0.02, math.sin(math.pi * clamp((x + 39) / 84)) ** 0.65)
+    z = depth * 0.55 * profile
+    rotated_x = x * math.cos(yaw) + z * math.sin(yaw)
+    rotated_z = -x * math.sin(yaw) + z * math.cos(yaw)
+    perspective = 220 / (220 - rotated_z)
+    return rotated_x * perspective, y * perspective
+
+
+def fish_turn_point(point: tuple, yaw: float) -> tuple[float, float, float]:
+    """Quay điểm trong không gian quanh trục đứng; camera ở z = 220."""
+    x, y, z = point
+    return x * math.cos(yaw) - z * math.sin(yaw), y, x * math.sin(yaw) + z * math.cos(yaw)
+
+
+def fish_project(point: tuple) -> tuple[float, float]:
+    x, y, z = point
+    k = 220 / (220 - z)
+    return x * k, y * k
+
+
+def fish_bend(x: float, phase: float) -> tuple:
+    """Độ lệch ngang và tiếp tuyến của sống cá, tăng dần về cuống đuôi."""
+    amount = max(0.0, (34 - x) / 73)
+    angle = phase - 2 * amount
+    offset = 6 * amount * amount * math.sin(angle)
+    slope = 6 / 73 * (-2 * amount * math.sin(angle) + 2 * amount * amount * math.cos(angle))
+    return offset, slope
+
+
+def fish_deform(point: tuple, phase: float) -> tuple:
+    x, y, z = point
+    return x, y, z + fish_bend(x, phase)[0]
+
+
+@lru_cache(maxsize=512)
+def turning_fish_mesh(depth: float, yaw: float, pattern: str, rings: int = 16, sides: int = 12,
+                      phase: float = 0.0) -> tuple:
+    """Lưới kín hai mặt của cá khi quay đầu; loại mặt khuất theo pháp tuyến sau khi quay."""
+    rows, projected = [], []
+    yaw_cos, yaw_sin = math.cos(yaw), math.sin(yaw)
+    angles = tuple((math.sin(TAU * j / sides), math.cos(TAU * j / sides)) for j in range(sides))
+    for i in range(rings + 1):
+        x = -39 + 84 * i / rings
+        profile = max(0.02, math.sin(math.pi * i / rings) ** 0.65)
+        offset, _ = fish_bend(x, phase)
+        row = []
+        for sine, cosine in angles:
+            z = offset + depth * 0.55 * profile * cosine
+            row.append((x * yaw_cos - z * yaw_sin, depth * profile * sine, x * yaw_sin + z * yaw_cos))
+        rows.append(row)
+        projected.append([fish_project(point) for point in row])
+    groups = {}
+    latitudes = tuple(math.sin(TAU * (j + 0.5) / sides) for j in range(sides))
+    for i in range(rings):
+        x = -39 + 84 * (i + 0.5) / rings
+        clown_distance = min(abs(x - center) for center in (-27, 4, 33)) if pattern == "clown" else 0
+        for j in range(sides):
+            next_j = (j + 1) % sides
+            p0, p1, p2, p3 = rows[i][j], rows[i + 1][j], rows[i + 1][next_j], rows[i][next_j]
+            ax, ay, az = p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]
+            bx, by, bz = p3[0] - p0[0], p3[1] - p0[1], p3[2] - p0[2]
+            nx, ny, nz = ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
+            cx = (p0[0] + p1[0] + p2[0] + p3[0]) / 4
+            cy = (p0[1] + p1[1] + p2[1] + p3[1]) / 4
+            cz = (p0[2] + p1[2] + p2[2] + p3[2]) / 4
+            if nx * -cx + ny * -cy + nz * (220 - cz) <= 0:
+                continue
+            n = math.sqrt(nx * nx + ny * ny + nz * nz) or 1
+            light = round(clamp(0.7 + (-0.3 * nx - 0.6 * ny + 0.8 * nz) / n * 0.25, 0.35, 1.1) * 8) / 8
+            latitude = latitudes[j]
+            if pattern == "clown":
+                material = "white" if clown_distance < 4 else "edge" if clown_distance < 6 else "body"
+            elif pattern == "tang":
+                material = "mark" if -0.82 < latitude < -0.1 and -32 < x < 32 else "body"
+            elif pattern == "spine":
+                material = "mark" if -35 < x < -28 and abs(latitude) < 0.3 else "body"
+            elif pattern == "emperor":
+                material = "mark" if j % 2 == 0 and -35 < x < 30 else "body"
+            else:
+                material = "body"
+            key = (material, light)
+            groups.setdefault(key, []).extend(poly((projected[i][j], projected[i + 1][j],
+                                                    projected[i + 1][next_j], projected[i][next_j])))
+    return tuple((tuple(shape), light, material) for (material, light), shape in groups.items())
+
+
+@lru_cache(maxsize=768)
+def turning_fish_tail(kind: str, depth: float, phase: float) -> tuple:
+    """Vây đuôi quay theo tiếp tuyến của thân tại cuống."""
+    offset, slope = fish_bend(-34, phase)
+    ca = 1 / math.sqrt(1 + slope * slope)
+    sa = slope * ca
+    if kind == "round":
+        points = ((0, -3), (-15, -depth * 0.7), (-23, -depth * 0.4), (-25, 0),
+                  (-23, depth * 0.4), (-15, depth * 0.7), (0, 3))
+    else:
+        cut = -14 if kind == "lunate" else -16
+        points = ((0, -3), (-22, -depth * 0.85), (cut, 0), (-22, depth * 0.85), (0, 3))
+    return tuple((-34 + dx * ca, y, offset + dx * sa) for dx, y in points)
+
+
+@lru_cache(maxsize=512)
+def turning_fish_tail_mesh(kind: str, depth: float, phase: float, yaw: float) -> tuple:
+    """Hai mặt vây đuôi có sống nổi và cùng tiếp tuyến với cuống."""
+    points = turning_fish_tail(kind, depth, phase)
+    offset, slope = fish_bend(-34, phase)
+    ca = 1 / math.sqrt(1 + slope * slope)
+    sa = slope * ca
+    faces = []
+    for side in (-1, 1):
+        ridge = (-34 - 8 * ca - side * 1.2 * sa, 0, offset - 8 * sa + side * 1.2 * ca)
+        outward = fish_turn_point((-side * sa, 0, side * ca), yaw)
+        for a, b in zip(points, points[1:] + points[:1]):
+            vertices = [fish_turn_point(p, yaw) for p in (ridge, a, b)]
+            u = tuple(vertices[1][i] - vertices[0][i] for i in range(3))
+            v = tuple(vertices[2][i] - vertices[0][i] for i in range(3))
+            normal = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+            if sum(normal[i] * outward[i] for i in range(3)) < 0:
+                normal = tuple(-value for value in normal)
+            center = tuple(sum(p[i] for p in vertices) / 3 for i in range(3))
+            if normal[0] * -center[0] + normal[1] * -center[1] + normal[2] * (220 - center[2]) <= 0:
+                continue
+            length = math.sqrt(sum(value * value for value in normal)) or 1
+            light = round(clamp(0.8 + (-0.3 * normal[0] - 0.6 * normal[1] + 0.7 * normal[2]) / length * 0.25,
+                                0.45, 1.1) * 8) / 8
+            faces.append((center[2], poly([fish_project(p) for p in vertices]), light))
+    return tuple(merge_mesh_faces(faces))
+
+
+def fish_pectoral_fin_points(depth: float, phase: float, yaw: float) -> tuple:
+    """Hai vây ngực đã uốn, theo thứ tự phía xa rồi phía gần camera."""
+    offset, slope = fish_bend(24, phase)
+    center = fish_turn_point((24, depth * 0.2, offset), yaw)
+    normal = fish_turn_point((-slope, 0, 1), yaw)
+    near = 1 if normal[0] * -center[0] + normal[2] * (220 - center[2]) >= 0 else -1
+    fins = []
+    for side in (-near, near):
+        z = side * depth * 0.4
+        points = ((24, depth * 0.2, z), (10, depth * 0.05, z * 1.5),
+                  (3, depth * 0.3, z * (1.8 + 0.3 * math.sin(phase))), (14, depth * 0.46, z * 1.4))
+        fins.append(tuple(fish_deform(point, phase) for point in points))
+    return tuple(fins)
+
+
+def fish_pectoral_outline(points: tuple, yaw: float) -> tuple:
+    return blob([fish_project(fish_turn_point(point, yaw)) for point in points])
+
+
+def fish_pectoral_fins(depth: float, phase: float, yaw: float) -> tuple:
+    """Biên cong chiếu của hai vây ngực, phía xa trước phía gần."""
+    return tuple(fish_pectoral_outline(fin, yaw) for fin in fish_pectoral_fin_points(depth, phase, yaw))
+
+
+@lru_cache(maxsize=512)
+def fish_median_fin_mesh(depth: float, phase: float, yaw: float, dorsal: bool) -> tuple:
+    """Hai mặt vây lưng hoặc vây bụng, có sống nổi và uốn cùng thân cá."""
+    if dorsal:
+        outline = ((-30, -depth * 0.6), (-14, -depth * 1.25),
+                   (8, -depth * 1.3), (20, -depth * 0.75))
+        center = (-5, -depth * 0.97)
+    else:
+        outline = ((-31, depth * 0.42), (-17, depth * 1.16), (-4, depth * 0.8))
+        center = (-17, depth * 0.78)
+    # Lấy mẫu chính đường Catmull-Rom được dùng cho viền vây cũ.
+    rim = []
+    for i, p1 in enumerate(outline):
+        p0, p2, p3 = outline[i - 1], outline[(i + 1) % len(outline)], outline[(i + 2) % len(outline)]
+        for step in range(4):
+            t = step / 4
+            rim.append(tuple(0.5 * ((2 * p1[k]) + (-p0[k] + p2[k]) * t +
+                                    (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t * t +
+                                    (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t * t * t)
+                             for k in range(2)))
+    faces = []
+    for side in (-1, 1):
+        ridge = (center[0], center[1], side * min(2.0, depth * 0.08))
+        outward = fish_turn_point((0, 0, side), yaw)
+        for a, b in zip(rim, rim[1:] + rim[:1]):
+            vertices = [fish_turn_point(fish_deform(p, phase), yaw)
+                        for p in (ridge, (a[0], a[1], 0), (b[0], b[1], 0))]
+            u = tuple(vertices[1][i] - vertices[0][i] for i in range(3))
+            v = tuple(vertices[2][i] - vertices[0][i] for i in range(3))
+            normal = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+            if sum(normal[i] * outward[i] for i in range(3)) < 0:
+                normal = tuple(-value for value in normal)
+            middle = tuple(sum(p[i] for p in vertices) / 3 for i in range(3))
+            if normal[0] * -middle[0] + normal[1] * -middle[1] + normal[2] * (220 - middle[2]) <= 0:
+                continue
+            length = math.sqrt(sum(value * value for value in normal)) or 1
+            light = round(clamp(0.8 + (-0.3 * normal[0] - 0.6 * normal[1] + 0.7 * normal[2]) / length * 0.25,
+                                0.45, 1.1) * 8) / 8
+            faces.append((middle[2], poly([fish_project(p) for p in vertices]), light))
+    return tuple(merge_mesh_faces(faces))
+
+
+def draw_turning_fish(c: Canvas, sp: dict, phase: float, yaw: float, detail: bool = True) -> None:
+    """Vẽ cá lúc quay bằng cùng camera cho thân, vây và mắt hai bên."""
+    d, pattern = sp["depth"] * 50, sp.get("pattern", "")
+    colors = {"body": sp["mid"], "white": (250, 250, 248), "edge": sp.get("edge", (20, 12, 8)),
+              "mark": {"spine": (250, 250, 240), "emperor": (255, 212, 70)}.get(pattern, (6, 8, 22))}
+    def projected(points):
+        return blob([fish_project(fish_turn_point(fish_deform(point, phase), yaw)) for point in points])
+    tail = turning_fish_tail(sp["tail"], d, phase)
+    c.fill(blob([fish_project(fish_turn_point(point, yaw)) for point in tail]), sp.get("tail_color", sp["fin"]))
+    if detail:
+        for shape, light in turning_fish_tail_mesh(sp["tail"], d, phase, yaw):
+            c.fill(shape, shade(sp.get("tail_color", sp["fin"]), light - 1))
+        # Tia vây bám vào cuống và theo nhịp quẫy trong cùng hệ chiếu 3D.
+        for endpoint in (tail[1], tail[-2]):
+            root = (-34, 0, fish_bend(-34, phase)[0])
+            ray = [fish_project(fish_turn_point(point, yaw)) for point in (root, endpoint)]
+            c.stroke(poly(ray, False), fade(shade(sp.get("tail_color", sp["fin"]), -0.45), 130), 0.65)
+        c.fill(projected(((-30, -d * 0.6, 0), (-14, -d * 1.25, 0), (8, -d * 1.3, 0), (20, -d * 0.75, 0))), sp["fin"])
+        c.fill(projected(((-31, d * 0.42, 0), (-17, d * 1.16, 0), (-4, d * 0.8, 0))), shade(sp["fin"], -0.12))
+        for dorsal in (True, False):
+            color = sp["fin"] if dorsal else shade(sp["fin"], -0.12)
+            for shape, light in fish_median_fin_mesh(d, phase, yaw, dorsal):
+                c.fill(shape, shade(color, light - 1))
+        fin_points = fish_pectoral_fin_points(d, phase, yaw)
+        far_fin, near_fin = (fish_pectoral_outline(points, yaw) for points in fin_points)
+
+        def pectoral(shape, points):
+            c.fill(shape, fade(sp["fin"], 190))
+            for face, light in aquatic_flipper_mesh(points, yaw):
+                c.fill(face, fade(shade(sp["fin"], light - 1), 110))
+
+        pectoral(far_fin, fin_points[0])
+    mesh = turning_fish_mesh(d, yaw, pattern, 16, 12, phase) if detail else turning_fish_mesh(d, yaw, "", 8, 8, phase)
+    c.fill(tuple(cmd for shape, _, _ in mesh for cmd in shape), sp["mid"])
+    for shape, light, material in mesh:
+        c.fill(shape, shade(colors[material], light - 1))
+    if detail:
+        pectoral(near_fin, fin_points[1])
+        if sp.get("snout"):
+            c.fill(projected(((41, -d * 0.12, -d * 0.06), (54, d * 0.08, 0),
+                              (41, d * 0.2, d * 0.06))), sp["mid"])
+        for side in (-1, 1):
+            eye3 = fish_turn_point(fish_deform((34, -d * 0.23, side * d * 0.2), phase), yaw)
+            normal = fish_turn_point((0.65, -0.2, side * 0.75), yaw)
+            if normal[0] * -eye3[0] + normal[1] * -eye3[1] + normal[2] * (220 - eye3[2]) > 0:
+                # Đường mang nằm trên mặt elipsoid, không trượt khi cá quay.
+                gill = []
+                for i in range(9):
+                    yy = d * (-0.48 + i * 0.12)
+                    xx = 23 + 3 * (yy / d) ** 2
+                    profile = max(0.02, math.sin(math.pi * clamp((xx + 39) / 84)) ** 0.65)
+                    zz = side * d * 0.55 * profile * math.sqrt(max(0, 1 - (yy / (d * profile)) ** 2))
+                    gill.append(fish_project(fish_turn_point(fish_deform((xx, yy, zz), phase), yaw)))
+                c.stroke(blob(gill, closed=False), fade(shade(sp["mid"], -0.55), 120), 0.7)
+                eye(c, *fish_project(eye3), max(2.4, d * 0.15), iris=(210, 190, 120))
+                if pattern == "spots":
+                    for x in (18, 9, 0, -9):
+                        profile = max(0.02, math.sin(math.pi * clamp((x + 39) / 84)) ** 0.65)
+                        spot = fish_turn_point(fish_deform((x, -0.36 * d, side * d * 0.48 * profile), phase), yaw)
+                        c.oval(*fish_project(spot), 1.6, 1.6, (20, 40, 60, 180))
+    else:
+        side = 1 if math.cos(yaw) >= 0 else -1
+        position = fish_turn_point(fish_deform((34, -d * 0.23, side * d * 0.2), phase), yaw)
+        c.oval(*fish_project(position), 1.4, 1.4, (25, 30, 34))
+
+
 def draw_fish(c: Canvas, sp: dict, phase: float, detail: bool = True) -> None:
     """Cá nhìn ngang, mũi ở x=+50. Vây đuôi co giãn theo nhịp quẫy (cá quẫy đuôi theo chiều ngang)."""
     d = sp["depth"] * 50
-    flick = 0.6 + 0.4 * math.cos(phase)
     fin, tail_color = sp["fin"], sp.get("tail_color", sp["fin"])
     px, th = -35.0, d * 0.95
     shapes = {"fork": [(2, -0.16), (-21, -1.0), (-13, -0.22), (-10, 0), (-13, 0.22), (-21, 1.0), (2, 0.16)],
               "lunate": [(2, -0.16), (-18, -1.0), (-10, -0.34), (-8, 0), (-10, 0.34), (-18, 1.0), (2, 0.16)],
               "round": [(2, -0.18), (-12, -0.78), (-20, -0.34), (-21, 0), (-20, 0.34), (-12, 0.78), (2, 0.18)]}
-    tail = blob([(px + x * flick, y * (d if abs(y) < 0.2 else th)) for x, y in shapes[sp["tail"]]])
+    tail = fish_fin(tuple((px + x, y * (d if abs(y) < 0.2 else th)) for x, y in shapes[sp["tail"]]), px, phase)
     c.fill(tail, Linear(px, 0, px - 21, 0, ((0, shade(tail_color, -0.2)), (1, fade(tail_color, 225)))))
     if detail:
-        c.fill(blob([(20, -0.88 * d), (6, -1.32 * d), (-14, -1.22 * d), (-31, -0.42 * d), (-12, -0.78 * d)]),
+        c.fill(fish_fin(((20, -0.88 * d), (6, -1.32 * d), (-14, -1.22 * d), (-31, -0.42 * d), (-12, -0.78 * d)), -12, 0.3 * math.sin(phase)),
                fade(fin, 225))
-        c.fill(blob([(-4, 0.8 * d), (-17, 1.16 * d), (-31, 0.42 * d), (-16, 0.74 * d)]), fade(fin, 215))
+        c.fill(fish_fin(((-4, 0.8 * d), (-17, 1.16 * d), (-31, 0.42 * d), (-16, 0.74 * d)), -16, 0.3 * math.sin(phase)), fade(fin, 215))
     body = fish_body(d, sp.get("snout", False))
-    c.fill(body, Linear(0, -d, 0, d, ((0, sp["back"]), (0.5, sp["mid"]), (1, sp["belly"]))))
+    # Lưới thực sự có toạ độ x/y/z và chiếu phối cảnh; giữ đường viền mượt và hoa văn của từng loài.
+    if sp.get("pattern") in ("clown", "tang", "spine", "emperor") and detail:
+        colors = {"body": sp["mid"], "white": (250, 250, 248), "edge": sp.get("edge", (20, 12, 8)),
+                  "mark": {"spine": (250, 250, 240), "emperor": (255, 212, 70)}.get(sp["pattern"], (6, 8, 22))}
+        for face, light, material in marked_fish_mesh(d, phase, sp["pattern"]):
+            c.fill(face, shade(colors[material], light - 1))
+    else:
+        c.fill(body, Linear(0, -d, 0, d, ((0, sp["back"]), (0.5, sp["mid"]), (1, sp["belly"]))))
+        paint_volume(c, body, sp["mid"], d, phase)
     c.save()
     c.clip(body)
-    if detail:
+    if detail and sp.get("pattern") not in ("clown", "tang", "spine", "emperor"):
         fish_pattern(c, sp, d)
     c.fill(body, Linear(0, -d, 0, d, ((0, (255, 255, 255, 50)), (0.3, (255, 255, 255, 0)),
                                       (0.75, (0, 0, 0, 0)), (1, (0, 0, 0, 60)))))
@@ -500,31 +1082,15 @@ def draw_fish(c: Canvas, sp: dict, phase: float, detail: bool = True) -> None:
         c.translate(24, 0.28 * d)
         c.rotate(18 + 16 * math.sin(phase * 1.5))
         k = d / 22
-        c.fill(blob([(0, -2 * k), (-13 * k, -4 * k), (-18 * k, 1.5 * k), (-11 * k, 5 * k), (0, 3 * k)]), fade(fin, 175))
+        c.fill(fish_fin(((0, -2 * k), (-13 * k, -4 * k), (-18 * k, 1.5 * k), (-11 * k, 5 * k), (0, 3 * k)), 0, phase), fade(fin, 175))
         c.restore()
-    eye(c, 39 if not sp.get("snout") else 40, -0.24 * d, max(2.4, d * 0.15), iris=(210, 190, 120))
+    ex, ey = fish_feature(39 if not sp.get("snout") else 40, -0.24 * d, d, phase)
+    eye(c, ex, ey, max(2.4, d * 0.15), iris=(210, 190, 120))
 
 
 def fish_pattern(c: Canvas, sp: dict, d: float) -> None:
     kind = sp.get("pattern")
-    if kind == "clown":
-        for x, w in ((33, 9), (4, 11), (-27, 7)):
-            band = blob([(x + w * 0.2, -1.2 * d), (x + w * 0.5, 0), (x + w * 0.25, 1.2 * d),
-                         (x - w * 0.5, 1.2 * d), (x - w * 0.6, 0), (x - w * 0.45, -1.2 * d)])
-            c.fill(band, (250, 250, 248))
-            c.stroke(band, sp["edge"], 1.8)
-    elif kind == "tang":
-        c.fill(blob([(34, -0.46 * d), (12, -0.86 * d), (-20, -0.66 * d), (-36, -0.12 * d), (-24, -0.2 * d),
-                     (-8, -0.06 * d), (10, -0.22 * d), (-2, -0.36 * d), (16, -0.34 * d), (30, -0.24 * d)]), (6, 8, 22))
-    elif kind == "emperor":
-        for i in range(7):
-            y = -0.8 * d + i * 0.27 * d
-            c.stroke(blob([(28, y + 4), (0, y - 2), (-34, y + 2)], closed=False), (255, 212, 70, 230), 1.9)
-        c.fill(blob([(44, -0.7 * d), (36, -0.2 * d), (38, 0.4 * d), (32, 0.4 * d), (30, -0.3 * d), (36, -0.8 * d)]),
-               (10, 12, 28))
-    elif kind == "spine":
-        c.oval(-30, 0, 3.5, 1.4, (250, 250, 240))
-    elif kind == "spots":
+    if kind == "spots":
         c.stroke(blob([(30, -0.1 * d), (0, -0.05 * d), (-34, 0)], closed=False), (255, 255, 255, 120), 1.6)
         for i in range(4):
             c.oval(18 - i * 9, -0.36 * d, 1.6, 1.6, (20, 40, 60, 180))
@@ -533,6 +1099,9 @@ def fish_pattern(c: Canvas, sp: dict, d: float) -> None:
 class Fish(Mover):
     def __init__(self, scene: Scene, kind: str, z: float, size: float, y: float, speed: float, home: float | None = None):
         super().__init__(scene, z, size, speed, y, turn=0.04 if home is None else 0.0)
+        # Sai khác dưới nửa đơn vị cảnh rất khó thấy ở taskbar nhưng tạo thêm nhiều sprite riêng.
+        self.size = max(1, round(self.size))
+        self.margin = self.size * 1.6
         self.sp, self.home = FISH[kind], home
         self.phase, self.amp, self.tilt = self.rng.uniform(0, TAU), self.rng.uniform(2, 6), 0.0
         if home is not None:
@@ -549,8 +1118,9 @@ class Fish(Mover):
 
     def draw(self, c):
         q, d = quant(self.phase, 16), self.sp["depth"] * 50
-        c.sprite(self, q, lambda k: draw_fish(k, self.sp, q * TAU / 16), (-60, -1.4 * d - 3, 60, 1.3 * d + 3),
-                 self.x, self.y, self.size, self.face, self.tilt)
+        turn = round((1 - clamp(self.face, -1, 1)) * 6)
+        c.sprite(self.sp, (q, turn), lambda k: draw_turning_fish(k, self.sp, q * TAU / 16, turn * math.pi / 12),
+                 (-80, -1.6 * d - 5, 80, 1.6 * d + 5), self.x, self.y, self.size, 1.0, self.tilt)
 
 
 class School(Mover):
@@ -559,7 +1129,9 @@ class School(Mover):
     def __init__(self, scene: Scene, z: float, count: int, size: float, y: float, speed: float):
         super().__init__(scene, z, size, speed, y, turn=0.015)
         rng = self.rng
-        self.members = [(rng.uniform(-60, 60), rng.uniform(-11, 11), rng.uniform(0, TAU), rng.uniform(0.8, 1.15))
+        # Cá cùng cỡ, tư thế và lớp sương chia sẻ ảnh đệm; vẫn giữ nhiều kích cỡ trong đàn.
+        self.members = [(rng.uniform(-60, 60), rng.uniform(-11, 11), rng.uniform(0, TAU),
+                         round(rng.uniform(0.8, 1.15) * 10) / 10)
                         for _ in range(count)]
         self.margin, self.phase = 90 + self.size, 0.0
 
@@ -573,43 +1145,262 @@ class School(Mover):
         for ox, oy, ph, s in self.members:
             x = self.x + ox + 4 * math.sin(self.t * 0.9 + ph)
             y = self.y + oy + 2.5 * math.sin(self.t * 1.3 + ph)
-            q = quant(self.phase + ph, 12)
-            c.sprite(self, q, lambda k, q=q: draw_fish(k, FISH["sardine"], q * TAU / 12, detail=False),
-                     (-60, -d - 3, 60, d + 3), x, y, self.size * s, self.face)
+            q = quant(self.phase + ph, 6)
+            turn = round((1 - clamp(self.face, -1, 1)) * 6)
+            c.sprite(self, (q, turn), lambda k, q=q: draw_turning_fish(k, FISH["sardine"], q * TAU / 6,
+                                                                       turn * math.pi / 12, detail=False),
+                     (-80, -d - 5, 80, d + 5), x, y, self.size * s)
 
 
-def draw_turtle(c: Canvas, phase: float) -> None:
-    """Rùa biển nhìn ngang: mai vòm, vây trước dài quạt chậm."""
-    stroke = math.sin(phase)
-    skin, dark = (124, 118, 72), (78, 76, 44)
+@lru_cache(maxsize=128)
+def turning_ellipsoid(center: tuple, axes: tuple, yaw: float, grid: bool = False) -> tuple:
+    """Lưới elip khép kín có loại mặt khuất; dùng cho các bộ phận sinh vật biển."""
+    rings, sides = 12, 16
+    rows = []
+    for i in range(rings + 1):
+        t = math.pi * i / rings
+        x = center[0] - axes[0] * math.cos(t)
+        profile = max(0.01, math.sin(t))
+        rows.append([fish_turn_point((x, center[1] + axes[1] * profile * math.sin(TAU * j / sides),
+                                     center[2] + axes[2] * profile * math.cos(TAU * j / sides)), yaw)
+                     for j in range(sides)])
+    groups = {}
+    for i in range(rings):
+        for j in range(sides):
+            points = (rows[i][j], rows[i + 1][j], rows[i + 1][(j + 1) % sides], rows[i][(j + 1) % sides])
+            a = tuple(points[1][k] - points[0][k] for k in range(3))
+            b = tuple(points[3][k] - points[0][k] for k in range(3))
+            normal = (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+            cx, cy, cz = (sum(p[k] for p in points) / 4 for k in range(3))
+            if normal[0] * -cx + normal[1] * -cy + normal[2] * (220 - cz) <= 0:
+                continue
+            n = math.sqrt(sum(v * v for v in normal)) or 1
+            light = round(clamp(0.72 + (-0.3 * normal[0] - 0.6 * normal[1] + 0.8 * normal[2]) / n * 0.25, 0.35, 1.1) * 8) / 8
+            seam = grid and (i % 3 == 0 or j % 4 == 0)
+            groups.setdefault((light, seam), []).extend(poly([fish_project(point) for point in points]))
+    return tuple((tuple(shape), light, seam) for (light, seam), shape in groups.items())
 
-    def flipper(x, y, angle, length, color):
-        c.save()
-        c.translate(x, y)
-        c.rotate(angle)
-        c.fill(blob([(2, -3), (-10, -3.5), (-length, 5), (-length - 4, 10), (-length * 0.55, 8), (-6, 5)]),
-               Linear(0, 0, -length, 0, ((0, color), (1, shade(color, -0.25)))))
-        c.restore()
 
-    flipper(22, 4, -20 + 38 * stroke, 34, shade(skin, -0.3))
-    flipper(-30, 7, 10 + 10 * stroke, 14, shade(skin, -0.3))
-    c.fill(blob([(-42, 6), (-36, 9), (0, 12), (32, 9), (38, 6), (0, 8)]), (214, 198, 140))
-    shell = blob([(-44, 4), (-38, -12), (-18, -24), (10, -26), (32, -16), (42, -2), (36, 7), (0, 9), (-30, 8)])
-    c.fill(shell, Radial(-4, -14, 54, 34, ((0, (160, 132, 74)), (0.55, (112, 88, 46)), (1, (52, 42, 22)))))
-    c.save()
-    c.clip(shell)
-    for scute in ([(-14, -22), (8, -24), (12, -10), (-10, -8)], [(-36, -10), (-14, -22), (-10, -8), (-32, 0)],
-                  [(8, -24), (30, -14), (36, 0), (12, -10)], [(-10, -8), (12, -10), (14, 6), (-12, 6)]):
-        c.stroke(poly(scute), (214, 180, 112, 110), 1.3)
-    c.fill(shell, Linear(0, -26, 0, 9, ((0, (255, 240, 200, 60)), (0.4, (255, 255, 255, 0)), (1, (0, 0, 0, 60)))))
-    c.restore()
-    head = blob([(32, -2), (46, -9), (58, -9), (65, -4), (61, 2), (47, 4), (33, 6)])
-    c.fill(head, Linear(48, -10, 48, 5, ((0, skin), (1, (196, 184, 126)))))
-    for x, y in ((44, -5), (50, -6), (55, -4), (47, -1)):
-        c.oval(x, y, 1.6, 1.2, fade(dark, 120))
-    eye(c, 57, -5, 1.8)
-    flipper(24, 6, 20 + 42 * stroke, 40, skin)
-    flipper(-30, 8, 18 + 12 * stroke, 16, skin)
+@lru_cache(maxsize=32)
+def turtle_shell_seams(yaw: float) -> tuple:
+    """Đường ráp các tấm mai nằm trên bề mặt elip và bị khuất theo góc nhìn."""
+    def vertex(t, a):
+        s = math.sin(t)
+        point = fish_turn_point((-2 - 43 * math.cos(t), -8 + 18 * s * math.sin(a), 23 * s * math.cos(a)), yaw)
+        normal = fish_turn_point((-math.cos(t) / 43, s * math.sin(a) / 18, s * math.cos(a) / 23), yaw)
+        visible = normal[0] * -point[0] + normal[1] * -point[1] + normal[2] * (220 - point[2]) > 0
+        return fish_project(point) if visible else None
+
+    curves = []
+    for t in (math.pi * i / 6 for i in range(1, 6)):
+        curves.append([vertex(t, TAU * j / 32) for j in range(33)])
+    for a in (TAU * i / 8 for i in range(8)):
+        curves.append([vertex(math.pi * j / 24, a) for j in range(1, 24)])
+    commands = []
+    for curve in curves:
+        drawing = False
+        for point in curve:
+            if point is None:
+                drawing = False
+            else:
+                commands.append(("L" if drawing else "M", *point))
+                drawing = True
+    return tuple(commands)
+
+
+@lru_cache(maxsize=32)
+def turtle_shell_mottling(yaw: float) -> tuple:
+    """Đốm trên các tấm mai bám mặt elipsoid và ẩn đi khi ở phía sau."""
+    marks = []
+    for i in range(1, 6):
+        t = math.pi * (i + 0.5) / 7
+        for j in range(8):
+            a = TAU * (j + 0.5) / 8
+            points = []
+            for k in range(8):
+                tt = t + 0.09 * math.cos(TAU * k / 8)
+                aa = a + 0.12 * math.sin(TAU * k / 8)
+                st = math.sin(tt)
+                point = fish_turn_point((-2 - 43 * math.cos(tt), -8 + 18 * st * math.sin(aa),
+                                         23 * st * math.cos(aa)), yaw)
+                normal = fish_turn_point((-math.cos(tt) / 43, st * math.sin(aa) / 18,
+                                          st * math.cos(aa) / 23), yaw)
+                if normal[0] * -point[0] + normal[1] * -point[1] + normal[2] * (220 - point[2]) <= 0:
+                    break
+                points.append(fish_project(point))
+            if len(points) == 8:
+                marks.extend(blob(points))
+    return tuple(marks)
+
+
+@lru_cache(maxsize=3072)
+def aquatic_flipper_mesh(points: tuple, yaw: float) -> tuple:
+    """Hai mặt vây có sống nổi, loại mặt khuất và xếp theo chiều sâu camera."""
+    middle = tuple(lerp(points[0][i], points[2][i], 0.52) for i in range(3))
+    faces = []
+    for top in (True, False):
+        ridge = (middle[0], middle[1] + (-2.5 if top else 1.5), middle[2])
+        for a, b in zip(points, points[1:] + points[:1]):
+            vertices = [fish_turn_point(point, yaw) for point in (ridge, a, b)]
+            u = tuple(vertices[1][i] - vertices[0][i] for i in range(3))
+            v = tuple(vertices[2][i] - vertices[0][i] for i in range(3))
+            normal = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+            if (normal[1] > 0) == top:
+                normal = tuple(-value for value in normal)
+            center = tuple(sum(point[i] for point in vertices) / 3 for i in range(3))
+            if normal[0] * -center[0] + normal[1] * -center[1] + normal[2] * (220 - center[2]) <= 0:
+                continue
+            length = math.sqrt(sum(value * value for value in normal)) or 1
+            light = round(clamp(0.8 + (-0.3 * normal[0] - 0.7 * normal[1] + 0.5 * normal[2]) / length * 0.25,
+                                0.45, 1.1) * 8) / 8
+            faces.append((center[2], poly([fish_project(point) for point in vertices]), light))
+    return tuple(merge_mesh_faces(faces))
+
+
+def turtle_fin_color(depth: float, shell_depth: float) -> tuple:
+    """Chuyển sáng liên tục khi vây đi qua mặt phẳng giữa mai."""
+    return mix((90, 84, 52), (151, 143, 91), clamp(0.5 + (depth - shell_depth) / 30))
+
+
+@lru_cache(maxsize=128)
+def turtle_eye_mark(side: int, yaw: float, radius: float, center: tuple = (57, -3)) -> tuple:
+    """Mảng mắt theo mặt đầu elipsoid, cắt phần quay khỏi camera."""
+    camera = (220 * math.sin(yaw), 0, 220 * math.cos(yaw))
+    vertices = []
+    for i in range(16):
+        angle = TAU * i / 16
+        x, y = center[0] + radius * math.cos(angle), center[1] + radius * math.sin(angle)
+        z = side * 7 * math.sqrt(max(0, 1 - ((x - 48) / 17) ** 2 - ((y + 2) / 7) ** 2))
+        point = (x, y, z)
+        normal = ((x - 48) / 289, (y + 2) / 49, z / 49)
+        visibility = sum(normal[k] * (camera[k] - point[k]) for k in range(3))
+        vertices.append((point, visibility))
+    clipped = []
+    for (a, av), (b, bv) in zip(vertices[-1:] + vertices[:-1], vertices):
+        if (av >= 0) != (bv >= 0):
+            t = av / (av - bv)
+            clipped.append(tuple(lerp(a[k], b[k], t) for k in range(3)))
+        if bv >= 0:
+            clipped.append(b)
+    return poly([fish_project(fish_turn_point(point, yaw)) for point in clipped]) if len(clipped) >= 3 else ()
+
+
+@lru_cache(maxsize=32)
+def turtle_mouth(side: int, yaw: float) -> tuple:
+    """Đường miệng bám mặt đầu và dừng tại đường khuất của elipsoid."""
+    camera = (220 * math.sin(yaw), 0, 220 * math.cos(yaw))
+    vertices = []
+    for i in range(13):
+        x = 54.5 + i * 0.8
+        y = 0.1 + 0.45 * math.sin(math.pi * i / 12)
+        z = side * 7 * math.sqrt(max(0.0001, 1 - ((x - 48) / 17) ** 2 - ((y + 2) / 7) ** 2))
+        point = (x, y, z)
+        normal = ((x - 48) / 289, (y + 2) / 49, z / 49)
+        visibility = sum(normal[k] * (camera[k] - point[k]) for k in range(3))
+        vertices.append((point, visibility))
+    commands, drawing = [], False
+    for (a, av), (b, bv) in zip(vertices, vertices[1:]):
+        if av < 0 and bv < 0:
+            drawing = False
+            continue
+        if (av >= 0) != (bv >= 0):
+            t = av / (av - bv)
+            edge = tuple(lerp(a[k], b[k], t) for k in range(3))
+            if av < 0:
+                a = edge
+            else:
+                b = edge
+        if not drawing:
+            commands.append(("M", *fish_project(fish_turn_point(a, yaw))))
+        commands.append(("L", *fish_project(fish_turn_point(b, yaw))))
+        drawing = bv >= 0
+    return tuple(commands)
+
+
+@lru_cache(maxsize=16)
+def turtle_tail_mesh(yaw: float) -> tuple:
+    """Đuôi hình nón thuôn quay trong cùng hệ chiếu với mai."""
+    tip = fish_turn_point((-52, 10, 0), yaw)
+    ring = [fish_turn_point((-39, 5 + 2 * math.sin(TAU * j / 8), 2.5 * math.cos(TAU * j / 8)), yaw)
+            for j in range(8)]
+    faces = []
+    for a, b in zip(ring, ring[1:] + ring[:1]):
+        u = tuple(tip[k] - a[k] for k in range(3))
+        v = tuple(b[k] - a[k] for k in range(3))
+        normal = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+        center = tuple((a[k] + b[k] + tip[k]) / 3 for k in range(3))
+        if normal[0] * -center[0] + normal[1] * -center[1] + normal[2] * (220 - center[2]) <= 0:
+            continue
+        length = math.sqrt(sum(n * n for n in normal)) or 1
+        light = clamp(0.8 + (-0.3 * normal[0] - 0.6 * normal[1] + 0.5 * normal[2]) / length * 0.2, 0.5, 1.1)
+        faces.append((center[2], poly([fish_project(p) for p in (a, tip, b)]), light))
+    return tuple((shape, light) for _, shape, light in sorted(faces, key=lambda face: face[0]))
+
+
+def draw_turning_turtle(c: Canvas, phase: float, yaw: float) -> None:
+    """Rùa quay với mai, đầu và bốn vây bơi cùng hệ chiếu phối cảnh."""
+    beat = math.sin(phase)
+
+    fins = []
+    for side in (-1, 1):
+        for x, reach in ((20, 36), (-28, 18)):
+            lift = beat * (15 if x > 0 else 5)
+            points = ((x, 5, side * 12), (x - 6, 17 + lift * 0.35, side * 22),
+                      (x - reach, 23 + lift, side * (22 + reach * 0.5)),
+                      (x - reach * 0.45, 4 + lift * 0.6, side * 19))
+            depth = sum(fish_turn_point(point, yaw)[2] for point in points) / len(points)
+            fins.append((depth, points))
+    fins.sort(key=lambda item: item[0])
+
+    shell_depth = fish_turn_point((-2, -8, 0), yaw)[2]
+
+    def fin(points, depth):
+        projected = [fish_project(fish_turn_point(point, yaw)) for point in points]
+        root, tip = projected[0], projected[2]
+        base = turtle_fin_color(depth, shell_depth)
+        c.fill(blob(projected), Linear(root[0], root[1], tip[0], tip[1],
+                                      ((0, shade(base, -0.25)), (0.5, base), (1, shade(base, 0.12)))))
+        for shape, light in aquatic_flipper_mesh(points, yaw):
+            c.fill(shape, fade(shade(base, light - 1), 125))
+        # Sống vây nhô khỏi mặt vây và quay cùng các điểm 3D của nó.
+        ridge = tuple(lerp(points[0][i], points[2][i], 0.52) + (-2.5 if i == 1 else 0) for i in range(3))
+        mid = fish_project(fish_turn_point(ridge, yaw))
+        c.stroke(blob([root, mid, tip], closed=False), fade(shade(base, -0.3), 100), 0.7)
+
+    for depth, points in fins:
+        if depth < shell_depth:
+            fin(points, depth)
+    for shape, light in turtle_tail_mesh(yaw):
+        c.fill(shape, shade((120, 112, 70), light - 1))
+    shell = turning_ellipsoid((-2, -8, 0), (43, 18, 23), yaw)
+    c.fill(tuple(cmd for shape, _, _ in shell for cmd in shape), (132, 108, 62))
+    for shape, light, _ in shell:
+        c.fill(shape, shade((132, 108, 62), light - 1))
+    c.fill(turtle_shell_mottling(yaw), (211, 184, 117, 100))
+    c.stroke(turtle_shell_seams(yaw), (78, 61, 37, 155), 0.8)
+    head = turning_ellipsoid((48, -2, 0), (17, 7, 7), yaw)
+    c.fill(tuple(cmd for shape, _, _ in head for cmd in shape), (151, 143, 91))
+    for shape, light, _ in head:
+        c.fill(shape, shade((151, 143, 91), light - 1))
+    beak = turning_ellipsoid((63, 0, 0), (4.5, 3.2, 4.2), yaw)
+    c.fill(tuple(cmd for shape, _, _ in beak for cmd in shape), (140, 132, 81))
+    for shape, light, _ in beak:
+        c.fill(shape, shade((140, 132, 81), light - 1))
+    for side in (-1, 1):
+        mouth = turtle_mouth(side, yaw)
+        if mouth:
+            c.stroke(mouth, (75, 73, 44, 170), 0.65)
+        nostril = turtle_eye_mark(side, yaw, 0.55, (61, -4))
+        if nostril:
+            c.fill(nostril, (65, 64, 40))
+        for radius, center, color in ((1.8, (57, -3), (25, 18, 12)), (0.99, (57, -3), (5, 5, 8)),
+                                      (0.54, (57.63, -3.63), (255, 255, 255, 230))):
+            mark = turtle_eye_mark(side, yaw, radius, center)
+            if mark:
+                c.fill(mark, color)
+    for depth, points in fins:
+        if depth >= shell_depth:
+            fin(points, depth)
 
 
 class Turtle(Mover):
@@ -624,8 +1415,10 @@ class Turtle(Mover):
 
     def draw(self, c):
         q = quant(self.phase, 24)
-        c.sprite(self, q, lambda k: draw_turtle(k, q * TAU / 24), (-62, -42, 72, 52), self.x, self.y, self.size,
-                 self.face, -3 * math.sin(self.phase) * (1 if self.face > 0 else -1))
+        turn = round((1 - clamp(self.face, -1, 1)) * 6)
+        angle = -3 * math.sin(self.phase) * (1 if self.face > 0 else -1)
+        c.sprite(self, (q, turn), lambda k: draw_turning_turtle(k, q * TAU / 24, turn * math.pi / 12),
+                 (-100, -70, 100, 70), self.x, self.y, self.size, 1.0, angle)
 
 
 class Jelly(Creature):
@@ -655,150 +1448,482 @@ class Jelly(Creature):
     def paint(self, c, phase):
         pulse = 0.5 + 0.5 * math.sin(phase)
         bw, bh = 30 * (1 + 0.14 * pulse), 26 * (1 - 0.12 * pulse)
-        for i in range(7):
-            x0 = lerp(-bw * 0.85, bw * 0.85, i / 6)
-            pts = [(x0 + 5 * math.sin(phase - j * 0.7 + i) * j / 6, 3 + j * 15) for j in range(7)]
-            c.stroke(blob(pts, closed=False), fade(self.color, 80), 1.3)
+        def tentacle(i):
+            angle = TAU * i / 10
+            x0, z0 = bw * 0.76 * math.cos(angle), bw * 0.50 * math.sin(angle)
+            pts = [fish_project((x0 + 5 * math.sin(phase - j * 0.7 + i) * j / 6,
+                                 3 + j * 15, z0 + 3 * math.sin(phase + j * 0.4 + i) * j / 6))
+                   for j in range(7)]
+            c.stroke(blob(pts, closed=False), fade(self.color, 100 if z0 >= 0 else 65), 1.3)
+
+        for i in range(6, 10):
+            tentacle(i)
         for i in (-1, 0, 1):
-            pts = [(i * 8 + 7 * math.sin(phase - j * 0.8 + i) * j / 4, 2 + j * 11) for j in range(5)]
-            c.fill(ribbon(pts, [6, 7, 6, 4, 1.5]), fade(shade(self.color, -0.1), 120))
+            center, left, right = [], [], []
+            for j, width in enumerate((3, 3.5, 3, 2, 0.75)):
+                t = j / 4
+                twist = 0.8 * math.sin(phase) - j * 0.55 + i * 0.8
+                x = i * 8 + 7 * math.sin(phase - j * 0.8 + i) * t
+                y = 2 + j * 11
+                z = i * 4 + 4 * math.sin(phase - j * 0.65 + i) * t
+                dx, dz = width * math.cos(twist), width * math.sin(twist)
+                center.append(fish_project((x, y, z)))
+                left.append(fish_project((x - dx, y, z - dz)))
+                right.append(fish_project((x + dx, y, z + dz)))
+            c.fill(blob(left + center[::-1]), fade(shade(self.color, -0.22), 115))
+            c.fill(blob(center + right[::-1]), fade(shade(self.color, 0.12), 115))
+            c.stroke(blob(center, closed=False), fade(shade(self.color, 0.55), 95), 0.55)
         bell = blob([(-bw, 4), (-bw * 0.92, -bh * 0.5), (-bw * 0.55, -bh), (0, -bh * 1.06), (bw * 0.55, -bh),
                      (bw * 0.92, -bh * 0.5), (bw, 4), (bw * 0.5, 0.5), (0, 2), (-bw * 0.5, 0.5)])
         c.fill(bell, Radial(0, -bh * 0.55, bw * 1.25, bh * 1.35, ((0, fade(shade(self.color, 0.7), 200)),
                                                                    (0.65, fade(self.color, 120)), (1, fade(self.color, 50)))))
+        # Các cấu trúc bên trong nằm sau lớp lưới chuông trong suốt.
         for i in range(4):
-            c.oval(lerp(-bw * 0.45, bw * 0.45, i / 3), -bh * 0.35, bw * 0.13, bh * 0.16, fade(shade(self.color, -0.35), 90))
+            angle = TAU * i / 4
+            x, y, z = bw * 0.42 * math.cos(angle), -bh * 0.35, bw * 0.3 * math.sin(angle)
+            scale = 220 / (220 - z)
+            c.oval(*fish_project((x, y + z * 0.35, z)), bw * 0.11 * scale, bh * 0.12 * scale,
+                   fade(shade(self.color, -0.35), 90))
+        for face, light in jelly_mesh(bw, bh):
+            c.fill(face, fade(shade(self.color, light - 0.5), 30))
         c.stroke(blob([(-bw * 0.8, -bh * 0.6), (0, -bh * 0.98), (bw * 0.8, -bh * 0.6)], closed=False),
                  (255, 255, 255, 110), 1.6)
+        for i in range(6):
+            tentacle(i)
 
 
 # ---------------------------------------------------------------- cá heo, cá mập, cá đuối, cá ngựa
 
-def body_outline(spine, top, bottom) -> list:
-    """Viền thân dọc một sống lưng cong: mỗi điểm sống có bề dày trên/dưới riêng (thân cá heo, cá mập)."""
-    upper, lower, n = [], [], len(spine)
-    for i, (x, y) in enumerate(spine):
-        ax, ay = spine[max(i - 1, 0)]
-        bx, by = spine[min(i + 1, n - 1)]
-        length = math.hypot(bx - ax, by - ay) or 1.0
-        nx, ny = (by - ay) / length, -(bx - ax) / length  # pháp tuyến hướng lên (sống lưng đi từ mũi về đuôi)
-        upper.append((x - nx * top[i], y - ny * top[i]))
-        lower.append((x + nx * bottom[i], y + ny * bottom[i]))
-    return upper + lower[::-1]
+def swimmer_bend(x: float, phase: float) -> tuple:
+    """Độ lệch và tiếp tuyến của sống thân theo trục dọc con vật."""
+    remaining = 1 - (x + 50) / 102
+    angle = phase - 2 * remaining
+    offset = 7 * remaining * remaining * math.sin(angle)
+    slope = 7 / 102 * (-2 * remaining * math.sin(angle) + 2 * remaining * remaining * math.cos(angle))
+    return offset, slope
 
 
-def draw_dolphin(c: Canvas, phase: float) -> None:
-    """Cá heo mũi chai nhìn ngang, mõm bên phải: thân uốn lên xuống, vây đuôi đập dọc như cá voi."""
-    back, belly = (96, 108, 122), (228, 232, 234)
-    spine = [(52 - k * 12.5, 7 * (k / 8) ** 2.2 * math.sin(phase - k * 0.28)) for k in range(9)]
-    top = (0.8, 7.5, 11.5, 12, 11, 9, 6, 3.2, 2.2)
-    bottom = (1.4, 3.4, 8.5, 11, 10.5, 8, 5, 3, 2.2)
-    end, before = spine[-1], spine[-2]
-    slope = math.degrees(math.atan2(end[1] - before[1], before[0] - end[0]))
-    c.save()
-    c.translate(*end)
-    c.rotate(-slope + 26 * math.cos(phase - 2.4))
-    c.fill(blob([(3, -2), (-11, -5), (-18, -2.2), (-14, 0), (-18, 2.2), (-11, 5), (3, 2)]), shade(back, -0.08))
-    c.restore()
-    x, y = spine[4]
-    c.fill(blob([(x + 7, y - 10), (x - 1, y - 23), (x - 7, y - 25), (x - 5, y - 18), (x - 9, y - 9)]), shade(back, -0.1))
-    outline = blob(body_outline(spine, top, bottom))
-    c.fill(outline, Linear(0, -12, 0, 6, ((0, shade(back, -0.18)), (0.55, back), (1, shade(back, 0.12)))))
-    c.save()
-    c.clip(outline)
-    belly_top = (-1.0, -1.6, 0.6, 1.8, 0.6, -1.6, -4.2, -3.2, -2.4)  # ranh bụng trắng chạy theo sống lưng
-    c.fill(blob(body_outline(spine, belly_top, [v + 1 for v in bottom])), Linear(0, -2, 0, 11, ((0, mix(back, belly, 0.7)),
-                                                                                              (0.3, belly), (1, belly))))
-    c.fill(rect(-60, -14, 120, 9), Linear(0, -14, 0, -5, ((0, (255, 255, 255, 0)), (1, (255, 255, 255, 40)))))
-    c.restore()
-    x, y = spine[2]
-    c.fill(blob([(x + 2, y + 6), (x - 9, y + 15), (x - 13, y + 16), (x - 6, y + 9)]), shade(back, -0.15))
-    c.stroke(blob([(51, 1.6), (44, 2.6), (37, 1.6)], closed=False), (40, 46, 52, 170), 0.8)
-    eye(c, 35, -0.6, 1.3)
-    c.oval(22, -11.2, 1.0, 0.5, (40, 46, 52, 160))
+@lru_cache(maxsize=256)
+def turning_swimmer_mesh(kind: str, phase: float, yaw: float) -> tuple:
+    """Thân 3D cá heo/cá mập; cá heo uốn dọc, cá mập quẫy ngang."""
+    rings, sides = 12, 12
+    rows = []
+    for i in range(rings + 1):
+        t = i / rings
+        x = -50 + 102 * t
+        profile = max(0.02, math.sin(math.pi * t) ** 0.72)
+        offset, _ = swimmer_bend(x, phase)
+        center_y = offset if kind == "dolphin" else 0
+        center_z = offset if kind == "shark" else 0
+        rows.append([fish_turn_point((x, center_y + 11 * profile * math.sin(TAU * j / sides),
+                                      center_z + 8 * profile * math.cos(TAU * j / sides)), yaw)
+                     for j in range(sides)])
+    groups = {}
+    for i in range(rings):
+        for j in range(sides):
+            points = (rows[i][j], rows[i + 1][j], rows[i + 1][(j + 1) % sides], rows[i][(j + 1) % sides])
+            a = tuple(points[1][k] - points[0][k] for k in range(3))
+            b = tuple(points[3][k] - points[0][k] for k in range(3))
+            normal = (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+            cx, cy, cz = (sum(p[k] for p in points) / 4 for k in range(3))
+            if normal[0] * -cx + normal[1] * -cy + normal[2] * (220 - cz) <= 0:
+                continue
+            n = math.sqrt(sum(v * v for v in normal)) or 1
+            light = round(clamp(0.72 + (-0.3 * normal[0] - 0.6 * normal[1] + 0.8 * normal[2]) / n * 0.25, 0.35, 1.1) * 8) / 8
+            belly = math.sin(TAU * (j + 0.5) / sides) > 0.4
+            groups.setdefault((light, belly), []).extend(poly([fish_project(point) for point in points]))
+    return tuple((tuple(shape), light, belly) for (light, belly), shape in groups.items())
 
 
-def draw_shark(c: Canvas, phase: float) -> None:
-    """Cá mập vây đen rạn san hô: đuôi lệch (thuỳ trên dài), vây lưng cao chót đen, năm khe mang."""
-    back, belly, tip = (112, 126, 134), (234, 238, 238), (24, 26, 30)
-    sweep = 0.72 + 0.28 * math.cos(phase)  # đuôi quẫy ngang: nhìn ngang thấy thuỳ đuôi co giãn
-    s = sweep
-    c.fill(blob([(-44, -2.5), (-56, -8), (-66 - 6 * s, -17 - 4 * s), (-71 - 8 * s, -22 - 4 * s), (-66 - 2 * s, -12),
-                 (-59, -1), (-63 - 4 * s, 8 + 2 * s), (-60 - 4 * s, 11 + 2 * s), (-51, 4), (-44, 2)], tension=0.45),
-           Linear(-44, 0, -76, 0, ((0, back), (0.75, back), (1, tip))))
-    body = blob([(52, 2), (46, -4), (30, -9), (10, -11), (-14, -8), (-34, -4), (-46, -2), (-50, 0), (-46, 2),
-                 (-30, 4.5), (-8, 8), (14, 9), (34, 7), (46, 5)])
-    c.fill(body, Linear(0, -11, 0, 9, ((0, shade(back, -0.1)), (0.45, back), (0.6, belly), (1, belly))))
-    c.fill(blob([(8, -10), (-2, -24), (-8, -25), (-6, -18), (-12, -8)]), Linear(0, -10, 0, -25, ((0, back), (0.6, back),
-                                                                                                  (0.8, tip), (1, tip))))
-    c.fill(blob([(-30, -4), (-34, -9), (-37, -8), (-36, -3)]), back)
-    c.fill(blob([(24, 6), (12, 20), (6, 21), (10, 10)]), Linear(16, 6, 8, 21, ((0, back), (0.7, back), (1, tip))))
-    for k in range(5):
-        c.stroke(blob([(29 - k * 2.4, -3), (28 - k * 2.4, 0), (29 - k * 2.4, 3)], closed=False), (60, 70, 76, 150), 0.6)
-    eye(c, 40, -3, 1.4, (60, 70, 70))
-    c.stroke(blob([(48, 4), (42, 5.5), (37, 5)], closed=False), (50, 56, 60, 140), 0.7)
+@lru_cache(maxsize=48)
+def swimmer_tail_geometry(kind: str, phase: float) -> tuple:
+    """Đuôi nối tiếp tuyến sống thân: cá heo gập dọc, cá mập quẫy ngang."""
+    offset, slope = swimmer_bend(-48, phase)
+    ca = 1 / math.sqrt(1 + slope * slope)
+    sa = slope * ca
+
+    def transform(point):
+        dx, y, z = point
+        if kind == "dolphin":
+            return -48 + dx * ca - y * sa, offset + dx * sa + y * ca, z
+        return -48 + dx * ca - z * sa, y, offset + dx * sa + z * ca
+
+    if kind == "dolphin":
+        points = ((0, -2, 0), (-14, -4, -18), (-21, 0, -20), (-12, 2, 0),
+                  (-21, 0, 20), (-14, -4, 18), (0, 2, 0))
+        raised, recessed, normal = (-5, -1.5, 0), (-5, 1.5, 0), (sa, -ca, 0)
+    else:
+        points = ((0, -2, 0), (-18, -20, 0), (-22, -24, 0), (-11, 0, 0), (-17, 11, 0), (0, 2, 0))
+        raised, recessed, normal = (-5, 0, 1.5), (-5, 0, -1.5), (-sa, 0, ca)
+    return tuple(transform(point) for point in points), transform(raised), transform(recessed), normal
 
 
-def draw_seahorse(c: Canvas, phase: float, color: tuple) -> None:
-    """Cá ngựa đứng thẳng (gốc ở bụng), mõm ống, đuôi cuộn; vây lưng rung rất nhanh."""
-    dark = shade(color, -0.35)
-    spine = [(4, -38), (8, -28), (9, -16), (6, -4), (0, 6), (-2, 15), (2, 22), (8, 24), (10, 18), (6, 15)]
-    c.fill(ribbon(spine, [10, 14, 16, 15, 11, 8, 6, 4.5, 3.4, 1.6]), Linear(-6, 0, 14, 0, ((0, dark), (0.6, color),
-                                                                                         (1, shade(color, 0.3)))))
-    for i in range(1, 8):
-        x, y = spine[i]
-        c.stroke(poly([(x - 6 + i * 0.5, y - 1), (x + 6 - i * 0.6, y + 1)], False), fade(dark, 140), 0.7)
-    flutter = 0.6 + 0.4 * math.sin(phase * 3)
-    c.fill(blob([(-2, -18), (-2 - 7 * flutter, -14), (-2 - 8 * flutter, -6), (-1, -4)]), fade(shade(color, 0.4), 170))
-    c.fill(ribbon([(6, -44), (16, -45), (25, -44)], [6, 3.6, 3.4]), color)
-    c.fill(ellipse(5, -44, 7, 6.5), Linear(5, -50, 5, -38, ((0, shade(color, 0.2)), (1, color))))
-    for dx in (-2, 1, 4):
-        c.fill(poly([(dx, -49), (dx + 1, -54), (dx + 2, -49)]), dark)
-    eye(c, 7, -45, 1.4)
-    c.fill(blob([(9, -36), (5, -32), (8, -30)]), fade(shade(color, 0.4), 170))
+@lru_cache(maxsize=624)
+def swimmer_tail_mesh(kind: str, phase: float, yaw: float) -> tuple:
+    """Hai mặt vây đuôi gắn với sống, chọn mặt thấy và xếp theo chiều sâu."""
+    outline, raised, recessed, normal = swimmer_tail_geometry(kind, phase)
+    faces = []
+    for ridge, sign in ((raised, 1), (recessed, -1)):
+        target = fish_turn_point(tuple(sign * value for value in normal), yaw)
+        for a, b in zip(outline, outline[1:] + outline[:1]):
+            points = [fish_turn_point(point, yaw) for point in (ridge, a, b)]
+            u = tuple(points[1][i] - points[0][i] for i in range(3))
+            v = tuple(points[2][i] - points[0][i] for i in range(3))
+            n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+            if sum(n[i] * target[i] for i in range(3)) < 0:
+                n = tuple(-value for value in n)
+            center = tuple(sum(point[i] for point in points) / 3 for i in range(3))
+            if n[0] * -center[0] + n[1] * -center[1] + n[2] * (220 - center[2]) <= 0:
+                continue
+            length = math.sqrt(sum(value * value for value in n)) or 1
+            light = round(clamp(0.8 + (-0.3 * n[0] - 0.6 * n[1] + 0.8 * n[2]) / length * 0.25,
+                                0.45, 1.1) * 8) / 8
+            faces.append((center[2], poly([fish_project(point) for point in points]), light))
+    return tuple(merge_mesh_faces(faces))
 
 
-def draw_manta(c: Canvas, phase: float) -> None:
-    """Cá đuối manta nhìn chếch từ trên: đôi vây ngực vỗ như cánh chim, chót vây trễ nhịp."""
-    top, under = (40, 46, 62), (232, 234, 236)
-    e, yaw = math.radians(50), 0.25
-    ce, se = math.cos(e), math.sin(e)
-
-    def project(x, r, a1, a2, side):
-        rw = 26.0
-        if r <= rw:
-            y, z = r * math.sin(a1), r * math.cos(a1)
-        else:
-            y = rw * math.sin(a1) + (r - rw) * math.sin(a2)
-            z = rw * math.cos(a1) + (r - rw) * math.cos(a2)
-        z *= side
-        return (x + yaw * z, -(y * ce - z * se))
-
-    wing = ((22, 6), (4, 30), (-12, 58), (-16, 56), (-18, 32), (-22, 8))
-    beat = math.sin(phase)
-    a1, a2 = math.radians(24 * beat), math.radians(34 * math.sin(phase - 0.7))
+@lru_cache(maxsize=624)
+def swimmer_pectoral_fins(kind: str, phase: float, yaw: float) -> tuple:
+    """Hai vây ngực nghiêng đối xứng quanh gốc theo nhịp bơi và thứ tự chiều sâu."""
+    fins = []
     for side in (-1, 1):
-        pts = [project(x, r, a1, a2, side) for x, r in wing]
-        visible_top = math.sin(e - side * a1) > 0
-        color = top if visible_top else under
-        if side < 0:
-            color = shade(color, -0.25)
-        c.fill(blob(pts, tension=0.7), Linear(0, 0, pts[2][0], pts[2][1], ((0, color), (1, shade(color, -0.15)))))
-        if side < 0:
-            body = blob([project(x, r, 0, 0, 1) for x, r in ((26, 0), (20, 7), (-12, 9), (-24, 4), (-26, 0))] +
-                        [project(x, r, 0, 0, -1) for x, r in ((-24, 4), (-12, 9), (20, 7))])
-            c.stroke(blob([project(-24, 0, 0, 0, 1), (-44, 2), (-60, 6)], closed=False), shade(top, -0.2), 1.4)
-            c.fill(body, Linear(0, -8, 0, 8, ((0, shade(top, 0.1)), (1, top))))
-            for dz in (-1, 1):
-                fx, fy = project(26, 6, 0, 0, dz)
-                c.fill(blob([(fx - 2, fy - 1.5), (fx + 7, fy - 1), (fx + 6, fy + 1.5), (fx - 2, fy + 1.5)]),
-                       shade(top, -0.1))
-    c.oval(*project(6, 14, a1, a2, 1), 5, 3, fade(under, 150))
+        angle = side * (0.18 if kind == "dolphin" else 0.06) * math.sin(phase)
+        ca, sa = math.cos(angle), math.sin(angle)
+        root_z = side * 5
+        points = []
+        for x, y, z in ((14, 3, root_z), (4, 10, side * 14), (-12, 16, side * 22), (-3, 5, side * 7)):
+            dy, dz = y - 3, z - root_z
+            points.append((x, 3 + dy * ca - dz * sa, root_z + dy * sa + dz * ca))
+        points = tuple(points)
+        depth = sum(fish_turn_point(point, yaw)[2] for point in points) / len(points)
+        fins.append((depth, points))
+    return tuple(sorted(fins, key=lambda item: item[0]))
 
-SWIMMERS = {  # vẽ, khung ảnh đệm, nhịp quẫy (rad/giây), biên độ nhấp nhô
-    "dolphin": (draw_dolphin, (-76, -30, 62, 22), 4.0, 9.0),
-    "shark": (draw_shark, (-80, -30, 56, 26), 2.4, 3.0),
-    "manta": (draw_manta, (-66, -52, 48, 52), 1.5, 5.0),
+
+def draw_turning_swimmer(c: Canvas, kind: str, phase: float, yaw: float) -> None:
+    """Cá heo và cá mập quay với vây, đuôi và thân trong cùng hệ chiếu."""
+    back, belly = ((96, 108, 122), (228, 232, 234)) if kind == "dolphin" else ((112, 126, 134), (234, 238, 238))
+
+    def project(points):
+        return blob([fish_project(fish_turn_point(point, yaw)) for point in points])
+
+    def pectoral(points, color):
+        projected = [fish_project(fish_turn_point(point, yaw)) for point in points]
+        root, tip = projected[0], projected[2]
+        c.fill(blob(projected), Linear(root[0], root[1], tip[0], tip[1],
+                                       ((0, shade(color, -0.18)), (0.55, color), (1, shade(color, 0.15)))))
+        for shape, light in aquatic_flipper_mesh(points, yaw):
+            c.fill(shape, fade(shade(color, light - 1), 115))
+        c.stroke(blob([root, projected[1], tip], closed=False), fade(shade(color, 0.4), 85), 0.6)
+
+    fins = swimmer_pectoral_fins(kind, phase, yaw)
+    pectoral(fins[0][1], shade(back, -0.25))
+    c.fill(project(((8, -9, 0), (-2, -24, 0), (-8, -25, 0), (-12, -8, 0))), shade(back, -0.15))
+    if kind == "shark":
+        c.fill(project(((-2, -24, 0), (-8, -25, 0), (-7, -19, 0), (0, -21, 0))), (24, 26, 30))
+    tail, _, _, _ = swimmer_tail_geometry(kind, phase)
+    c.fill(project(tail), shade(back, -0.12))
+    for shape, light in swimmer_tail_mesh(kind, phase, yaw):
+        c.fill(shape, fade(shade(back, light - 1), 110))
+    mesh = turning_swimmer_mesh(kind, phase, yaw)
+    c.fill(tuple(cmd for shape, _, _ in mesh for cmd in shape), back)
+    for shape, light, underside in mesh:
+        c.fill(shape, shade(belly if underside else back, light - 1))
+    if kind == "dolphin":
+        snout = turning_ellipsoid((49, 0, 0), (10, 2.5, 3), yaw)
+        c.fill(tuple(cmd for shape, _, _ in snout for cmd in shape), back)
+        for shape, light, _ in snout:
+            c.fill(shape, shade(back, light - 1))
+    pectoral(fins[1][1], shade(back, -0.08))
+    for side in (-1, 1):
+        position = fish_turn_point((35, -2, side * 5), yaw)
+        normal = fish_turn_point((0.45, -0.2, side * 0.8), yaw)
+        if normal[0] * -position[0] + normal[1] * -position[1] + normal[2] * (220 - position[2]) > 0:
+            eye(c, *fish_project(position), 1.4)
+            if kind == "shark":
+                marks = []
+                for k in range(5):
+                    points = ((29 - 2.4 * k, -3, side * 5), (28 - 2.4 * k, 0, side * 6),
+                              (29 - 2.4 * k, 3, side * 5))
+                    marks.extend(blob([fish_project(fish_turn_point(p, yaw)) for p in points], closed=False))
+                c.stroke(tuple(marks), (60, 70, 76, 150), 0.7)
+            else:
+                mouth = ((43, 1.5, side * 2), (50, 1.7, side * 2), (56, 1.2, side))
+                c.stroke(blob([fish_project(fish_turn_point(p, yaw)) for p in mouth], closed=False), (40, 46, 52, 170), 0.8)
+
+
+@lru_cache(maxsize=104)
+def seahorse_dorsal_fin(phase: float, yaw: float) -> tuple:
+    """Vây lưng và tia vây cùng quay quanh mép bám trên thân cá ngựa."""
+    angle = 0.9 * math.sin(phase * 3)
+    cs, sn = math.cos(angle), math.sin(angle)
+
+    def point(y, reach):
+        return bird_camera(-1 - reach * cs, -y, reach * sn, yaw, 7)
+
+    root_top, root_bottom = point(-21, 0), point(-4, 0)
+    tip_top, tip_mid, tip_bottom = point(-19, 7), point(-12, 10), point(-5, 7)
+    shape = blob([p[:2] for p in (root_top, tip_top, tip_mid, tip_bottom, root_bottom)])
+    rays = []
+    for y, reach in ((-19, 7), (-15.5, 9), (-12, 10), (-8.5, 8.5), (-5, 7)):
+        rays.extend(poly((point(y, 0)[:2], point(y, reach)[:2]), False))
+    depth = tip_mid[2] - point(-12, 0)[2]
+    return shape, tuple(rays), depth
+
+
+@lru_cache(maxsize=16)
+def seahorse_crest(yaw: float) -> tuple:
+    """Ba gai có bề dày, cùng quay và chiếu theo camera của đầu."""
+    faces = []
+    for x in (-2, 1, 4):
+        points = ((x, -49, 0), (x + 2, -49, 0), (x + 1, -49, -1.2),
+                  (x + 1, -49, 1.2), (x + 1, -54, 0))
+        for indices, light in (((0, 2, 4), 0.72), ((2, 1, 4), 0.82),
+                               ((1, 3, 4), 0.9), ((3, 0, 4), 0.76)):
+            projected = [bird_camera(points[i][0], -points[i][1], points[i][2], yaw, 7) for i in indices]
+            faces.append((sum(p[2] for p in projected) / 3, poly([p[:2] for p in projected]), light))
+    return tuple((shape, light) for _, shape, light in sorted(faces, key=lambda face: face[0]))
+
+
+@lru_cache(maxsize=128)
+def seahorse_eye_mark(side: int, yaw: float, radius: float) -> tuple:
+    """Chiếu mắt lên elipsoid đầu và cắt tại đường biên nhìn thấy."""
+    e = math.radians(7)
+    camera = (450 * math.sin(yaw) * math.cos(e), -450 * math.sin(e), 450 * math.cos(yaw) * math.cos(e))
+    vertices = []
+    for i in range(16):
+        angle = TAU * i / 16
+        x, y = 7 + radius * math.cos(angle), -45 + radius * math.sin(angle)
+        z = side * 6 * math.sqrt(max(0, 1 - ((x - 5) / 7) ** 2 - ((y + 44) / 6.5) ** 2))
+        normal = ((x - 5) / 49, (y + 44) / 42.25, z / 36)
+        point = (x, y, z)
+        visibility = sum(normal[k] * (camera[k] - point[k]) for k in range(3))
+        vertices.append((point, visibility))
+    clipped = []
+    for (a, av), (b, bv) in zip(vertices[-1:] + vertices[:-1], vertices):
+        if (av >= 0) != (bv >= 0):
+            t = av / (av - bv)
+            clipped.append(tuple(lerp(a[k], b[k], t) for k in range(3)))
+        if bv >= 0:
+            clipped.append(b)
+    return poly([bird_camera(x, -y, z, yaw, 7)[:2] for x, y, z in clipped]) if len(clipped) >= 3 else ()
+
+
+@lru_cache(maxsize=32)
+def seahorse_body_ridges(spine: tuple, widths: tuple, yaw: float) -> tuple:
+    """Gờ thân nằm trên các vòng tiết diện, chỉ vẽ phần hướng về camera."""
+    e = math.radians(7)
+    camera = (450 * math.sin(yaw) * math.cos(e), -450 * math.sin(e), 450 * math.cos(yaw) * math.cos(e))
+    commands = []
+    for i in range(1, 8):
+        x, y, z = spine[i]
+        previous, following = spine[i - 1], spine[i + 1]
+        dx, dy = following[0] - previous[0], following[1] - previous[1]
+        length = math.hypot(dx, dy) or 1
+        nx, ny = -dy / length, dx / length
+        radius = widths[i] / 2
+        ring = []
+        for j in range(12):
+            angle = TAU * j / 12
+            normal = (nx * math.sin(angle), ny * math.sin(angle), math.cos(angle))
+            p = (x + radius * normal[0], y + radius * normal[1], z + radius * normal[2])
+            visible = sum(normal[k] * (camera[k] - p[k]) for k in range(3))
+            ring.append((p, visible))
+        for (a, av), (b, bv) in zip(ring, ring[1:] + ring[:1]):
+            if av < 0 and bv < 0:
+                continue
+            if (av >= 0) != (bv >= 0):
+                t = av / (av - bv)
+                edge = tuple(lerp(a[k], b[k], t) for k in range(3))
+                if av < 0:
+                    a = edge
+                else:
+                    b = edge
+            commands.extend(poly([bird_camera(p[0], -p[1], p[2], yaw, 7)[:2] for p in (a, b)], False))
+    return tuple(commands)
+
+
+def draw_seahorse(c: Canvas, phase: float, color: tuple, yaw: float = 0.0) -> None:
+    """Cá ngựa có thân và mõm dạng ống, cùng quay với vây và mắt."""
+    dark = shade(color, -0.35)
+    spine = ((4, -42, 0), (8, -28, 0), (9, -16, 0), (6, -4, 0), (0, 6, 0),
+             (-2, 15, 0), (2, 22, 0), (8, 24, 0), (10, 18, 0), (6, 15, 0))
+    widths = (10, 14, 16, 15, 11, 8, 6, 4.5, 3.4, 1.6)
+
+    def tube(points, sizes, tint):
+        mesh = turning_trunk_mesh(points, sizes, yaw)
+        c.fill(tuple(cmd for part, _ in mesh for cmd in part), shade(tint, -0.25))
+        for part, light in mesh:
+            c.fill(part, shade(tint, light - 0.35))
+
+    fin, rays, fin_depth = seahorse_dorsal_fin(phase, yaw)
+
+    def draw_fin():
+        c.fill(fin, fade(shade(color, 0.4), 170))
+        c.stroke(rays, fade(dark, 120), 0.5)
+
+    if fin_depth < 0:
+        draw_fin()
+    tube(spine, widths, color)
+    if fin_depth >= 0:
+        draw_fin()
+    muzzle = ((6, -44, 0), (16, -45, 0), (25, -44, 0))
+    muzzle_depth = bird_camera(16, 45, 0, yaw, 7)[2]
+    head_depth = bird_camera(5, 44, 0, yaw, 7)[2]
+    if muzzle_depth < head_depth:
+        tube(muzzle, (6, 4, 3.4), color)
+    for part, light in seahorse_head(yaw):
+        c.fill(part, shade(color, light - 1))
+    if muzzle_depth >= head_depth:
+        tube(muzzle, (6, 4, 3.4), color)
+    for shape, light in seahorse_crest(yaw):
+        c.fill(shape, shade(color, light - 1))
+    for side in (-1, 1):
+        for radius, ink in ((1.4, (25, 18, 12)), (0.75, (5, 5, 8))):
+            mark = seahorse_eye_mark(side, yaw, radius)
+            if mark:
+                c.fill(mark, ink)
+    c.stroke(seahorse_body_ridges(spine, widths, yaw), fade(dark, 140), 0.7)
+
+
+@lru_cache(maxsize=16)
+def seahorse_head(yaw: float) -> tuple:
+    """Đầu elipsoid dùng cùng camera với thân để không hở cổ khi đổi góc."""
+    rings, sides = 12, 16
+    rows = []
+    for i in range(rings + 1):
+        t = math.pi * i / rings
+        profile = max(0.01, math.sin(t))
+        rows.append([bird_camera(5 - 7 * math.cos(t), 44 - 6.5 * profile * math.sin(TAU * j / sides),
+                                 6 * profile * math.cos(TAU * j / sides), yaw, 7)
+                     for j in range(sides)])
+    groups = {}
+    for i in range(rings):
+        for j in range(sides):
+            points = (rows[i][j], rows[i + 1][j], rows[i + 1][(j + 1) % sides], rows[i][(j + 1) % sides])
+            area = ((points[1][0] - points[0][0]) * (points[3][1] - points[0][1]) -
+                    (points[1][1] - points[0][1]) * (points[3][0] - points[0][0]))
+            if area >= 0:
+                continue
+            light = round((0.78 - 0.2 * math.sin(TAU * (j + 0.5) / sides)) * 8) / 8
+            groups.setdefault(light, []).extend(poly([p[:2] for p in points]))
+    return tuple((tuple(shape), light) for light, shape in groups.items())
+
+
+@lru_cache(maxsize=288)
+def manta_turn_geometry(phase: float, yaw: float) -> tuple:
+    """Mặt thân và hai vây manta trong cùng không gian, sắp theo độ sâu camera."""
+    elevation = math.radians(50)
+    ce, se = math.cos(elevation), math.sin(elevation)
+
+    def camera(point):
+        x, y, z = fish_turn_point(point, yaw)
+        return x, y * ce + z * se, -y * se + z * ce
+
+    def project(point):
+        x, y, z = point
+        scale = 240 / (240 - z)
+        return x * scale, y * scale
+
+    faces = []
+
+    def face(points, color, gradient=False):
+        points = tuple(camera(p) for p in points)
+        projected = [project(p) for p in points]
+        if gradient:
+            root, tip = projected[0], projected[1]
+            color = Linear(root[0], root[1], tip[0], tip[1],
+                           ((0, shade(color, -0.18)), (0.55, color), (1, shade(color, 0.12))))
+        faces.append((sum(p[2] for p in points) / len(points),
+                      tuple(poly(projected)), color))
+
+    top, underside = (48, 56, 70), (210, 215, 220)
+    beat, trailing = math.sin(phase), math.sin(phase - 0.7)
+    for side in (-1, 1):
+        def wing(x, radius):
+            inner, outer = min(radius, 26), max(0, radius - 26)
+            a, b = math.radians(24 * beat), math.radians(34 * trailing)
+            return (x, -inner * math.sin(a) - outer * math.sin(b),
+                    side * (inner * math.cos(a) + outer * math.cos(b)))
+
+        root = (wing(22, 6), wing(4, 30), wing(-18, 32), wing(-22, 8))
+        tip = (wing(4, 30), wing(-12, 58), wing(-16, 56), wing(-18, 32))
+        for section in (root, tip):
+            a, b, d = (camera(section[i]) for i in (0, 1, 3))
+            # Pháp tuyến hướng lên của mặt vây quyết định mặt trên hay mặt bụng nhìn thấy.
+            cross_z = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0])
+            color = top if cross_z * side > 0 else underside
+            face(section, shade(color, -0.12 if side < 0 else 0.0), gradient=True)
+
+    rings, sides = 10, 12
+    rows = []
+    for i in range(rings + 1):
+        angle = math.pi * i / rings
+        x, radius = -2 - 25 * math.cos(angle), max(0.01, math.sin(angle))
+        rows.append([(x, 5 * radius * math.sin(TAU * j / sides),
+                      11 * radius * math.cos(TAU * j / sides)) for j in range(sides)])
+    for i in range(rings):
+        for j in range(sides):
+            points = (rows[i][j], rows[i + 1][j], rows[i + 1][(j + 1) % sides], rows[i][(j + 1) % sides])
+            a, b, d = (camera(points[k]) for k in (0, 1, 3))
+            if (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]) <= 0:
+                continue
+            light = 0.09 * math.cos(TAU * (j + 0.5) / sides)
+            face(points, shade(top if math.sin(TAU * (j + 0.5) / sides) < 0.4 else underside, light))
+
+    for side in (-1, 1):
+        face(((20, -1, side * 5), (32, -2, side * 10), (35, 0, side * 8), (25, 2, side * 3)), top)
+        face(((5, -4, side * 3), (13, -3, side * 4), (14, -2, side * 7), (7, -3, side * 6)), (132, 140, 148))
+    faces.sort(key=lambda item: item[0])
+    tail = tuple(project(camera(p)) for p in ((-23, 0, 0), (-42, 1, 0), (-65, 3, 0)))
+    body = tuple(project(camera(p)) for p in ((-27, 0, 0), (-19, 0, -9), (2, 0, -11), (22, 0, -5),
+                                               (23, 0, 0), (22, 0, 5), (2, 0, 11), (-19, 0, 9)))
+    return tail, body, tuple((shape, color) for _, shape, color in faces)
+
+
+@lru_cache(maxsize=16)
+def manta_tail_mesh(yaw: float) -> tuple:
+    """Đuôi manta thuôn thành ống, quay cùng camera nghiêng của thân."""
+    ce, se = math.cos(math.radians(50)), math.sin(math.radians(50))
+    rings = []
+    for x, y, radius in ((-23, 0, 1.8), (-42, 1, 1.15), (-65, 3, 0.18)):
+        ring = []
+        for j in range(8):
+            angle = TAU * j / 8
+            px, py, pz = fish_turn_point((x, y + radius * math.sin(angle), radius * math.cos(angle)), yaw)
+            ring.append((px, py * ce + pz * se, -py * se + pz * ce))
+        rings.append(ring)
+    faces = []
+    for row in range(2):
+        for j in range(8):
+            points = (rings[row][j], rings[row + 1][j], rings[row + 1][(j + 1) % 8], rings[row][(j + 1) % 8])
+            u = tuple(points[1][k] - points[0][k] for k in range(3))
+            v = tuple(points[3][k] - points[0][k] for k in range(3))
+            normal = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+            center = tuple(sum(p[k] for p in points) / 4 for k in range(3))
+            if normal[0] * -center[0] + normal[1] * -center[1] + normal[2] * (240 - center[2]) <= 0:
+                continue
+            length = math.sqrt(sum(n * n for n in normal)) or 1
+            light = round(clamp(0.75 + (-0.3 * normal[0] - 0.5 * normal[1] + 0.7 * normal[2]) / length * 0.2, 0.4, 1.1) * 8) / 8
+            projected = [(x * 240 / (240 - z), y * 240 / (240 - z)) for x, y, z in points]
+            faces.append((center[2], poly(projected), light))
+    return tuple(merge_mesh_faces(faces))
+
+
+def draw_turning_manta(c: Canvas, phase: float, yaw: float) -> None:
+    """Manta quay liên tục; vây ngực quạt độc lập theo nhịp trong không gian."""
+    tail, body, faces = manta_turn_geometry(phase, yaw)
+    c.stroke(poly(tail, closed=False), (33, 39, 49), 1.4)
+    for shape, light in manta_tail_mesh(yaw):
+        c.fill(shape, shade((48, 56, 70), light - 1))
+    c.fill(blob(body), (48, 56, 70))
+    for shape, color in faces:
+        c.fill(shape, color)
+
+SWIMMERS = {  # nhịp quẫy (rad/giây), biên độ nhấp nhô
+    "dolphin": (4.0, 9.0),
+    "shark": (2.4, 3.0),
+    "manta": (1.5, 5.0),
 }
 
 
@@ -810,7 +1935,7 @@ class Swimmer(Mover):
         super().__init__(scene, z, size, speed, y, turn=0.006)
         rng = self.rng
         self.kind, self.phase = kind, rng.uniform(0, TAU)
-        self.paint, self.bounds, self.beat, self.bob = SWIMMERS[kind]
+        self.beat, self.bob = SWIMMERS[kind]
         self.members = [(0.0, 0.0, 0.0)] + [(-i * 80 + rng.uniform(-20, 20), (-1) ** i * rng.uniform(6, 16), rng.uniform(0.6, 2.6))
                                             for i in range(1, count)]
         self.margin = self.size * (1.8 + 0.8 * count)
@@ -825,8 +1950,14 @@ class Swimmer(Mover):
             y = self.y0 + oy + self.bob * math.sin(wave)
             tilt = pitch(self.bob * 0.7 * math.cos(wave), self.speed, self.face, 22)
             q = quant(self.phase + lag * 2, 24)
-            c.sprite(self, q, lambda k, q=q: self.paint(k, q * TAU / 24), self.bounds,
-                     self.x + ox * self.size / 100 * self.face, y, self.size, self.face, tilt)
+            turn = round((1 - clamp(self.face, -1, 1)) * 6)
+            x = self.x + ox * self.size / 100 * self.face
+            if self.kind == "manta":
+                c.sprite(self, (q, turn), lambda k, q=q: draw_turning_manta(k, q * TAU / 24, turn * math.pi / 12),
+                         (-100, -90, 100, 90), x, y, self.size, 1.0, tilt)
+            else:
+                c.sprite(self, (q, turn), lambda k, q=q: draw_turning_swimmer(k, self.kind, q * TAU / 24, turn * math.pi / 12),
+                         (-100, -65, 100, 65), x, y, self.size, 1.0, tilt)
 
 
 class Seahorse(Creature):
@@ -846,8 +1977,10 @@ class Seahorse(Creature):
 
     def draw(self, c):
         q = quant(self.t * 9, 8)
-        c.sprite(self, q, lambda k: draw_seahorse(k, q * TAU / 8, self.color), (-16, -58, 30, 28), self.x, self.y,
-                 self.size, self.face, 6 * math.sin(self.t * 0.4 + self.seed))
+        turn = round((1 - self.face) * 6 + 2 * math.sin(self.t * 0.3 + self.seed))
+        turn = max(0, min(12, turn))
+        c.sprite(self, (q, turn), lambda k: draw_seahorse(k, q * TAU / 8, self.color, turn * math.pi / 12),
+                 (-36, -65, 36, 35), self.x, self.y, self.size, 1.0, 6 * math.sin(self.t * 0.4 + self.seed))
 
 
 # ---------------------------------------------------------------- chim bay
@@ -994,7 +2127,19 @@ def wing_plan(sp: dict, flex: float) -> dict:
                 trail=trail[::-1])
 
 
-def draw_wing(c: Canvas, sp: dict, plan: dict, arm: float, hand: float, side: int, view: float, root) -> None:
+def bird_camera(x: float, height: float, z: float, yaw: float, view: float) -> tuple[float, float, float]:
+    """Quay chim quanh trục đứng và chiếu camera nhìn chếch từ trên hoặc dưới."""
+    e = math.radians(view)
+    screen_x = x * math.cos(yaw) - z * math.sin(yaw)
+    depth = x * math.sin(yaw) + z * math.cos(yaw)
+    vertical = -height * math.cos(e) + depth * math.sin(e)
+    distance = depth * math.cos(e) + height * math.sin(e)
+    factor = 450 / (450 - distance)
+    return screen_x * factor, vertical * factor, distance
+
+
+def draw_wing(c: Canvas, sp: dict, plan: dict, arm: float, hand: float, side: int, view: float, root,
+              *, yaw: float | None = None) -> None:
     """Chiếu một cánh (side = 1 cánh gần, -1 cánh xa) xuống mặt phẳng hình; tô mặt trên hay mặt dưới tuỳ góc."""
     e = math.radians(view)
     ce, se = math.cos(e), math.sin(e)
@@ -1011,13 +2156,21 @@ def draw_wing(c: Canvas, sp: dict, plan: dict, arm: float, hand: float, side: in
         else:
             y, z = r * math.sin(a1), width + r * math.cos(a1)
         z *= side
+        if yaw is not None:
+            px, py, _ = bird_camera(rx + x, -ry + y, z, yaw, view)
+            return px, py
         return (rx + x + 0.34 * z, ry - (y * ce - z * se))  # chim bay chếch về phía người xem chừng 20°
 
     arm_pts = [project(plan[k], False) for k in ("root_lead", "lead", "wrist_trail", "elbow_trail", "root_trail")]
     hand_pts = [project(plan["lead"], False), project(plan["tip"], True)] + \
                [project(p, True) for p in plan["trail"]] + [project(plan["wrist_trail"], False)]
-    top_arm, top_hand = math.sin(e - side * a1) > 0, math.sin(e - side * a2) > 0
-    dim = 0.0 if side > 0 else -0.22
+    if yaw is None:
+        top_arm, top_hand = math.sin(e - side * a1) > 0, math.sin(e - side * a2) > 0
+    else:
+        top_arm = math.sin(e) * math.cos(a1) - side * math.cos(e) * math.cos(yaw) * math.sin(a1) > 0
+        top_hand = math.sin(e) * math.cos(a2) - side * math.cos(e) * math.cos(yaw) * math.sin(a2) > 0
+    # Khi chim quay, cánh gần đổi phía; chuyển sáng liên tục theo độ sâu thay vì gắn tối cố định vào một bên.
+    dim = (-0.11 + 0.11 * side * math.cos(yaw)) if yaw is not None else (0.0 if side > 0 else -0.22)
 
     def colors(top):
         coverts, flight, tip, at = sp["top"] if top else sp["under"]
@@ -1029,6 +2182,13 @@ def draw_wing(c: Canvas, sp: dict, plan: dict, arm: float, hand: float, side: in
     split = sp.get("split", 0.5)
     c.fill(blob(arm_pts, tension=0.6), Linear(*lead, *trail, ((0, coverts), (split - 0.04, coverts), (split + 0.06, flight),
                                                                (1, flight))))
+    secondary = []
+    for i in range(1, 6):
+        t = i / 6
+        leading = along(arm_pts[0], arm_pts[1], t)
+        trailing = along(arm_pts[4], arm_pts[2], t)
+        secondary.extend(poly((along(leading, trailing, 0.52), along(leading, trailing, 0.94)), False))
+    c.stroke(tuple(secondary), fade(shade(flight, -0.25 if top_arm else 0.12), 85), 0.45)
     if sp.get("bar") and top_arm:
         c.stroke(blob([along(arm_pts[1], arm_pts[2], split), along(arm_pts[0], arm_pts[4], split)], closed=False),
                  fade(sp["bar"], 200), 1.8)
@@ -1044,8 +2204,10 @@ def draw_wing(c: Canvas, sp: dict, plan: dict, arm: float, hand: float, side: in
         c.fill(blob([hand_pts[0], along(hand_pts[0], hand_pts[1], 0.3), along(hand_pts[-1], hand_pts[3], 0.35),
                      hand_pts[-1]], tension=0.5), fade(coverts, 230))
     lines = fade(shade(flight, -0.35 if top_hand else 0.2), 110)
-    for p in hand_pts[3:-1:2]:
-        c.stroke(poly([along(wrist, end, 0.35), p], False), lines, 0.6)
+    trailing = hand_pts[2:-1]
+    feathers = tuple(cmd for i, p in enumerate(trailing) for cmd in
+                     poly([along(wrist, end, 0.88 - 0.68 * i / len(trailing)), p], False))
+    c.stroke(feathers, lines, 0.6)
     if sp.get("mirror") and top_hand:  # mòng biển: đốm trắng gần chót cánh
         c.oval(*along(end, hand_pts[3], 0.35), 1.6, 1.2, (250, 250, 250, 220))
     if sp.get("edge") and side > 0:
@@ -1082,6 +2244,7 @@ def bird_body(c: Canvas, sp: dict, glide: float, phase: float) -> None:
                  (-length * 0.3, -depth * 0.78), (-length * 0.52, -depth * 0.28), (-length * 0.55, depth * 0.1),
                  (-length * 0.3, depth * 0.66), (0, depth * 0.98), (length * 0.3, depth * 0.82)])
     c.fill(body, Linear(0, -depth, 0, depth, ((0, back), (0.5, mix(back, belly, 0.55)), (1, belly))))
+    paint_volume(c, body, mix(back, belly, 0.4), depth, phase * TAU, width=length / 84)
     c.save()
     c.clip(body)
     c.fill(body, Linear(0, -depth, 0, depth, ((0, (255, 255, 255, 40)), (0.35, (255, 255, 255, 0)), (0.75, (0, 0, 0, 0)),
@@ -1100,11 +2263,15 @@ def bird_body(c: Canvas, sp: dict, glide: float, phase: float) -> None:
     elif sp.get("beak")[3] == "pouch":  # bồ nông: cổ gập chữ S, đầu tựa về sau
         c.fill(ribbon([(length * 0.34, -depth * 0.4), (length * 0.42, -depth * 0.9), (hx, hy)],
                       [depth * 0.9, depth * 0.6, sp["hr"] * 1.2]), sp.get("neck_color", back))
+    else:  # cổ ngắn vẫn nối liền phần ngực với đầu (đại bàng, kền kền và chim nhỏ)
+        c.fill(ribbon([(length * 0.25, -depth * 0.12), (hx - sp["hr"] * 0.45, hy)],
+                      [depth * 0.85, sp["hr"] * 1.25]), sp.get("neck_color", back))
     r = sp["hr"]
     if sp.get("ruff"):
         c.oval(hx - r * 0.9, hy + r * 0.3, r * 1.1, r * 0.9, sp["ruff"])
     head = ellipse(hx, hy, r * 1.08, r * 0.92)
     c.fill(head, Linear(hx, hy - r, hx, hy + r, ((0, shade(sp["head"], 0.08)), (1, shade(sp["head"], -0.08)))))
+    paint_volume(c, head, sp["head"], r * 0.92, 0, x=hx, y=hy, width=r * 2.16 / 84)
     if sp.get("disc"):  # cú: đĩa mặt hình tim
         c.fill(blob([(hx + r * 0.2, hy - r * 0.7), (hx + r * 0.95, hy - r * 0.4), (hx + r * 1.0, hy + r * 0.5),
                      (hx + r * 0.4, hy + r * 0.9), (hx - r * 0.1, hy + r * 0.3)]), sp["disc"])
@@ -1137,13 +2304,248 @@ def bird_body(c: Canvas, sp: dict, glide: float, phase: float) -> None:
     eye(c, hx + r * 0.45, hy - r * 0.22, max(1.3, r * 0.2), sp["eye"])
 
 
+def bird_shoulder(sp: dict) -> tuple[float, float]:
+    """Vai nằm trong phần ngực, sát gốc cổ nhưng không vượt ra khỏi thân."""
+    return sp["len"] * 0.22, -sp["depth"] * 0.45
+
+
+@lru_cache(maxsize=256)
+def turning_bird_mesh(length: float, depth: float, yaw: float, view: float) -> tuple:
+    """Thân chim hình khối hai phía trong cùng camera với cánh."""
+    rings, sides = 10, 12
+    rows = []
+    for i in range(rings + 1):
+        x = length * (-0.53 + 0.98 * i / rings)
+        profile = max(0.02, math.sin(math.pi * i / rings) ** 0.65)
+        row = []
+        for j in range(sides):
+            angle = TAU * j / sides
+            row.append(bird_camera(x, depth * profile * math.sin(angle), depth * 0.7 * profile * math.cos(angle), yaw, view))
+        rows.append(row)
+    groups = {}
+    for i in range(rings):
+        for j in range(sides):
+            points = (rows[i][j], rows[i + 1][j], rows[i + 1][(j + 1) % sides], rows[i][(j + 1) % sides])
+            area = ((points[1][0] - points[0][0]) * (points[3][1] - points[0][1]) -
+                    (points[1][1] - points[0][1]) * (points[3][0] - points[0][0]))
+            if area >= 0:
+                continue
+            band = round((1 - math.sin(TAU * (j + 0.5) / sides)) * 2) / 4
+            groups.setdefault(band, []).extend(poly([(p[0], p[1]) for p in points]))
+    return tuple((tuple(shape), band) for band, shape in groups.items())
+
+
+@lru_cache(maxsize=512)
+def turning_bird_head(hx: float, hy: float, radius: float, yaw: float, view: float) -> tuple:
+    """Đầu chim dạng elipsoid, chiếu và tô sáng cùng hệ tọa độ với thân."""
+    rings, sides = 6, 8
+    rows = []
+    for i in range(rings + 1):
+        latitude = math.pi * i / rings
+        profile = max(0.001, math.sin(latitude))
+        rows.append([bird_camera(hx - radius * math.cos(latitude),
+                                 -hy + radius * 0.92 * profile * math.sin(TAU * j / sides),
+                                 radius * 0.9 * profile * math.cos(TAU * j / sides), yaw, view)
+                     for j in range(sides)])
+    shape = []
+    for i in range(rings):
+        for j in range(sides):
+            points = (rows[i][j], rows[i + 1][j], rows[i + 1][(j + 1) % sides], rows[i][(j + 1) % sides])
+            area = ((points[1][0] - points[0][0]) * (points[3][1] - points[0][1]) -
+                    (points[1][1] - points[0][1]) * (points[3][0] - points[0][0]))
+            if area >= 0:
+                continue
+            shape.extend(poly([point[:2] for point in points]))
+    return tuple(shape)
+
+
+@lru_cache(maxsize=4096)
+def bird_head_mark(hx: float, hy: float, radius: float, offset: float, height: float, size: float,
+                   side: int, yaw: float, view: float) -> tuple:
+    """Mảng màu trên elipsoid đầu, được cắt theo đường chân trời của mặt cong."""
+    u0 = math.asin(clamp(offset, -0.95, 0.95))
+    elevation = math.asin(clamp(height / (0.92 * math.cos(u0)), -0.95, 0.95))
+    v0 = elevation if side > 0 else math.pi - elevation
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    ce, se = math.cos(math.radians(view)), math.sin(math.radians(view))
+    vertices = []
+    for i in range(16):
+        angle = TAU * i / 16
+        u, v = u0 + size * 0.75 * math.cos(angle), v0 + size * 0.9 * math.sin(angle)
+        cu, su, cv, sv = math.cos(u), math.sin(u), math.cos(v), math.sin(v)
+        point = (hx + radius * su, -hy + radius * 0.92 * cu * sv, radius * 0.9 * cu * cv)
+        normal = (su, cu * sv / 0.92, cu * cv / 0.9)
+        x, h, z = point
+        depth = x * sy + z * cy
+        screen_x, screen_y = x * cy - z * sy, -h * ce + depth * se
+        distance = depth * ce + h * se
+        nx = normal[0] * cy - normal[2] * sy
+        nz = normal[0] * sy + normal[2] * cy
+        ny, nd = -normal[1] * ce + nz * se, nz * ce + normal[1] * se
+        visible = -nx * screen_x - ny * screen_y + nd * (450 - distance)
+        vertices.append((point, visible))
+    clipped = []
+    for previous, current in zip(vertices[-1:] + vertices[:-1], vertices):
+        a, av = previous
+        b, bv = current
+        if (av >= 0) != (bv >= 0):
+            t = av / (av - bv)
+            clipped.append(tuple(lerp(a[k], b[k], t) for k in range(3)))
+        if bv >= 0:
+            clipped.append(b)
+    return poly([bird_camera(*point, yaw, view)[:2] for point in clipped]) if len(clipped) >= 3 else ()
+
+
+def bird_beak_mesh(hx: float, hy: float, head_radius: float, beak: tuple, yaw: float, view: float) -> tuple:
+    """Các mặt mỏ có thể tích, xếp từ xa đến gần trong cùng camera với đầu chim."""
+    length, width, _, kind = beak
+    base = hx + head_radius * 0.8
+    top = (base, -hy + width * 0.38, 0)
+    bottom = (base, -hy - width * 0.38, 0)
+    left, right = (base, -hy, -width * 0.5), (base, -hy, width * 0.5)
+    tip = (base + length, -hy - width * (0.25 if kind in ("hook", "parrot") else 0.0), 0)
+    keel = (base + length * 0.6, -hy - width * (1.5 if kind == "pouch" else 0.4), 0)
+    faces = (((top, left, tip), 0.12), ((top, tip, right), 0.04),
+             ((bottom, keel, tip, left), -0.18), ((bottom, right, tip, keel), -0.1))
+    projected = []
+    for vertices, light in faces:
+        points = [bird_camera(*vertex, yaw, view) for vertex in vertices]
+        projected.append((sum(point[2] for point in points) / len(points),
+                          poly([point[:2] for point in points]), light))
+    return tuple((shape, light) for _, shape, light in sorted(projected, key=lambda face: face[0]))
+
+
+@lru_cache(maxsize=512)
+def bird_tail_mesh(points: tuple, ridge_x: float, yaw: float, view: float) -> tuple:
+    """Quạt đuôi có sống nổi; các mặt lông đổi sáng và được chiếu cùng thân chim."""
+    ridge = (ridge_x, 1.8, 0.0)
+    faces = []
+    for a, b in zip(points, points[1:] + points[:1]):
+        vertices = ((a[0], 0, a[1]), (b[0], 0, b[1]), ridge)
+        projected = [bird_camera(*vertex, yaw, view) for vertex in vertices]
+        u = tuple(vertices[1][i] - vertices[0][i] for i in range(3))
+        v = tuple(vertices[2][i] - vertices[0][i] for i in range(3))
+        normal = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+        # Cánh lông mỏng có hai mặt; chọn pháp tuyến hướng về phía camera.
+        e = math.radians(view)
+        towards = normal[0] * math.sin(yaw) * math.cos(e) + normal[1] * math.sin(e) + \
+            normal[2] * math.cos(yaw) * math.cos(e)
+        if towards < 0:
+            normal = tuple(-value for value in normal)
+        length = math.sqrt(sum(value * value for value in normal)) or 1
+        light = round(clamp(0.88 + (-0.3 * normal[0] + 0.8 * normal[1] + 0.5 * normal[2]) / length * 0.2,
+                            0.5, 1.15) * 8) / 8
+        faces.append((sum(point[2] for point in projected) / 3, poly([point[:2] for point in projected]), light))
+    return tuple(merge_mesh_faces(faces))
+
+
+def draw_turning_bird(c: Canvas, sp: dict, phase: float, glide: float, view: float, yaw: float) -> None:
+    """Cánh, thân và đầu chim dùng chung camera khi con vật quay đầu."""
+    arm, hand, flex, bob = wing_pose(sp, phase, glide)
+    plan = wing_plan(sp, flex)
+    root = bird_shoulder(sp)
+    c.save()
+    c.translate(0, bob * sp["span"] * 0.03)
+    far = -1 if math.cos(yaw) >= 0 else 1
+    draw_wing(c, sp, plan, arm, hand, far, view, root, yaw=yaw)
+    length, depth = sp["len"], sp["depth"]
+    tail_len, spread, tail_color, tail_kind = sp["tail"]
+    tx, fan = -length * 0.5, spread * (0.7 + 0.5 * glide)
+    if tail_kind == "fork":
+        tail_points = ((tx + 4, -3), (tx - tail_len, -fan * 0.5), (tx - tail_len * 0.45, 0),
+                       (tx - tail_len, fan * 0.5), (tx + 4, 3))
+    elif tail_kind == "long":
+        tail_points = ((tx + 4, -3), (tx - tail_len, -2), (tx - tail_len - 4, 0),
+                       (tx - tail_len, 2), (tx + 4, 3))
+    else:
+        tail_points = ((tx + 4, -3), (tx - tail_len * 0.75, -fan * 0.5),
+                       (tx - tail_len, -fan * 0.35), (tx - tail_len * 1.06, 0),
+                       (tx - tail_len, fan * 0.35), (tx - tail_len * 0.75, fan * 0.5), (tx + 4, 3))
+    tail = [bird_camera(x, 0, z, yaw, view)[:2] for x, z in tail_points]
+    c.fill(blob(tail), tail_color)
+    for shape, light in bird_tail_mesh(tail_points, tx - tail_len * 0.3, yaw, view):
+        c.fill(shape, fade(shade(tail_color, light - 1), 110))
+    ridge = bird_camera(tx - tail_len * 0.3, 1.8, 0, yaw, view)[:2]
+    feathers = tuple(cmd for point in tail[1:-1] for cmd in poly((ridge, along(ridge, point, 0.9)), False))
+    c.stroke(feathers, fade(shade(tail_color, -0.3), 95), 0.55)
+    def flying_leg(side):
+        reach, color = sp["legs"]
+        z = side * depth * 0.2
+        points = ((-length * 0.3, depth * 0.5, z), (-length * 0.3 - reach, depth * 0.5 + 2, z),
+                  (-length * 0.3 - reach - 5, depth * 0.5 + 3, z))
+        color = shade(color, -0.2 if side == far else 0)
+        for shape, light in turning_trunk_mesh(points, (2.2, 1.6, 0.7), yaw, view):
+            c.fill(shape, shade(color, (0.45 - light) * 0.25))
+
+    if sp.get("legs"):
+        flying_leg(far)
+    body_mesh = turning_bird_mesh(length, depth, yaw, view)
+    c.fill(tuple(cmd for shape, _ in body_mesh for cmd in shape), sp["back"])
+    for shape, band in body_mesh:
+        c.fill(shape, mix(sp["back"], sp["belly"], band))
+    if sp.get("legs"):
+        flying_leg(-far)
+    side = 1 if math.cos(yaw) >= 0 else -1
+    for feature, x, y, radius in (("throat", length * 0.38, -depth * 0.25, 6),
+                                   ("bib", length * 0.4, -depth * 0.2, 5),
+                                   ("sheen", length * 0.24, -depth * 0.1, 5)):
+        if sp.get(feature):
+            point = bird_camera(x, y, side * depth * 0.4, yaw, view)
+            c.oval(point[0], point[1], radius, radius * 0.7, sp[feature])
+    nx, ny = sp["neck"]
+    hx, hy = length * 0.36 + nx * 0.4, ny
+    head = bird_camera(hx, -hy, 0, yaw, view)
+    neck_color = sp.get("neck_color", sp["back"])
+    neck_mesh = turning_trunk_mesh(((length * 0.25, -depth * 0.12, 0), (hx, hy, 0)),
+                                   (depth * 0.75, sp["hr"] * 1.1), yaw, view)
+    c.fill(tuple(cmd for shape, _ in neck_mesh for cmd in shape),
+           Linear(0, head[1] - depth, 0, head[1] + depth,
+                  ((0, shade(neck_color, 0.12)), (1, shade(neck_color, -0.18)))))
+    r = sp["hr"] * 450 / (450 - head[2])
+
+    def draw_beak():
+        for face, light in bird_beak_mesh(hx, hy, sp["hr"], sp["beak"], yaw, view):
+            c.fill(face, shade(sp["beak"][2], light))
+
+    if math.cos(yaw) < 0:
+        draw_beak()
+    if sp.get("ruff"):
+        collar = bird_camera(hx - sp["hr"] * 0.9, -hy - sp["hr"] * 0.3, 0, yaw, view)
+        c.oval(collar[0], collar[1], r * 1.1, r * 0.9, sp["ruff"])
+    head_mesh = turning_bird_head(hx, hy, sp["hr"], yaw, view)
+    c.fill(head_mesh, Radial(head[0] - r * 0.25, head[1] - r * 0.25, r * 1.2, r * 1.1,
+                             ((0, shade(sp["head"], 0.15)), (1, shade(sp["head"], -0.2)))))
+    if sp.get("crown"):
+        crown = bird_camera(hx, -hy + sp["hr"] * 0.7, 0, yaw, view)
+        c.oval(crown[0], crown[1], r * 0.7, r * 0.28, sp["crown"])
+    c.save()
+    c.clip(head_mesh)  # Lưới thô ở kích thước nhỏ luôn che phần mảng vượt biên.
+    for side in (-1, 1):
+        for feature, offset, size in (("cheek", -0.25, 0.55), ("face", 0.2, 0.6), ("disc", 0.65, 0.7)):
+            if sp.get(feature):
+                mark = bird_head_mark(hx, hy, sp["hr"], offset, 0, size, side, yaw, view)
+                if mark:
+                    c.fill(mark, sp[feature])
+        eye_x = 0.8 if sp.get("disc") else 0.25  # cú nhìn về phía trước, đa số chim nhìn sang hai bên
+        for offset, height, size, color in ((eye_x, 0.1, 0.21, sp["eye"]), (eye_x, 0.1, 0.12, (5, 5, 8)),
+                                            (eye_x + 0.05, 0.16, 0.055, (255, 255, 255, 230))):
+            mark = bird_head_mark(hx, hy, sp["hr"], offset, height, size, side, yaw, view)
+            if mark:
+                c.fill(mark, color)
+    c.restore()
+    if math.cos(yaw) >= 0:
+        draw_beak()
+    draw_wing(c, sp, plan, arm, hand, -far, view, root, yaw=yaw)
+    c.restore()
+
+
 def draw_bird(c: Canvas, sp: dict, phase: float, glide: float, view: float = 28.0) -> None:
     """Chim bay nhìn ngang, đầu bên phải, gốc ở vai. `glide` 0..1: chuyển dần sang tư thế liệng (sẻ: gập cánh)."""
     arm, hand, flex, bob = wing_pose(sp, phase, glide)
     plan = wing_plan(sp, flex)
     c.save()
     c.translate(0, bob * sp["span"] * 0.03)
-    root = (sp["len"] * 0.08, -sp["depth"] * 0.45)
+    root = bird_shoulder(sp)
     draw_wing(c, sp, plan, arm, hand, -1, view, root)
     bird_body(c, sp, glide, phase)
     draw_wing(c, sp, plan, arm, hand, 1, view, root)
@@ -1157,12 +2559,27 @@ def bird_bounds(sp: dict) -> tuple:
     return (-max(back, reach * 0.45), -reach, max(front, reach * 0.4), reach)
 
 
+def turning_bird_bounds(sp: dict, turn: int | None = None) -> tuple:
+    """Chừa chỗ cho cánh và đuôi dài khi quay, hạn chế ảnh đệm rỗng."""
+    reach = max(sp["span"] * 1.25 + 10, (sp["len"] * 0.5 + sp["tail"][0] * 1.1 + 10) * 1.15)
+    if turn in (0, 12):
+        left, _, right, _ = bird_bounds(sp)
+        width = min(reach, max(-left, right) * 1.2 + 8)
+    else:
+        width = reach
+    return (-width, -reach, width, reach)
+
+
+FLYER_LOOKS: dict = {}
+
+
 class Flyer(Mover):
     def __init__(self, scene: Scene, kind: str, z: float, size: float, y: float, speed: float, soar: float = 0.3,
                  view: float | None = None):
-        super().__init__(scene, z, size, speed, y, turn=0.008)
+        super().__init__(scene, round(z, 1), size, speed, y, turn=0.008)
         self.sp, self.soar = BIRDS[kind], soar
         self.view = scene.view if view is None else view
+        self.look = FLYER_LOOKS.setdefault((kind, self.view), object())
         self.phase, self.glide, self.gliding, self.angle = self.rng.random(), 0.0, False, 0.0
 
     def update(self, dt, scene):
@@ -1181,8 +2598,11 @@ class Flyer(Mover):
 
     def draw(self, c):
         q, g = quant(self.phase, 16, 1.0), round(self.glide * 4) / 4
-        c.sprite(self, (q, g), lambda k: draw_bird(k, self.sp, q / 16, g, self.view), bird_bounds(self.sp),
-                 self.x, self.y, self.size, self.face, self.angle)
+        if g == 1:
+            q = 0  # Khi lượn hoàn toàn, hình không còn phụ thuộc pha vỗ cánh.
+        turn = round((1 - clamp(self.face, -1, 1)) * 6)
+        c.sprite(self.look, (q, g, turn), lambda k: draw_turning_bird(k, self.sp, q / 16, g, self.view, turn * math.pi / 12),
+                 turning_bird_bounds(self.sp, turn), self.x, self.y, self.size, 1.0, self.angle)
 
 
 class Flock(Mover):
@@ -1202,8 +2622,38 @@ class Flock(Mover):
     def draw(self, c):
         for ox, oy, lag in self.members:
             q = quant(self.phase - lag, 16, 1.0)
-            c.sprite(self, q, lambda k, q=q: draw_bird(k, self.sp, q / 16, 0.0, self.view), bird_bounds(self.sp),
-                     self.x + ox * self.face, self.y + oy + math.sin(self.t + lag * 10), self.size, self.face)
+            turn = round((1 - clamp(self.face, -1, 1)) * 6)
+            yaw = turn * math.pi / 12
+            formation_x = ox * math.cos(yaw) - 2 * oy * math.sin(yaw)
+            c.sprite(self, (q, turn), lambda k, q=q: draw_turning_bird(k, self.sp, q / 16, 0.0, self.view, yaw),
+                     turning_bird_bounds(self.sp, turn), self.x + formation_x,
+                     self.y + oy + math.sin(self.t + lag * 10), self.size)
+
+
+def butterfly_wing(points: tuple, angle: float, side: int) -> tuple:
+    """Xoay mặt cánh trong không gian quanh thân rồi chiếu phối cảnh."""
+    projected = []
+    for x, y in points:
+        z = -y * math.sin(angle) * side
+        vertical = y * math.cos(angle) + z * 0.18
+        perspective = 180 / (180 - z)
+        projected.append((x * perspective, vertical * perspective))
+    return blob(projected)
+
+
+def kelp_leaf_faces(reach: float, angle: float, side: int) -> tuple:
+    """Hai nửa lá cong cùng sống nổi, quay theo dòng nước."""
+    def project(x, y, ridge=0):
+        z = -y * math.sin(angle) * side + ridge
+        factor = 180 / (180 - z)
+        return x * factor, (y * math.cos(angle) + z * 0.18) * factor
+
+    root = project(0, 0)
+    tip = project(side * reach, -12)
+    upper = project(side * reach * 0.72, -6)
+    lower = project(side, -4)
+    ridge = project(side * reach * 0.53, -6.5, 1.4)
+    return (blob((root, upper, tip, ridge)), blob((root, ridge, tip, lower)))
 
 
 class Butterfly(Creature):
@@ -1218,12 +2668,14 @@ class Butterfly(Creature):
         self.x, self.y = rng.uniform(0, scene.w), rng.uniform(ylo, yhi)
         self.vx, self.vy = rng.uniform(-14, 14), 0.0
         self.phase, self.t, self.rng = rng.uniform(0, TAU), rng.uniform(0, 50), rng
+        self.face = 1.0 if self.vx >= 0 else -1.0
         self.color, self.edge = rng.choice(self.KINDS)
 
     def update(self, dt, scene):
         self.t += dt
         self.phase += dt * 28
         self.vx = clamp(self.vx + self.rng.uniform(-30, 30) * dt, -18, 18)
+        self.face += clamp((1.0 if self.vx >= 0 else -1.0) - self.face, -dt * 3, dt * 3)
         self.vy = clamp(self.vy + self.rng.uniform(-60, 60) * dt, -14, 14)
         if not self.ylo < self.y < self.yhi:
             self.vy = -abs(self.vy) if self.y > self.yhi else abs(self.vy)
@@ -1236,20 +2688,59 @@ class Butterfly(Creature):
 
     def draw(self, c):
         q = quant(self.phase, 10)
-        c.sprite(self, q, lambda k: self.paint(k, math.cos(q * TAU / 10)), (-36, -62, 48, 12), self.x, self.y,
-                 self.size, 1.0 if self.vx >= 0 else -1.0)
+        turn = round((1 - clamp(self.face, -1, 1)) * 6)
+        c.sprite(self, (q, turn), lambda k: self.paint(k, q * TAU / 10, turn * math.pi / 12),
+                 (-90, -90, 90, 35), self.x, self.y, self.size)
 
-    def paint(self, c, f):
-        for far in (True, False):
-            k = (0.8 if far else 1.0) * (0.15 + 0.85 * f)
+    def paint(self, c, phase, yaw=0.0):
+        def project(x, y, z=0):
+            return bird_camera(x, -y, z, yaw, 10)[:2]
+
+        def wing(points, angle, side, closed=True):
+            return blob([project(x, y * math.cos(angle), -y * math.sin(angle) * side) for x, y in points], closed=closed)
+
+        def draw_wing(side, far):
+            angle = 0.72 + 0.68 * math.cos(phase)
             color = shade(self.color, -0.3) if far else self.color
-            ox = 6 if far else 0
-            fore = blob([(ox, 0), (ox + 10, -26 * k), (ox + 34, -46 * k), (ox + 18, -54 * k), (ox - 6, -36 * k), (ox - 4, -8 * k)])
-            hind = blob([(ox - 2, 0), (ox - 12, -18 * k), (ox - 30, -30 * k), (ox - 26, -14 * k), (ox - 12, -2 * k)])
-            for wing in (hind, fore):
-                c.fill(wing, Linear(ox, 0, ox, -50 * k, ((0, shade(color, -0.2)), (0.6, color), (1, self.edge))))
-                c.stroke(wing, self.edge, 3.0)
-        c.fill(ribbon([(28, -2), (10, 0), (-24, 2)], [9, 10, 5]), (40, 30, 20))
+            fore = wing(((0, 0), (10, -26), (34, -46), (18, -54), (-6, -36), (-4, -8)), angle, side)
+            hind = wing(((-2, 0), (-12, -18), (-30, -30), (-26, -14), (-12, -2)), angle, side)
+            for shape in (hind, fore):
+                c.fill(shape, Linear(0, 0, 0, -50, ((0, shade(color, -0.2)), (0.6, color), (1, self.edge))))
+                c.stroke(shape, self.edge, 3.0)
+            # Gân và đốm nằm trong mặt cánh, cùng gập và quay với phần cánh bên dưới.
+            for tip in ((8, -34), (19, -39), (-18, -19)):
+                c.stroke(wing(((0, -2), (tip[0] * 0.5, tip[1] * 0.55), tip), angle, side, closed=False),
+                         fade(self.edge, 150 if far else 190), 0.8)
+            for x, y, radius in ((14, -36, 2.3), (20, -40, 1.8), (-18, -19, 1.7)):
+                spot = tuple((x + radius * math.cos(TAU * i / 8), y + radius * math.sin(TAU * i / 8))
+                             for i in range(8))
+                c.fill(wing(spot, angle, side), fade(shade(color, 0.75), 180 if far else 230))
+
+        antennae = [((25, -3, side * 2), (30, -9, side * 5), (34, -10, side * 8)) for side in (-1, 1)]
+        head_depth = bird_camera(28, 2, 0, yaw, 10)[2]
+
+        def antenna_depth(points):
+            return sum(bird_camera(x, -y, z, yaw, 10)[2] for x, y, z in points) / len(points)
+
+        def draw_antenna(antenna):
+            c.stroke(blob([project(*p) for p in antenna], closed=False), (40, 30, 20), 0.9)
+            for face, light in turning_trunk_mesh(antenna, (1.8, 1.2, 0.7), yaw, 10):
+                c.fill(face, shade((40, 30, 20), light - 0.35))
+
+        for antenna in antennae:
+            if antenna_depth(antenna) < head_depth:
+                draw_antenna(antenna)
+        far = -1 if math.cos(yaw) >= 0 else 1
+        draw_wing(far, True)
+        body = ((-24, 2, 0), (10, 0, 0), (28, -2, 0))
+        mesh = turning_trunk_mesh(body, (5, 10, 9), yaw)
+        c.fill(tuple(cmd for shape, _ in mesh for cmd in shape), (40, 30, 20))
+        for shape, light in mesh:
+            c.fill(shape, shade((40, 30, 20), light - 0.25))
+        draw_wing(-far, False)
+        for antenna in antennae:
+            if antenna_depth(antenna) >= head_depth:
+                draw_antenna(antenna)
 
 
 # ---------------------------------------------------------------- thú bốn chân: khung xương và dáng đi
@@ -1398,9 +2889,94 @@ def beast_leg(sp: dict, i: int, foot: tuple, tf) -> tuple:
     return end, far, pivot, knee, fet, (fet[0] + leg["p"] * ux, fet[1] + leg["p"] * uy), phi
 
 
-def draw_leg(c: Canvas, sp: dict, col: dict, end: str, far: bool, pivot, knee, fet, toe, phi) -> None:
+@lru_cache(maxsize=512)
+def zebra_leg_stripes(points: tuple, widths: tuple, yaw: float) -> tuple:
+    """Các vòng vằn bám ống chân, chỉ vẽ phần mặt quay về camera."""
+    sides, rings = 12, []
+    for i, (x, y, z) in enumerate(points):
+        before, after = points[max(i - 1, 0)], points[min(i + 1, len(points) - 1)]
+        dx, dy = after[0] - before[0], after[1] - before[1]
+        length = math.hypot(dx, dy) or 1
+        rings.append(tuple(bird_camera(x - dy / length * widths[i] * 0.5 * math.sin(TAU * j / sides),
+                                       -(y + dx / length * widths[i] * 0.5 * math.sin(TAU * j / sides)),
+                                       z + widths[i] * 0.5 * math.cos(TAU * j / sides), yaw, 7)
+                           for j in range(sides)))
+    commands = []
+    for i in range(len(points) - 1):
+        for stripe in range(4):
+            t = (stripe + 0.5) / 4
+            rows = []
+            for offset in (-0.001, 0.001):
+                u = t + offset
+                row = []
+                for a, b in zip(rings[i], rings[i + 1]):
+                    da, db = 450 - a[2], 450 - b[2]
+                    d = lerp(da, db, u)
+                    row.append((lerp(a[0] * da, b[0] * db, u) / d, lerp(a[1] * da, b[1] * db, u) / d))
+                rows.append(row)
+            active = False
+            for j in range(sides):
+                a, b, c = rows[0][j], rows[1][j], rows[0][(j + 1) % sides]
+                if (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) < 0:
+                    if not active:
+                        commands.append(("M", *a[:2]))
+                    commands.append(("L", *c[:2]))
+                    active = True
+                else:
+                    active = False
+    return tuple(commands)
+
+
+def turning_hoof_mesh(fet: tuple, toe: tuple, size: float, yaw: float) -> tuple:
+    """Móng dạng nêm có bề rộng, quay và chiếu cùng bàn chân."""
+    angle = math.atan2(toe[0] - fet[0], toe[1] - fet[1])
+    skew = angle - math.radians(118)
+    front = (toe[0] - math.sin(angle) * size, toe[1] - math.cos(angle) * size)
+    heel = (toe[0] + math.sin(skew) * size * 1.05, toe[1] + math.cos(skew) * size * 1.05)
+    back = (heel[0] - math.sin(angle) * size * 0.5, heel[1] - math.cos(angle) * size * 0.5)
+    profile = (front, toe[:2], heel, back)
+    rows = [tuple(bird_camera(x, -y, toe[2] + side * size * 0.45, yaw, 7) for x, y in profile)
+            for side in (-1, 1)]
+    faces = [(rows[0], -0.12), (tuple(reversed(rows[1])), 0.06)]
+    for i, light in enumerate((0.12, -0.16, -0.22, -0.04)):
+        j = (i + 1) % len(profile)
+        faces.append(((rows[0][i], rows[0][j], rows[1][j], rows[1][i]), light))
+    return tuple((poly([p[:2] for p in face]), light) for face, light in
+                 sorted(faces, key=lambda item: sum(p[2] for p in item[0]) / len(item[0])))
+
+
+@lru_cache(maxsize=512)
+def turning_paw_mesh(toe: tuple, width: float, yaw: float) -> tuple:
+    """Bàn chân có tiết diện tròn, gắn vào đầu chân và chiếu cùng camera thân."""
+    rings, sides = 6, 8
+    cx, cy, cz = toe[0] + width * 0.12, toe[1] - width * 0.12, toe[2]
+    rows = []
+    for i in range(rings + 1):
+        angle = math.pi * i / rings
+        x = cx - width * 0.65 * math.cos(angle)
+        profile = max(0.01, math.sin(angle))
+        rows.append(tuple(bird_camera(x, -(cy - width * 0.3 * profile * math.sin(TAU * j / sides)),
+                                      cz + width * 0.45 * profile * math.cos(TAU * j / sides), yaw, 7)
+                          for j in range(sides)))
+    groups = {}
+    for i in range(rings):
+        for j in range(sides):
+            face = (rows[i][j], rows[i + 1][j], rows[i + 1][(j + 1) % sides], rows[i][(j + 1) % sides])
+            area = ((face[1][0] - face[0][0]) * (face[3][1] - face[0][1]) -
+                    (face[1][1] - face[0][1]) * (face[3][0] - face[0][0]))
+            if area >= 0:
+                continue
+            light = round((1 - math.sin(TAU * (j + 0.5) / sides)) * 4) / 8
+            groups.setdefault(light, []).extend(poly([point[:2] for point in face]))
+    return tuple((tuple(shape), light) for light, shape in groups.items())
+
+
+def draw_leg(c: Canvas, sp: dict, col: dict, end: str, far: bool, pivot, knee, fet, toe, phi,
+             perspective: tuple = (1, 1, 1, 1), rig: tuple | None = None) -> None:
     leg = sp[end]
-    w0, w1, w2, w3, w4 = leg["w"]
+    p0, p1, p2, p3 = perspective
+    w0, w1, w2, w3, w4 = (width * scale for width, scale in
+                           zip(leg["w"], (p0, p1, (p1 + p2) / 2, p2, p3)))
     up = (pivot[0] - knee[0], pivot[1] - knee[1])
     n = math.hypot(*up) or 1.0
     top = (pivot[0] + up[0] / n * w0 * 0.6, pivot[1] + up[1] / n * w0 * 0.6)
@@ -1412,28 +2988,47 @@ def draw_leg(c: Canvas, sp: dict, col: dict, end: str, far: bool, pivot, knee, f
     if far:
         upper, lower, hoof = shade(upper, -0.3), shade(lower, -0.3), shade(hoof, -0.3)
     c.fill(shape, Linear(pivot[0], pivot[1], fet[0], fet[1], ((0, upper), (0.5, mix(upper, lower, 0.65)), (1, lower))))
+    if rig is None:
+        for face, light in tube_mesh((pivot, knee, fet), (w0, w1, w3)):
+            c.fill(face, shade(lower, light - 1))
+    else:
+        points, yaw = rig
+        for face, light in turning_trunk_mesh(points[:3], (leg["w"][0], leg["w"][1], leg["w"][3]), yaw):
+            c.fill(face, shade(lower, (0.45 - light) * 0.3 - 0.12))
     if not far:  # mép trước bắt sáng: chân tròn trịa
         c.fill(ribbon([(x + w * 0.2, y) for (x, y), w in zip((pivot, knee, fet), (w0, w1, w3))], [w0 * 0.3, w1 * 0.3, w3 * 0.25]),
                (255, 255, 255, 34))
     if sp.get("pattern") == "zebra":
         c.save()
         c.clip(shape)
-        for p, q, count in ((pivot, knee, 4), (knee, fet, 4)):
-            nx, ny = -(q[1] - p[1]), q[0] - p[0]
-            d = math.hypot(nx, ny) or 1.0
-            nx, ny = nx / d * 9, ny / d * 9
-            for j in range(count):
-                m = along(p, q, (j + 0.5) / count)
-                c.stroke(poly([(m[0] - nx, m[1] - ny + 1), (m[0] + nx, m[1] + ny - 1)], False), shade(lower, -0.75), 2.0)
+        if rig is None:
+            stripes = []
+            for p, q, count in ((pivot, knee, 4), (knee, fet, 4)):
+                nx, ny = -(q[1] - p[1]), q[0] - p[0]
+                d = math.hypot(nx, ny) or 1.0
+                nx, ny = nx / d * 9 * p1, ny / d * 9 * p1
+                for j in range(count):
+                    m = along(p, q, (j + 0.5) / count)
+                    stripes.extend(poly([(m[0] - nx, m[1] - ny + 1), (m[0] + nx, m[1] + ny - 1)], False))
+            stripes = tuple(stripes)
+        else:
+            stripes = zebra_leg_stripes(points[:3], (leg["w"][0], leg["w"][1], leg["w"][3]), yaw)
+        c.stroke(stripes, shade(lower, -0.75), 2.0 * (p0 + p1 + p2) / 3)
         c.restore()
-    if kind == "hoof":
+    if kind == "hoof" and rig is not None:
+        for face, light in turning_hoof_mesh(points[2], points[3], leg["hoof"], yaw):
+            c.fill(face, shade(hoof, light))
+    elif kind == "hoof":
         a, s = math.radians(phi), math.radians(phi - 118)
-        h = leg["hoof"]
+        h = leg["hoof"] * p3
         front = (toe[0] - math.sin(a) * h, toe[1] - math.cos(a) * h)
         heel = (toe[0] + math.sin(s) * h * 1.05, toe[1] + math.cos(s) * h * 1.05)
         back = (heel[0] - math.sin(a) * h * 0.5, heel[1] - math.cos(a) * h * 0.5)
         c.fill(poly([front, toe, heel, back]), Linear(front[0], front[1], toe[0], toe[1],
                                                        ((0, shade(hoof, 0.18)), (1, hoof))))
+    elif kind in ("paw", "sole") and rig is not None:
+        for face, light in turning_paw_mesh(points[3], leg["w"][4], yaw):
+            c.fill(face, shade(lower, (0.45 - light) * 0.3))
     elif kind == "pad":
         nx, ny = -(toe[1] - fet[1]), toe[0] - fet[0]
         d = math.hypot(nx, ny) or 1.0
@@ -1441,7 +3036,7 @@ def draw_leg(c: Canvas, sp: dict, col: dict, end: str, far: bool, pivot, knee, f
         c.fill(poly([(fet[0] - nx, fet[1] - ny), (fet[0] + nx, fet[1] + ny), (toe[0] + nx, toe[1] + ny),
                      (toe[0] - nx, toe[1] - ny)]), lower)
         for k in (-0.28, 0.05, 0.36):
-            c.oval(toe[0] + w4 * k, toe[1] - 1.4, 1.7, 1.2, shade(lower, 0.4))
+            c.oval(toe[0] + w4 * k, toe[1] - 1.4 * p3, 1.7 * p3, 1.2 * p3, shade(lower, 0.4))
     else:  # bàn chân đệm thịt: móng sẫm ở mũi
         c.oval(toe[0] + w4 * 0.15, toe[1] - w4 * 0.3, w4 * 0.3, w4 * 0.22, fade(shade(lower, -0.4), 200))
 
@@ -1453,8 +3048,11 @@ def draw_tail(c: Canvas, sp: dict, col: dict, tf, pose: dict) -> None:
     if kind == "horse":  # đuôi ngựa: cuống ngắn rồi túm lông dài, phi nhanh thì bay ngang
         pts = chain(root, [lerp(55, 22, v)] * 2 + [lerp(84, 28 + 9 * k, v) + sway * (2 + 3 * k) for k in range(4)],
                     [5, 5, 10, 11, 11, 10])
-        c.fill(ribbon(pts, [6, 7, 9, 10.5, 10, 8, 3.5]), Linear(root[0], root[1], pts[-1][0], pts[-1][1],
+        widths = (6, 7, 9, 10.5, 10, 8, 3.5)
+        c.fill(ribbon(pts, widths), Linear(root[0], root[1], pts[-1][0], pts[-1][1],
                                                            ((0, hair), (1, shade(hair, 0.18)))))
+        for face, light in tube_mesh(tuple(pts), widths):
+            c.fill(face, shade(hair, light - 1))
         for off in (-1.6, 1.4):
             c.stroke(blob([(x + off * (i > 1), y) for i, (x, y) in enumerate(pts[1:])], closed=False),
                      fade(shade(hair, 0.35), 120), 0.7)
@@ -1466,8 +3064,11 @@ def draw_tail(c: Canvas, sp: dict, col: dict, tf, pose: dict) -> None:
         else:
             angles = [lerp(droop, droop - 40, v) + sway * (3 + 2 * k) for k in range(n)]
         pts = chain(root, angles, [9] * n)
-        c.fill(ribbon(pts, [4.2] + [3.2 - 0.25 * k for k in range(n)]), Linear(root[0], root[1], pts[-1][0], pts[-1][1],
+        widths = tuple([4.2] + [3.2 - 0.25 * k for k in range(n)])
+        c.fill(ribbon(pts, widths), Linear(root[0], root[1], pts[-1][0], pts[-1][1],
                                                                          ((0, col["side"]), (1, col["back"]))))
+        for face, light in tube_mesh(tuple(pts), widths):
+            c.fill(face, shade(col["side"], light - 1))
         tip = pts[-1]
         tuft = chain(tip, [angles[-1] + 6, angles[-1] + 12], [5, 5])
         c.fill(ribbon(tuft, [3, 6, 2.5]), hair)
@@ -1480,6 +3081,8 @@ def draw_tail(c: Canvas, sp: dict, col: dict, tf, pose: dict) -> None:
         widths = {"fox": [6, 12, 16, 16, 13, 6], "wolf": [6, 11, 13, 12, 9, 4], "cheetah": [5, 4.5, 4, 3.8, 3.6, 3.6, 3]}
         shape = ribbon(pts, widths[kind])
         c.fill(shape, Linear(0, root[1] - 8, 0, root[1] + 26, ((0, col["back"]), (1, col["side"]))))
+        for face, light in tube_mesh(tuple(pts), tuple(widths[kind])):
+            c.fill(face, shade(col["side"], light - 1))
         if kind == "cheetah":
             c.save()
             c.clip(shape)
@@ -1529,6 +3132,14 @@ MARKS: dict[str, list] = {}
 
 def paint_coat(c: Canvas, sp: dict, col: dict, tf, top: float, bottom: float) -> None:
     """Trong vùng thân (đã cắt): khối cơ bắt sáng, hoa văn, tối dần xuống bụng."""
+    # Vân lông ngắn, gộp vào một nét để vẫn giữ chi phí tạo sprite thấp.
+    if sp.get("pattern") != "wool":
+        strands = ()
+        for row in range(4):
+            y = lerp(top, bottom, (row + 0.5) / 4)
+            for x in range(-36, 37, 9):
+                strands += poly([(x + row * 2, y), (x + row * 2 + 3, y + 0.7)], False)
+        c.stroke(strands, fade(shade(col["side"], -0.45), 55), 0.45)
     for x, y, rx, ry in sp.get("muscles", ()):
         px, py = tf((x, y))
         c.oval(px, py, rx, ry, Radial(px, py - ry * 0.3, rx, ry, ((0, (255, 255, 255, 44)), (1, (255, 255, 255, 0)))))
@@ -1662,11 +3273,762 @@ def draw_beast(c: Canvas, sp: dict, pose: dict, coat: dict | None = None) -> Non
         outline += ellipses([(*along(p, q, 0.5), 5.5, 4.8) for p, q in zip(body, body[1:] + body[:1])][:11])
     top, bottom = min(p[1] for p in body), max(p[1] for p in body)
     c.fill(outline, Linear(0, top, 0, bottom, ((0, col["back"]), (0.45, col["side"]), (1, col["belly"]))))
+    left, right = min(p[0] for p in body), max(p[0] for p in body)
+    width = (right - left) / 84
+    paint_volume(c, outline, col["side"], (bottom - top) / 2, math.radians(tilt),
+                 x=(left + right) / 2 - width * 3, y=(top + bottom) / 2, width=width)
     c.save()
     c.clip(outline)
     paint_coat(c, sp, col, tf, top, bottom)
     c.restore()
     neck_and_head(c, sp, col, tf, pose)
+
+
+@lru_cache(maxsize=256)
+def beast_sections(body: tuple, count: int = 20) -> tuple:
+    """Lấy lát đứng của biên dạng thân, dùng làm tiết diện cho lưới 3D."""
+    left, right = min(p[0] for p in body), max(p[0] for p in body)
+    sections = []
+    for i in range(count + 1):
+        x = lerp(left + 0.01, right - 0.01, i / count)
+        hits = []
+        for a, b in zip(body, body[1:] + body[:1]):
+            if min(a[0], b[0]) <= x < max(a[0], b[0]):
+                hits.append(lerp(a[1], b[1], (x - a[0]) / (b[0] - a[0])))
+        if hits:
+            sections.append((x, min(hits), max(hits)))
+    return tuple(sections)
+
+
+def merge_quad_strips(shape: tuple) -> tuple:
+    """Gộp các mặt tứ giác liên tiếp chung cạnh trong một nhóm vật liệu."""
+    commands, top, bottom = [], [], []
+
+    def flush():
+        if top:
+            commands.extend(poly(top[:1] + bottom + top[:0:-1]))
+
+    for i in range(0, len(shape), 5):
+        p0, p1, p2, p3 = (cmd[1:] for cmd in shape[i:i + 4])
+        if top and top[-1] == p0 and bottom[-1] == p1:
+            top.append(p3)
+            bottom.append(p2)
+        else:
+            flush()
+            top, bottom = [p0, p3], [p1, p2]
+    flush()
+    return tuple(commands)
+
+
+@lru_cache(maxsize=16)
+def giraffe_spots(rings: int, sides: int, columns: int, rows: int) -> tuple:
+    """Các mảng lông liên tục trên mặt trụ, lặp kín quanh chu vi."""
+    result = []
+    for i in range(rings):
+        line = []
+        u = (i + 0.5) * columns / rings
+        for j in range(sides):
+            v = (j + 0.5) * rows / sides
+            distances = []
+            for x in range(math.floor(u) - 1, math.floor(u) + 2):
+                for y in range(math.floor(v) - 1, math.floor(v) + 2):
+                    seed = ((x * 73856093) ^ ((y % rows) * 19349663)) & 0xFFFFFFFF
+                    dx = u - x - 0.5 - (((seed >> 3) & 255) / 255 - 0.5) * 0.7
+                    dy = v - y - 0.5 - (((seed >> 11) & 255) / 255 - 0.5) * 0.7
+                    distances.append(dx * dx + dy * dy)
+            closest = sorted(distances)
+            line.append(closest[1] - closest[0] > 0.22)
+        result.append(tuple(line))
+    return tuple(result)
+
+
+@lru_cache(maxsize=256)
+def turning_beast_mesh(body: tuple, yaw: float, pattern: str, count: int = 20, sides: int = 16,
+                       sway_depth: float = 0.0) -> tuple:
+    """Lưới thân theo dáng riêng của loài, hoa văn gắn theo toạ độ mặt thân."""
+    sections, view = beast_sections(body, count), 7.0
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    ce, se = math.cos(math.radians(view)), math.sin(math.radians(view))
+    angles = tuple((math.sin(TAU * j / sides), math.cos(TAU * j / sides)) for j in range(sides))
+
+    def camera(x, height, z):
+        screen_x = x * cy - z * sy
+        depth = x * sy + z * cy
+        vertical = -height * ce + depth * se
+        distance = depth * ce + height * se
+        factor = 450 / (450 - distance)
+        return screen_x * factor, vertical * factor, distance
+
+    rows = []
+    left, right = min(p[0] for p in body), max(p[0] for p in body)
+    for x, top, bottom in sections:
+        mid, radius = (top + bottom) / 2, max(0.1, (bottom - top) / 2)
+        depth = sway_depth * (right - x) / (right - left or 1)
+        rows.append([camera(x, -(mid - radius * sine), depth + radius * 0.65 * cosine) for sine, cosine in angles])
+    groups = {}
+    spots = giraffe_spots(count, sides, 6, 6) if pattern == "giraffe" else ()
+    latitudes = tuple(math.sin(TAU * (j + 0.5) / sides) for j in range(sides))
+    bands = tuple(round((1 - latitude) * 8) / 16 for latitude in latitudes)
+    for i in range(len(rows) - 1):
+        x = (sections[i][0] + sections[i + 1][0]) / 2
+        for j in range(sides):
+            points = (rows[i][j], rows[i + 1][j], rows[i + 1][(j + 1) % sides], rows[i][(j + 1) % sides])
+            area = ((points[1][0] - points[0][0]) * (points[3][1] - points[0][1]) -
+                    (points[1][1] - points[0][1]) * (points[3][0] - points[0][0]))
+            if area >= 0:
+                continue
+            latitude, band = latitudes[j], bands[j]
+            if pattern == "zebra":
+                mark = int((x + 80 + 4 * latitude) / 5) % 2 == 0
+            elif pattern == "giraffe":
+                mark = spots[i][j]
+            elif pattern == "cheetah":
+                mark = (i * 37 + j * 101 + i * j * 13) % 11 < 3
+                if mark:
+                    projected = [(p[0], p[1]) for p in points]
+                    # Điểm bầu dục nằm trong mặt lưới và có kích cỡ, vị trí biến thiên ổn định.
+                    seed = (i * 73 + j * 131 + i * j * 17) % 97
+                    cu = 0.5 + ((seed % 5) - 2) * 0.035
+                    cv = 0.5 + ((seed // 5 % 5) - 2) * 0.035
+                    ru, rv = 0.22 + (seed % 3) * 0.035, 0.22 + (seed // 3 % 3) * 0.035
+                    dot = []
+                    for k in range(8):
+                        angle = TAU * k / 8
+                        u, v = cu + ru * math.cos(angle), cv + rv * math.sin(angle)
+                        a = tuple(lerp(projected[0][axis], projected[1][axis], u) for axis in range(2))
+                        b = tuple(lerp(projected[3][axis], projected[2][axis], u) for axis in range(2))
+                        dot.append(tuple(lerp(a[axis], b[axis], v) for axis in range(2)))
+                    groups.setdefault((band, False), []).extend(poly(projected))
+                    groups.setdefault((band, True), []).extend(blob(dot))
+                    continue
+            elif pattern == "band":
+                mark = -35 < x < 35 and abs(latitude) < 0.22
+            elif pattern == "rump":
+                mark = x < -30 and abs(latitude) < 0.5
+            elif pattern == "saddle":
+                mark = latitude > 0.55 and -38 < x < 30
+            elif pattern == "tail_tip":
+                mark = x < lerp(sections[0][0], sections[-1][0], 0.23)
+            else:
+                mark = False
+            groups.setdefault((band, mark), []).extend(poly([(p[0], p[1]) for p in points]))
+    return tuple((merge_quad_strips(tuple(shape)) if pattern == "giraffe" else tuple(shape), band, mark)
+                 for (band, mark), shape in groups.items())
+
+
+def beast_coat_color(col: dict, band: float) -> tuple:
+    """Chuyển mượt từ lưng tối qua màu sườn tới bụng sáng."""
+    if band <= 0.5:
+        return mix(col["back"], col["side"], band * 2)
+    return mix(col["side"], col["belly"], (band - 0.5) * 2)
+
+
+def turning_beast_neck(top: tuple, bottom: tuple, nk: dict, pose: dict) -> tuple:
+    """Giữ đường cổ cong của tư thế nhìn ngang để tránh nhảy hình lúc bắt đầu quay."""
+    root = along(top, bottom, nk.get("mid", 0.45))
+    graze = smooth(pose["graze"])
+    angle = math.radians(lerp(nk["angle"] + pose["nod"] + pose["neck"], nk["graze"], graze) + pose["pitch"])
+    ex, ey = math.cos(angle), -math.sin(angle)
+    nx, ny = -ey, ex
+    wm, wp = nk["w"]
+    arch = nk.get("arch", 0.0)
+
+    def at(t, off):
+        return (root[0] + ex * nk["length"] * t + nx * off,
+                root[1] + ey * nk["length"] * t + ny * off)
+
+    neck = (bottom, at(0.5, wm / 2 + nk.get("sag", 0.0)), at(0.94, wp / 2), at(1.04, 0),
+            at(0.94, -wp / 2), at(0.5, -wm / 2 - arch), top, at(-0.2, 0))
+    return neck, at(1.0, -wp * 0.12), graze
+
+
+def turning_beast_bounds(sp: dict, turn: int | None = None) -> tuple:
+    """Giới hạn ảnh quay đủ chỗ phối cảnh và bóng, tránh cấp vùng đệm dưới mặt đất quá lớn."""
+    left, top, right, bottom = sp["bounds"]
+    reach = max(abs(left), abs(right)) * 1.4 + 20
+    if turn in (0, 12) and sp["kind"] in ("horse", "zebra", "deer", "gazelle"):
+        reach = max(abs(left), abs(right)) * 1.25 + 10
+        return (-reach, top * 1.05 - 10, reach, max(20, bottom + 10))
+    if turn in (0, 12) and sp["kind"] in ("elephant", "giraffe", "sheep"):
+        # Hươu cao cổ có cổ và đuôi vươn xa hơn khi cúi; giữ chiều ngang dự phòng như góc quay.
+        if sp["kind"] != "giraffe":
+            reach = max(abs(left), abs(right)) * 1.05 + 5
+        return (-reach, top - 10, reach, max(20, bottom + 10))
+    if turn in (0, 12) and sp["kind"] in ("fox", "wolf", "bear", "boar", "lion", "cheetah"):
+        reach = max(abs(left), abs(right)) * 1.15 + 10
+        return (-reach, top - 10, reach, max(20, bottom + 10))
+    return (-reach, top * 1.3 - 20, reach, max(30, bottom + 20))
+
+
+@lru_cache(maxsize=256)
+def turning_giraffe_neck(root: tuple, poll: tuple, yaw: float) -> tuple:
+    """Ống cổ thon theo trục cổ, tránh phình ngang khi nhìn chính diện."""
+    dx, dy = poll[0] - root[0], poll[1] - root[1]
+    length = math.hypot(dx, dy) or 1
+    nx, ny = -dy / length, dx / length
+    rings, sides = 24, 20
+    rows = []
+    for i in range(rings + 1):
+        t = i / rings
+        width = lerp(16, 9.5, t)
+        x, y = lerp(root[0], poll[0], t), lerp(root[1], poll[1], t)
+        rows.append([bird_camera(x + nx * width * 0.5 * math.sin(TAU * j / sides),
+                                 -(y + ny * width * 0.5 * math.sin(TAU * j / sides)),
+                                 width * 0.42 * math.cos(TAU * j / sides), yaw, 7)
+                     for j in range(sides)])
+    groups = {}
+    spots = giraffe_spots(rings, sides, 7, 6)
+    for i in range(rings):
+        for j in range(sides):
+            points = (rows[i][j], rows[i + 1][j], rows[i + 1][(j + 1) % sides], rows[i][(j + 1) % sides])
+            area = ((points[1][0] - points[0][0]) * (points[3][1] - points[0][1]) -
+                    (points[1][1] - points[0][1]) * (points[3][0] - points[0][0]))
+            if area >= 0:
+                continue
+            band = round((1 - math.sin(TAU * (j + 0.5) / sides)) * 4) / 8
+            mark = spots[i][j]
+            groups.setdefault((band, mark), []).extend(poly([(p[0], p[1]) for p in points]))
+    return tuple((merge_quad_strips(tuple(shape)), band, mark) for (band, mark), shape in groups.items())
+
+
+@lru_cache(maxsize=256)
+def turning_equine_mane(spine: tuple, yaw: float, phase: float, speed: float, zebra: bool) -> tuple:
+    """Hai mặt bờm bám sống cổ, có độ dày và vạch theo từng đoạn."""
+    points = []
+    for i in range(len(spine) - 1):
+        p0, p1 = spine[max(0, i - 1)], spine[i]
+        p2, p3 = spine[i + 1], spine[min(len(spine) - 1, i + 2)]
+        for step in range(4):
+            t = step / 4
+            points.append(tuple(0.5 * (2 * p1[k] + (-p0[k] + p2[k]) * t +
+                                       (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t * t +
+                                       (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t * t * t)
+                                for k in range(2)))
+    points.append(spine[-1])
+    rows = []
+    for i, (x, y) in enumerate(points):
+        a, b = points[max(0, i - 1)], points[min(len(points) - 1, i + 1)]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        length = math.hypot(dx, dy) or 1
+        width = (4.5 if zebra else 5.5) * (0.6 + 0.4 * math.sin(math.pi * i / (len(points) - 1)))
+        if not zebra:
+            width += speed * (1.2 + 0.6 * math.sin(TAU * phase + i * 0.8))
+        rows.append(((x, y), (x + dy / length * width, y - dx / length * width)))
+    faces = []
+    for side in (-1, 1):
+        for i, (a, b) in enumerate(zip(rows, rows[1:])):
+            vertices = [bird_camera(x, -y, z, yaw, 7) for x, y, z in
+                        ((a[0][0], a[0][1], side * 1.5), (b[0][0], b[0][1], side * 1.5),
+                         (b[1][0], b[1][1], side * 0.35), (a[1][0], a[1][1], side * 0.35))]
+            depth = sum(p[2] for p in vertices) / 4
+            faces.append((depth, poly([p[:2] for p in vertices]), side, zebra and (i // 2) % 2 == 0))
+    return tuple(sorted(faces, key=lambda face: face[0]))
+
+
+def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw: float) -> None:
+    """Ngựa, ngựa vằn, hươu và linh dương: thân, cổ, đầu và bốn chân cùng camera."""
+    col = dict(sp["colors"], **(coat or {}))
+    cx, cy = sp["center"]
+    rise, tilt, flex, half = pose["rise"], pose["pitch"], pose["flex"], sp["half"]
+
+    def tf(p):
+        dx, dy = p[0] - cx, p[1] - cy
+        x, y = rot((dx, dy), -tilt + flex * clamp(dx / half, -1, 1) * 0.5)
+        return cx + x, cy + y + rise
+
+    def project(point, z=0):
+        return bird_camera(point[0], -point[1], z, yaw, 7)
+
+    body = tuple(tf(p) for p in sp["body"])
+    radius = (max(p[1] for p in body) - min(p[1] for p in body)) * 0.25
+    legs = []
+    for i, foot in enumerate(pose["feet"]):
+        end, far, pivot, knee, fet, toe, _ = beast_leg(sp, i, foot, tf)
+        z = -radius if far else radius
+        pp, pk, pf, pt = (project(p, z) for p in (pivot, knee, fet, toe))
+        phi = math.degrees(math.atan2(pt[0] - pf[0], pt[1] - pf[1]))
+        perspective = tuple(450 / (450 - p[2]) for p in (pp, pk, pf, pt))
+        rig = (tuple((p[0], p[1], z) for p in (pivot, knee, fet, toe)), yaw)
+        legs.append((pp[2], (end, pp[:2], pk[:2], pf[:2], pt[:2], phi, perspective, rig)))
+    legs.sort(key=lambda item: item[0])
+    root = tf(sp["tail_root"])
+    if sp["head"]["kind"] == "sheep":
+        offsets, widths, color = ((0, 0), (-6, 2)), (7, 5), col["back"]
+    elif sp["head"]["kind"] == "deer":
+        offsets, widths, color = ((0, 0), (-7, -3), (-12, -6)), (4, 5, 1), col.get("rump", col["back"])
+    else:
+        offsets, widths, color = ((0, 0), (-12, 18), (-22, 32)), (5, 8 if sp["kind"] == "horse" else 3, 3), \
+            col.get("mane", col["back"])
+    sway = 2.5 * math.sin(TAU * pose["phase"]) * pose["speed"]
+    tail = tuple((root[0] + dx, root[1] + dy, sway * i / (len(offsets) - 1))
+                 for i, (dx, dy) in enumerate(offsets))
+    tail_mesh = turning_trunk_mesh(tail, widths, yaw)
+    c.fill(tuple(cmd for shape, _ in tail_mesh for cmd in shape), color)
+    for shape, light in tail_mesh:
+        c.fill(shape, shade(color, (0.45 - light) * 0.25))
+    for _, leg in legs[:2]:
+        draw_leg(c, sp, col, leg[0], True, *leg[1:-1], rig=leg[-1])
+    pattern = sp.get("pattern", "")
+    mark_color = col.get("rump", (236, 222, 196)) if pattern == "rump" else col.get("marks", (24, 20, 18))
+    compact = sp["kind"] in ("horse", "zebra", "deer", "gazelle")
+    rings, sides = ((32, 16) if pattern == "zebra" else (12, 16)) if compact else (20, 16)
+    if pattern == "giraffe":
+        rings, sides = 32, 20
+    body_mesh = turning_beast_mesh(body, yaw, pattern, rings, sides)
+    c.fill(tuple(cmd for shape, _, _ in body_mesh for cmd in shape), col["side"])
+    for shape, band, mark in body_mesh:
+        c.fill(shape, shade(mark_color, (0.45 - band) * 0.12) if mark and pattern == "giraffe" else
+               mark_color if mark else beast_coat_color(col, band))
+    if pattern == "wool":
+        c.save()
+        c.clip(tuple(cmd for shape, _, _ in body_mesh for cmd in shape))
+        for i, (x, top, bottom) in enumerate(beast_sections(body)[1:-1:2]):
+            mid, r = (top + bottom) / 2, (bottom - top) / 2
+            for j, latitude in enumerate((-0.65, -0.25, 0.15, 0.55)):
+                y = mid + r * latitude + ((i * 7 + j * 3) % 5 - 2) * 0.55
+                z = (1 if math.cos(yaw) >= 0 else -1) * r * 0.65 * math.sqrt(1 - latitude * latitude)
+                px, py, _ = project((x, y), z)
+                size = 3.1 + (i * 3 + j * 5) % 3 * 0.35
+                color = shade(col["side"], -0.025 * ((i + 2 * j) % 3))
+                c.oval(px, py, size, size * 0.82, Radial(px - 0.8, py - 1, size * 1.5, size * 1.3,
+                                                          ((0, shade(color, 0.04)), (1, shade(color, -0.07)))))
+        c.restore()
+
+    nk, hd = sp["neck"], sp["head"]
+    top, bottom = tf(nk["top"]), tf(nk["bot"])
+    neck, poll, graze = turning_beast_neck(top, bottom, nk, pose)
+    neck_mesh = turning_giraffe_neck(along(top, bottom, nk.get("mid", 0.45)), poll, yaw) if hd["kind"] == "giraffe" \
+        else turning_beast_mesh(neck, yaw, "" if pattern == "band" else pattern, rings, sides)
+    c.fill(tuple(cmd for shape, _, _ in neck_mesh for cmd in shape), col["side"])
+    for shape, band, mark in neck_mesh:
+        c.fill(shape, shade(mark_color, (0.45 - band) * 0.12) if mark and pattern == "giraffe" else
+               mark_color if mark else beast_coat_color(col, band))
+    if hd["kind"] == "horse":
+        zebra = sp["kind"] == "zebra"
+        hair = col.get("mane", col["back"])
+        for _, shape, side, stripe in turning_equine_mane((neck[6], neck[5], neck[4], neck[3]), yaw,
+                                                          pose["phase"], pose["speed"], zebra):
+            color = col["side"] if zebra and not stripe else hair
+            c.fill(shape, shade(color, 0.08 if side * math.cos(yaw) > 0 else -0.12))
+    head_angle = lerp(hd["rest"] + pose["head"] + pose["nod"] * 0.3 - pose["pitch"], hd.get("graze", 95), graze)
+    head_shape = []
+    head_points = ((0, -2), (6, -4), (12, -3), (19, -1), (22, 1), (21, 5), (15, 7), (6, 9), (0, 8), (-2, 2)) \
+        if hd["kind"] == "deer" else ((0, -3), (8, -4), (16, -3), (23, -1), (26, 2), (25, 4), (22, 5), (14, 6), (6, 7), (0, 6), (-2, 2)) \
+        if hd["kind"] == "giraffe" else ((0, -3), (6, -4), (12, -3), (17, -1), (20, 1), (19, 4), (16, 6), (10, 7), (4, 7), (0, 5), (-2, 1)) \
+        if hd["kind"] == "sheep" else ((0, -3), (8, -4), (18, -3), (29, 0), (35, 4), (34, 9), (26, 11), (12, 15), (0, 13), (-2, 2))
+    for p in head_points:
+        x, y = rot((p[0] * hd["scale"], p[1] * hd["scale"]), head_angle)
+        head_shape.append((poll[0] + x, poll[1] + y))
+    head_mesh = turning_beast_mesh(tuple(head_shape), yaw, "", rings, sides)
+    head_outline = tuple(cmd for shape, _, _ in head_mesh for cmd in shape)
+    c.fill(head_outline, col["side"] if hd["kind"] != "sheep" else col["face"])
+    for shape, band, _ in head_mesh:
+        c.fill(shape, shade(col["face"], (0.3 - band) * 0.2) if hd["kind"] == "sheep" else beast_coat_color(col, band * 0.65))
+    ex, ey = head_points[2][0], head_points[2][1] + 2.3
+
+    def eye_center(x, y):
+        dx, dy = rot((x * hd["scale"], y * hd["scale"]), head_angle)
+        return poll[0] + dx, poll[1] + dy
+
+    if hd["kind"] == "horse" and col.get("stripes"):
+        stripes = []
+        for side in (-1, 1):
+            for k in range(5):
+                x = 6 + 4 * k
+                points = tuple(eye_center(x, lerp(-1.5, 5.5, i / 8)) for i in range(9))
+                stripes.extend(beast_surface_line(tuple(head_shape), points, side, yaw))
+        if stripes:
+            c.save()
+            c.clip(head_outline)
+            c.stroke(tuple(stripes), col["marks"], 1.0 * hd["scale"])
+            c.restore()
+
+    for side in (-1, 1):
+        for center, radius, ink in ((eye_center(ex, ey), 1.5, (25, 18, 12)),
+                                    (eye_center(ex, ey), 0.825, (5, 5, 8)),
+                                    (eye_center(ex + 0.525, ey - 0.525), 0.45, (255, 255, 255, 230))):
+            mark = wader_eye_mark(tuple(head_shape), center, side, yaw, radius * hd["scale"])
+            if mark:
+                c.fill(mark, ink)
+        if side * math.cos(yaw) >= -0.15:
+            if hd["kind"] == "horse":
+                muzzle = project(head_shape[4], side * hd["scale"] * 2)
+                c.oval(muzzle[0], muzzle[1], 3.3 * hd["scale"], 2.6 * hd["scale"], col.get("muzzle", col["back"]))
+                if col.get("blaze"):
+                    stripe = []
+                    for x, y in ((7, -3), (15, -3), (24, -1), (31, 3)):
+                        dx, dy = rot((x * hd["scale"], y * hd["scale"]), head_angle)
+                        stripe.append(project((poll[0] + dx, poll[1] + dy), side * 2 * hd["scale"])[:2])
+                    c.stroke(blob(stripe, closed=False), col["blaze"], 2 * hd["scale"])
+        ear_points = []
+        ears = (((2, 0), 0), ((-3, 2), 5), ((-7, 4), 8), ((-2, 4), 3)) if hd["kind"] == "sheep" else \
+            (((-2, -2), -2), ((-2, -14), 0), ((2, -3), 2))
+        for p, across in ears:
+            dx, dy = rot((p[0] * hd["scale"], p[1] * hd["scale"]), head_angle)
+            z = side * (3 + across) if hd["kind"] == "sheep" else side * 3 + across
+            ear_points.append(project((poll[0] + dx, poll[1] + dy), z * hd["scale"])[:2])
+        c.fill(blob(ear_points), col["face"] if hd["kind"] == "sheep" else col["back"])
+        if hd["kind"] == "giraffe":
+            horn = []
+            for dx, dy in ((3, -3), (2, -11)):
+                hx, hy = rot((dx * hd["scale"], dy * hd["scale"]), head_angle)
+                horn.append(project((poll[0] + hx, poll[1] + hy), side * 3 * hd["scale"])[:2])
+            c.stroke(poly(horn, False), col["back"], 2.5 * hd["scale"])
+            c.oval(*horn[-1], 1.6 * hd["scale"], 1.5 * hd["scale"], (40, 30, 24))
+        if hd["kind"] == "deer" and (col.get("antlers") or col.get("horns")):
+            length = 35 if col.get("antlers") else 22
+            def horn_point(dx, dy, dz):
+                hx, hy = rot((dx * hd["scale"], dy * hd["scale"]), head_angle)
+                return poll[0] + hx, poll[1] + hy, side * (3 + dz) * hd["scale"]
+
+            def horn_tube(points, widths):
+                color = (150, 124, 90) if col.get("antlers") else (62, 50, 40)
+                mesh = turning_trunk_mesh(tuple(horn_point(*p) for p in points),
+                                          tuple(width * hd["scale"] for width in widths), yaw)
+                for shape, light in mesh:
+                    c.fill(shape, shade(color, (0.45 - light) * 0.35))
+
+            horn_tube(((1, -3, 0), (-2, -length * 0.5, 4), (3, -length, 8)), (2.0, 1.4, 0.25))
+            if col.get("antlers"):
+                for start, end, t in (((1, -3, 0), (-2, -length * 0.5, 4), 0.7),
+                                      ((-2, -length * 0.5, 4), (3, -length, 8), 0.4)):
+                    dx, dy, dz = (lerp(a, b, t) for a, b in zip(start, end))
+                    horn_tube(((dx, dy, dz), (dx + 4, dy - 5, dz + 5)), (1.2, 0.15))
+    for _, leg in legs[2:]:
+        draw_leg(c, sp, col, leg[0], False, *leg[1:-1], rig=leg[-1])
+
+
+@lru_cache(maxsize=256)
+def turning_trunk_mesh(points: tuple, widths: tuple, yaw: float, view: float = 7) -> tuple:
+    """Ống vòi uốn theo các đốt, giữ thể tích khi đổi góc."""
+    sides, rows = 12, []
+    for i, (x, y, z) in enumerate(points):
+        previous, following = points[max(0, i - 1)], points[min(len(points) - 1, i + 1)]
+        dx, dy = following[0] - previous[0], following[1] - previous[1]
+        length = math.hypot(dx, dy) or 1
+        rows.append([bird_camera(x - dy / length * widths[i] * 0.5 * math.sin(TAU * j / sides),
+                                 -(y + dx / length * widths[i] * 0.5 * math.sin(TAU * j / sides)),
+                                 z + widths[i] * 0.5 * math.cos(TAU * j / sides), yaw, view)
+                     for j in range(sides)])
+    groups = {}
+    for i in range(len(rows) - 1):
+        for j in range(sides):
+            points = (rows[i][j], rows[i + 1][j], rows[i + 1][(j + 1) % sides], rows[i][(j + 1) % sides])
+            area = ((points[1][0] - points[0][0]) * (points[3][1] - points[0][1]) -
+                    (points[1][1] - points[0][1]) * (points[3][0] - points[0][0]))
+            if area >= 0:
+                continue
+            light = round((1 - math.sin(TAU * (j + 0.5) / sides)) * 4) / 8
+            groups.setdefault(light, []).extend(poly([(p[0], p[1]) for p in points]))
+    return tuple((tuple(shape), light) for light, shape in groups.items())
+
+
+@lru_cache(maxsize=256)
+def trunk_wrinkles(points: tuple, widths: tuple, yaw: float) -> tuple:
+    """Nếp gấp theo mặt cắt vòi; chỉ lấy nửa hướng về camera."""
+    shape = []
+    for i in range(1, len(points) - 1):
+        x, y, z = points[i]
+        previous, following = points[i - 1], points[i + 1]
+        dx, dy = following[0] - previous[0], following[1] - previous[1]
+        length = math.hypot(dx, dy) or 1
+        radius = widths[i] * 0.5
+        center_depth = bird_camera(x, -y, z, yaw, 7)[2]
+        ring = []
+        for j in range(17):
+            angle = TAU * j / 16
+            offset = radius * math.sin(angle)
+            ring.append(bird_camera(x - dy / length * offset, -(y + dx / length * offset),
+                                    z + radius * math.cos(angle), yaw, 7))
+        for a, b in zip(ring, ring[1:]):
+            if (a[2] + b[2]) * 0.5 > center_depth:
+                shape.extend(poly((a[:2], b[:2]), False))
+    return tuple(shape)
+
+
+def draw_turning_elephant(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw: float) -> None:
+    """Voi quay với hai tai, ngà và vòi nối vào đầu trong cùng phép chiếu."""
+    col = dict(sp["colors"], **(coat or {}))
+    cx, cy = sp["center"]
+
+    def tf(p):
+        dx, dy = p[0] - cx, p[1] - cy
+        x, y = rot((dx, dy), -pose["pitch"] + pose["flex"] * clamp(dx / sp["half"], -1, 1) * 0.5)
+        return cx + x, cy + y + pose["rise"]
+
+    def project(p, z=0):
+        return bird_camera(p[0], -p[1], z, yaw, 7)
+
+    body = tuple(tf(p) for p in sp["body"])
+    radius = (max(p[1] for p in body) - min(p[1] for p in body)) * 0.25
+    legs = []
+    for i, foot in enumerate(pose["feet"]):
+        end, far, pivot, knee, fet, toe, _ = beast_leg(sp, i, foot, tf)
+        z = -radius if far else radius
+        pp, pk, pf, pt = (project(p, z) for p in (pivot, knee, fet, toe))
+        phi = math.degrees(math.atan2(pt[0] - pf[0], pt[1] - pf[1]))
+        perspective = tuple(450 / (450 - p[2]) for p in (pp, pk, pf, pt))
+        rig = (tuple((p[0], p[1], z) for p in (pivot, knee, fet, toe)), yaw)
+        legs.append((pp[2], (end, pp[:2], pk[:2], pf[:2], pt[:2], phi, perspective, rig)))
+    legs.sort(key=lambda item: item[0])
+    root = tf(sp["tail_root"])
+    sway = 4 * math.sin(TAU * pose["phase"]) * pose["speed"]
+    tail = tuple((root[0] + dx, root[1] + dy, sway * part) for dx, dy, part in
+                 ((0, 0, 0), (-5, 9, 0.35), (-10, 20, 0.75), (-13, 28, 1)))
+    for points, widths, color in ((tail, (3, 2.7, 2, 1), col["back"]),
+                                  ((tail[-2], tail[-1], (tail[-1][0] - 2, tail[-1][1] + 5, sway * 1.1)),
+                                   (1.5, 5, 0.3), shade(col["back"], -0.25))):
+        mesh = turning_trunk_mesh(points, widths, yaw)
+        c.fill(tuple(cmd for shape, _ in mesh for cmd in shape), color)
+        for shape, light in mesh:
+            c.fill(shape, shade(color, (0.45 - light) * 0.25))
+    for _, leg in legs[:2]:
+        draw_leg(c, sp, col, leg[0], True, *leg[1:-1], rig=leg[-1])
+    mesh = turning_beast_mesh(body, yaw, "")
+    c.fill(tuple(cmd for shape, _, _ in mesh for cmd in shape), col["side"])
+    for shape, band, _ in mesh:
+        c.fill(shape, beast_coat_color(col, band))
+    for _, leg in legs[2:]:
+        draw_leg(c, sp, col, leg[0], False, *leg[1:-1], rig=leg[-1])
+    nk, hd = sp["neck"], sp["head"]
+    top, bottom = tf(nk["top"]), tf(nk["bot"])
+    neck, poll, graze = turning_beast_neck(top, bottom, nk, pose)
+    mesh = turning_beast_mesh(neck, yaw, "")
+    c.fill(tuple(cmd for shape, _, _ in mesh for cmd in shape), col["side"])
+    for shape, band, _ in mesh:
+        c.fill(shape, beast_coat_color(col, band))
+    angle = lerp(hd["rest"] + pose["head"] + pose["nod"] * 0.3 - pose["pitch"], hd["graze"], graze)
+
+    def head_point(p):
+        dx, dy = rot((p[0] * hd["scale"], p[1] * hd["scale"]), angle)
+        return poll[0] + dx, poll[1] + dy
+
+    def ear(side):
+        points = (((5, -12), 13), ((-5, -18), 22), ((-18, -14), 30), ((-23, 0), 35),
+                  ((-18, 17), 32), ((-7, 25), 24), ((3, 16), 15))
+        projected = [project(head_point(p), side * z)[:2] for p, z in points]
+        outline = blob(projected)
+        facing = side * math.cos(yaw)
+        base = shade(col["side"], -0.10 + 0.05 * facing)
+        c.fill(outline, Linear(*projected[0], *projected[3], ((0, shade(base, -0.12)),
+                                                              (0.55, shade(base, 0.08)), (1, shade(base, -0.08)))))
+        c.save()
+        c.clip(outline)
+        folds = []
+        for tip in (projected[2], projected[4], projected[5]):
+            folds.extend(blob((along(projected[0], projected[6], 0.5),
+                               along(projected[0], tip, 0.55), along(projected[3], tip, 0.7)), closed=False))
+        c.stroke(tuple(folds), fade(shade(base, -0.3), 90), 0.65)
+        c.restore()
+
+    far = -1 if math.cos(yaw) >= 0 else 1
+    ear(far)
+    head = tuple(head_point(p) for p in ((-4, -10), (6, -18), (18, -19), (27, -14), (32, -4),
+                                        (33, 6), (28, 13), (18, 16), (8, 15), (-2, 10), (-6, 0)))
+    mesh = turning_beast_mesh(head, yaw, "")
+    c.fill(tuple(cmd for shape, _, _ in mesh for cmd in shape), col["side"])
+    for shape, band, _ in mesh:
+        c.fill(shape, beast_coat_color(col, band))
+    ear(-far)
+    def tusk(side):
+        points = tuple((*head_point(p), side * z) for p, z in (((24, 12), 8), ((27.5, 15.5), 9), ((31, 19), 10),
+                                                                ((34.5, 21), 11), ((38, 22), 12),
+                                                                ((40, 21.8), 12.5), ((42, 21), 13)))
+        faces = turning_trunk_mesh(points, (4.2, 4, 3.6, 3.1, 2.6, 1.5, 0.3), yaw)
+        ivory = shade((240, 232, 210), -0.10 if side == far else 0)
+        c.fill(tuple(cmd for shape, _ in faces for cmd in shape), ivory)
+        for shape, light in faces:
+            c.fill(shape, shade(ivory, (0.45 - light) * 0.18))
+
+    if col.get("tusks", True):
+        tusk(far)
+    sway = math.sin(TAU * pose["phase"])
+    trunk = tuple((*head_point((x + sway * d, y)), sway * z) for x, y, d, z in
+                  ((29, 4, 0, 0), (34, 16, 0, 0), (35, 28, 2, 1), (34, 40, 4, 2),
+                   (36, 50, 6, 3), (40, 54, 7, 4)))
+    trunk_widths = (13, 11, 9, 7, 5.5, 4.5)
+    trunk_mesh = turning_trunk_mesh(trunk, trunk_widths, yaw)
+    trunk_outline = tuple(cmd for shape, _ in trunk_mesh for cmd in shape)
+    c.fill(trunk_outline, col["side"])
+    for shape, band in trunk_mesh:
+        c.fill(shape, beast_coat_color(col, band))
+    c.save()
+    c.clip(trunk_outline)
+    c.stroke(trunk_wrinkles(trunk, trunk_widths, yaw), fade(shade(col["side"], -0.3), 105), 0.45)
+    c.restore()
+    if col.get("tusks", True):
+        tusk(-far)
+    for side in (-1, 1):
+        for center, radius, ink in ((head_point((24, -3)), 1.4, (25, 18, 12)),
+                                    (head_point((24, -3)), 0.77, (5, 5, 8)),
+                                    (head_point((24.49, -3.49)), 0.42, (255, 255, 255, 230))):
+            mark = wader_eye_mark(head, center, side, yaw, radius * hd["scale"])
+            if mark:
+                c.fill(mark, ink)
+
+
+def draw_turning_stocky(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw: float) -> None:
+    """Thú săn và thú thân chắc quay với thân, đầu, đuôi và chân cùng camera."""
+    col = dict(sp["colors"], **(coat or {}))
+    cx, cy = sp["center"]
+
+    def tf(p):
+        dx, dy = p[0] - cx, p[1] - cy
+        x, y = rot((dx, dy), -pose["pitch"] + pose["flex"] * clamp(dx / sp["half"], -1, 1) * 0.5)
+        return cx + x, cy + y + pose["rise"]
+
+    def project(point, z=0):
+        return bird_camera(point[0], -point[1], z, yaw, 7)
+
+    body = tuple(tf(p) for p in sp["body"])
+    radius = (max(p[1] for p in body) - min(p[1] for p in body)) * 0.25
+    legs = []
+    for i, foot in enumerate(pose["feet"]):
+        end, far, pivot, knee, fet, toe, _ = beast_leg(sp, i, foot, tf)
+        z = -radius if far else radius
+        pp, pk, pf, pt = (project(p, z) for p in (pivot, knee, fet, toe))
+        phi = math.degrees(math.atan2(pt[0] - pf[0], pt[1] - pf[1]))
+        perspective = tuple(450 / (450 - p[2]) for p in (pp, pk, pf, pt))
+        rig = (tuple((p[0], p[1], z) for p in (pivot, knee, fet, toe)), yaw)
+        legs.append((pp[2], (end, pp[:2], pk[:2], pf[:2], pt[:2], phi, perspective, rig)))
+    legs.sort(key=lambda item: item[0])
+
+    tail_root = tf(sp["tail_root"])
+    root = (tail_root[0] + 4, tail_root[1])  # cuống ăn vào thân để không hở khi chiếu phối cảnh
+    kind = sp["kind"]
+    if kind in ("fox", "wolf"):
+        sway, speed = math.sin(TAU * pose["phase"]), pose["speed"]
+        rest = 32 if kind == "fox" else 62
+        angles = [lerp(rest + 7 * k, 10 + 4 * k, speed) + sway * (2 + 2 * k) for k in range(5)]
+        tail_points = chain(root, angles, [11] * 5)
+        widths = (6, 12, 16, 16, 13, 6) if kind == "fox" else (6, 11, 13, 12, 9, 4)
+        tail_body = ribbon_outline(tail_points, widths)
+        for shape, band, mark in turning_beast_mesh(tail_body, yaw, "tail_tip", sway_depth=5 * sway * (0.3 + 0.7 * speed)):
+            c.fill(shape, ((250, 248, 240) if kind == "fox" else (40, 36, 34))
+                   if mark else mix(col["back"], col["side"], band))
+    elif kind in ("lion", "cheetah"):
+        sway = math.sin(TAU * pose["phase"])
+        points = [(root[0], root[1], 0), (root[0] - 16, root[1] + 15, 2 * sway),
+                  (root[0] - 30, root[1] + 25, 4 * sway), (root[0] - 45, root[1] + 18, 6 * sway),
+                  (root[0] - 52, root[1] + 10, 7 * sway)]
+        # Đuôi là ống thuôn; khoang báo và chùm lông sư tử cùng quay theo ống.
+        width = 4 if kind == "cheetah" else 3
+        groups = {}
+        for i in range(len(points) - 1):
+            color = col["marks"] if kind == "cheetah" and i >= 2 else col["side"]
+            p0, p1 = points[max(i - 1, 0)], points[i]
+            p2, p3 = points[i + 1], points[min(i + 2, len(points) - 1)]
+            curve = tuple(tuple(0.5 * (2 * p1[k] + (-p0[k] + p2[k]) * t +
+                                      (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t * t +
+                                      (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t * t * t)
+                                for k in range(3)) for t in (0, 0.25, 0.5, 0.75, 1))
+            for shape, light in turning_trunk_mesh(curve, (width,) * len(curve), yaw):
+                groups.setdefault((color, light), []).extend(shape)
+        for (color, light), shape in groups.items():
+            c.fill(tuple(shape), shade(color, (0.45 - light) * 0.25))
+        x, y, z = points[-1]
+        tip = (points[-2], points[-1], (x - 2, y - 5, z + sway))
+        tip_color = col.get("mane", col["back"]) if kind == "lion" else (240, 230, 209)
+        widths = (2, 7, 0.5) if kind == "lion" else (1.5, 3.5, 0.5)
+        for shape, light in turning_trunk_mesh(tip, widths, yaw):
+            c.fill(shape, shade(tip_color, (0.45 - light) * 0.25))
+    elif kind == "boar":
+        sway = 2 * math.sin(TAU * pose["phase"]) * pose["speed"]
+        tail = tuple((root[0] + dx, root[1] + dy, sway * part) for dx, dy, part in
+                     ((0, 0, 0), (-8, 4, 0.4), (-12, 11, 0.7), (-15, 8, 1)))
+        for shape, light in turning_trunk_mesh(tail, (2.5, 2.2, 1.8, 0.8), yaw):
+            c.fill(shape, shade(col["back"], (0.45 - light) * 0.25))
+    else:
+        tail = tuple((root[0] + dx, root[1] + dy) for dx, dy in ((2, -2), (-5, -3), (-9, 0), (-6, 5), (2, 4)))
+        for shape, band, _ in turning_beast_mesh(tail, yaw, ""):
+            c.fill(shape, beast_coat_color(col, band))
+    for _, leg in legs[:2]:
+        draw_leg(c, sp, col, leg[0], True, *leg[1:-1], rig=leg[-1])
+    body_mesh = turning_beast_mesh(body, yaw, sp.get("pattern", ""))
+    c.fill(tuple(cmd for shape, _, _ in body_mesh for cmd in shape), col["side"])
+    for shape, band, mark in body_mesh:
+        marking = col.get("marks", (40, 38, 36))
+        if kind == "wolf":
+            marking = mix(col["side"], marking, 0.45)
+        c.fill(shape, marking if mark else beast_coat_color(col, band))
+
+    nk, hd = sp["neck"], sp["head"]
+    top, bottom = tf(nk["top"]), tf(nk["bot"])
+    neck, poll, graze = turning_beast_neck(top, bottom, nk, pose)
+    neck_mesh = turning_beast_mesh(neck, yaw, "")
+    c.fill(tuple(cmd for shape, _, _ in neck_mesh for cmd in shape), col["side"])
+    for shape, band, _ in neck_mesh:
+        c.fill(shape, beast_coat_color(col, band))
+    head_angle = lerp(hd["rest"] + pose["head"] + pose["nod"] * 0.3 - pose["pitch"], hd.get("graze", 70), graze)
+
+    def head_point(p):
+        dx, dy = rot((p[0] * hd["scale"], p[1] * hd["scale"]), head_angle)
+        return poll[0] + dx, poll[1] + dy
+
+    if kind == "lion":
+        # Bờm ôm gáy và ngực, xoay cùng đầu; mép lượn gợi từng lọn lông.
+        mane = tuple(head_point(p) for p in ((-12, -8), (-11, -16), (-6, -19), (0, -18), (5, -15),
+                                             (9, -11), (10, -5), (8, 5), (6, 12), (2, 16),
+                                             (-4, 18), (-7, 15), (-12, 14), (-14, 8), (-16, 4),
+                                             (-15, -2)))
+        mane_mesh = turning_beast_mesh(mane, yaw, "")
+        mane_color = col.get("mane", shade(col["back"], -0.4))
+        c.fill(tuple(cmd for shape, _, _ in mane_mesh for cmd in shape), mane_color)
+        for shape, band, _ in mane_mesh:
+            c.fill(shape, shade(mane_color, (band - 0.5) * 0.35))
+
+    outlines = {
+        "bear": ((0, -6), (8, -8), (15, -7), (20, -4), (27, -2), (28, 3), (23, 7), (16, 8), (8, 12), (0, 10), (-3, 3)),
+        "boar": ((0, -8), (9, -9), (17, -7), (24, -5), (34, -4), (36, 2), (33, 7), (22, 8), (12, 11), (2, 10), (-3, 3)),
+        "lion": ((0, -6), (7, -8), (13, -6), (17, -4), (22, -2), (23, 2), (21, 4), (15, 8), (6, 10), (0, 8), (-3, 2)),
+        "cheetah": ((0, -6), (7, -8), (13, -6), (17, -4), (22, -2), (23, 2), (21, 4), (15, 8), (6, 10), (0, 8), (-3, 2)),
+    }
+    outline = outlines.get(kind, ((0, -3), (6, -5), (12, -4), (18, -2), (25, 0),
+                                  (24, 3), (17, 4), (12, 7), (4, 9), (-2, 4)))
+
+    # Tai phía xa nằm sau đầu; khi quay, hai tai đổi lớp cùng chiều sâu.
+    far = -1 if math.cos(yaw) >= 0 else 1
+    ear_outline = (((0, -5), -2), ((2, -12), 0), ((6, -10), 2), ((7, -4), 2)) if kind in ("bear", "lion", "cheetah") else \
+        (((-2, -3), -2), ((1, -15), 0), ((4, -4), 2))
+
+    def draw_ear(side):
+        ear = [project(head_point(p), (side * 3 + across) * hd["scale"])[:2] for p, across in ear_outline]
+        color = col.get("ear", col["back"])
+        c.fill(blob(ear), color)
+        if side * math.cos(yaw) >= -0.15:
+            # Lòng tai cùng nằm trên mặt nghiêng của tai, thu vào để giữ viền lông.
+            center = tuple(sum(point[axis] for point in ear) / len(ear) for axis in (0, 1))
+            inner = [tuple(lerp(center[axis], point[axis], 0.55) for axis in (0, 1)) for point in ear]
+            c.fill(blob(inner), mix(color, (213, 153, 143), 0.45))
+
+    draw_ear(far)
+    head = tuple(head_point(p) for p in outline)
+    head_mesh = turning_beast_mesh(head, yaw, "")
+    c.fill(tuple(cmd for shape, _, _ in head_mesh for cmd in shape), col["side"])
+    for shape, band, _ in head_mesh:
+        c.fill(shape, beast_coat_color(col, band * 0.8))
+    nose_x = 34 if kind == "boar" else 25 if kind == "bear" else 22 if kind in ("lion", "cheetah") else 23
+    nose_rx = 3.5 if kind == "boar" else 2.2
+    nose = tuple(head_point((nose_x + nose_rx * math.cos(TAU * i / 12), 2 + 1.8 * math.sin(TAU * i / 12)))
+                 for i in range(12))
+    for shape, band, _ in turning_beast_mesh(nose, yaw, "", 4, 6):
+        c.fill(shape, shade((24, 18, 16), (band - 0.5) * 0.25))
+    for side in (-1, 1):
+        for center, radius, ink in ((head_point((14, -1)), 1.3, col.get("iris", (196, 140, 40))),
+                                    (head_point((14, -1)), 0.715, (5, 5, 8)),
+                                    (head_point((14.455, -1.455)), 0.39, (255, 255, 255, 230))):
+            mark = wader_eye_mark(head, center, side, yaw, radius * hd["scale"])
+            if mark:
+                c.fill(mark, ink)
+        if kind == "boar" and side * math.cos(yaw) >= -0.15:
+            tusk = [project(head_point(p), side * 3 * hd["scale"])[:2] for p in ((22, 7), (25, 9), (27, 3))]
+            c.stroke(blob(tusk, closed=False), (224, 210, 175), 2.0 * hd["scale"])
+        if kind == "cheetah" and side * math.cos(yaw) >= -0.15:
+            tear = [project(head_point(p), side * 3 * hd["scale"])[:2] for p in ((14, 0), (16, 3), (19, 5))]
+            c.stroke(blob(tear, closed=False), col["marks"], hd["scale"])
+    draw_ear(-far)
+    for _, leg in legs[2:]:
+        draw_leg(c, sp, col, leg[0], False, *leg[1:-1], rig=leg[-1])
 
 
 # Đầu từng loài, vẽ trong hệ toạ độ của đầu: gốc ở gáy, trục x dọc sống mũi tới mõm, trục y về phía hàm.
@@ -1677,6 +4039,7 @@ def head_horse(c: Canvas, col: dict, pose: dict) -> None:
     head = blob([(0, -2), (8, -3.6), (17, -3), (26, -1.2), (32, 1), (35, 4), (35.5, 7), (34, 9.5), (30.5, 10.5),
                  (27, 9.8), (20, 11.4), (12, 15.4), (5, 16.4), (0.5, 13.6), (-2.2, 7), (-2, 1)])
     c.fill(head, Linear(10, -4, 12, 16, ((0, col["back"]), (0.45, coat), (1, mix(coat, col["belly"], 0.5)))))
+    paint_volume(c, head, coat, 10, 0, x=16, y=6, width=0.45)
     c.save()
     c.clip(head)
     c.oval(6, 9.5, 9, 7, Radial(6, 8, 9, 7, ((0, (255, 255, 255, 44)), (1, (255, 255, 255, 0)))))
@@ -1709,6 +4072,7 @@ def head_deer(c: Canvas, col: dict, pose: dict) -> None:
     head = blob([(0, -2), (6, -3.4), (12, -2.6), (18, -0.8), (21.6, 1.2), (22.2, 3.4), (20.6, 5), (17, 5.4),
                  (12, 6.6), (6, 8.6), (1, 8.2), (-1.6, 4), (-1, 0)])
     c.fill(head, Linear(8, -3, 8, 8, ((0, col["back"]), (0.5, coat), (1, mix(coat, col["belly"], 0.6)))))
+    paint_volume(c, head, coat, 6, 0, x=10, y=2, width=0.30)
     if col.get("face"):  # linh dương: vệt mặt sẫm, viền mắt trắng
         c.stroke(blob([(9, 1.2), (14, 2.6), (20, 3.2)], closed=False), col["face"], 1.4)
     c.oval(19.6, 4.6, 2.6, 1.3, (238, 232, 222))
@@ -1748,6 +4112,7 @@ def head_canine(c: Canvas, col: dict, pose: dict) -> None:
     head = blob([(0, -3), (6, -5.2), (11, -4.6), (14.5, -2.6), (20, -1.4), (24.2, -0.4), (25, 1.2), (23.6, 2.6),
                  (17, 3.6), (13, 5.6), (6, 8.6), (0, 8.2), (-2.2, 3)])
     c.fill(head, Linear(8, -5, 8, 8, ((0, col["back"]), (0.55, coat), (1, coat))))
+    paint_volume(c, head, coat, 7, 0, x=11, y=2, width=0.33)
     c.save()
     c.clip(head)
     c.fill(blob([(13, 2.2), (24, 2), (23, 3.4), (16, 4.6), (10, 7.4), (3, 9), (2, 5), (8, 3)]), col.get("cheek", col["belly"]))
@@ -1766,6 +4131,7 @@ def head_bear(c: Canvas, col: dict, pose: dict) -> None:
     head = blob([(0, -6), (8, -8.2), (15, -6.4), (20, -3), (27, -1.8), (30, 0.8), (29.6, 3.4), (24, 5), (17, 7.6),
                  (8, 11), (0, 9), (-3, 2)])
     c.fill(head, Linear(10, -8, 10, 10, ((0, col["back"]), (0.6, coat), (1, shade(coat, -0.1)))))
+    paint_volume(c, head, coat, 10, 0, x=13, y=2, width=0.4)
     c.save()
     c.clip(head)
     c.oval(25, 2.4, 7, 4.6, Radial(25, 2.4, 7, 4.6, ((0, col.get("muzzle", shade(coat, 0.3))), (1, fade(coat, 0)))))
@@ -1781,6 +4147,7 @@ def head_boar(c: Canvas, col: dict, pose: dict) -> None:
     head = blob([(0, -6), (10, -6.4), (20, -3.8), (30, -1), (34, 0), (34.6, 3.6), (30, 4.6), (22, 7.6), (12, 11),
                  (3, 11), (-2.4, 4)])
     c.fill(head, Linear(10, -6, 10, 11, ((0, col["back"]), (0.6, coat), (1, shade(coat, -0.15)))))
+    paint_volume(c, head, coat, 9, 0, x=16, y=3, width=0.45)
     c.oval(34.2, 1.8, 1.4, 2.5, (96, 66, 60))
     c.fill(ribbon([(27, 4.6), (29.6, 2.6), (30.6, 0.0)], [1.8, 1.3, 0.4]), (238, 230, 210))
     eye(c, 17, -2.6, 1.1)
@@ -1793,12 +4160,15 @@ def head_elephant(c: Canvas, col: dict, pose: dict) -> None:
     skin, sway = col["side"], math.sin(TAU * pose["phase"])
     trunk = [(30, 4), (34, 16), (35 + 2 * sway, 28), (34 + 4 * sway, 40), (36 + 6 * sway, 50), (40 + 7 * sway, 54)]
     c.fill(ribbon(trunk, [13, 11, 9, 7, 5.5, 4.5]), Linear(28, 0, 44, 0, ((0, shade(skin, -0.1)), (1, skin))))
+    for face, light in tube_mesh(tuple(trunk), (13, 11, 9, 7, 5.5, 4.5)):
+        c.fill(face, shade(skin, light - 1))
     for k in range(1, 5):
         x, y = along(trunk[k], trunk[k + 1], 0.5)
         c.stroke(poly([(x - 3, y), (x + 3, y + 0.6)], False), fade(shade(skin, -0.45), 110), 0.7)
     head = blob([(-4, -10), (6, -18), (18, -19), (27, -14), (32, -4), (33, 6), (28, 13), (18, 16), (8, 15), (-2, 10),
                  (-6, 0)])
     c.fill(head, Linear(10, -19, 10, 16, ((0, col["back"]), (0.5, skin), (1, shade(skin, -0.12)))))
+    paint_volume(c, head, skin, 18, 0, x=13, y=-1, width=0.47)
     if col.get("tusks", True):
         c.fill(ribbon([(24, 12), (31, 19), (38, 22), (42, 21)], [4.2, 3.6, 2.6, 1]), (240, 232, 210))
     eye(c, 17, -3, 1.4)
@@ -1816,6 +4186,7 @@ def head_giraffe(c: Canvas, col: dict, pose: dict) -> None:
     head = blob([(0, -3), (8, -4.2), (16, -3), (23, -1.2), (26, 1.4), (25.6, 4), (22, 5.2), (14, 6.2), (6, 7.2),
                  (0, 6.2), (-2.2, 2)])
     c.fill(head, Linear(8, -4, 8, 7, ((0, shade(coat, -0.15)), (0.6, coat), (1, mix(coat, col["belly"], 0.5)))))
+    paint_volume(c, head, coat, 6, 0, x=12, y=2, width=0.34)
     c.oval(24.6, 1.6, 1.0, 0.7, (40, 30, 26))
     eye(c, 10, -0.6, 2.0)
     c.fill(blob([(1, -1), (-6, -4.4), (-9, -2.6), (-4, 0.6)]), shade(coat, -0.1))
@@ -1827,6 +4198,7 @@ def head_cat(c: Canvas, col: dict, pose: dict) -> None:
     head = blob([(0, -6), (7, -7.6), (13, -6.2), (17, -3.4), (21, -1.6), (22.6, 1.4), (21.6, 4), (18, 5.2), (14, 8),
                  (6, 9.6), (0, 8), (-3, 2)])
     c.fill(head, Linear(8, -7, 8, 9, ((0, col["back"]), (0.55, coat), (1, coat))))
+    paint_volume(c, head, coat, 9, 0, x=10, y=1, width=0.31)
     c.save()
     c.clip(head)
     c.fill(blob([(14, 2.6), (22, 2.4), (21, 4.4), (16, 6), (10, 8.4), (8, 5)]), col.get("cheek", col["belly"]))
@@ -1846,6 +4218,7 @@ def head_sheep(c: Canvas, col: dict, pose: dict) -> None:
     head = blob([(0, -3), (6, -4), (12, -3), (17, -1), (20, 1.5), (19.6, 4), (16, 5.6), (10, 6.6), (4, 7), (0, 5),
                  (-1.6, 1)])
     c.fill(head, Linear(8, -4, 8, 7, ((0, shade(face, 0.15)), (1, face))))
+    paint_volume(c, head, face, 6, 0, x=9, y=2, width=0.27)
     eye(c, 9, -0.6, 1.2, (60, 50, 30))
     c.oval(19, 1.6, 0.8, 0.6, (14, 12, 12))
     c.fill(ellipses([(-1, -2.4, 4.4, 4), (3, -4, 3.6, 2.6)]), col["side"])
@@ -2153,53 +4526,138 @@ class Beast(Mover):
     def draw(self, c):
         gait, q, prev, blend, graze = key = self.frame()
         steps = GAITS[gait]["steps"]
-        c.sprite(self.look, key, lambda k: self.paint(k, gait, prev, q / steps, blend, graze),
-                 self.sp["bounds"], self.x, self.y, self.size, self.face)
+        turn = round((1 - clamp(self.face, -1, 1)) * 6)
+        c.sprite(self.look, (*key, turn), lambda k: self.paint(k, gait, prev, q / steps, blend, graze,
+                                                               turn * math.pi / 12),
+                 turning_beast_bounds(self.sp, turn), self.x, self.y, self.size)
 
-    def paint(self, c: Canvas, gait: str, prev: str, phase: float, blend: float, graze: float) -> None:
-        shadow(c, 0, 0, 50)  # bóng đổ nằm sẵn trong ảnh đệm: khỏi tô dải màu toả tròn mỗi khung hình
+    def paint(self, c: Canvas, gait: str, prev: str, phase: float, blend: float, graze: float,
+              yaw: float) -> None:
+        # Bóng nằm trong ảnh đệm; độ rộng đổi theo hướng thân khi quay.
+        shadow(c, 0, 0, math.hypot(50 * math.cos(yaw), 25 * math.sin(yaw)))
         pose = beast_pose(self.sp, gait, phase, graze)
         if blend < 1:
             pose = mix_pose(beast_pose(self.sp, prev, phase, graze), pose, blend)
-        draw_beast(c, self.sp, pose, self.coat)
+        if self.sp["kind"] == "elephant":
+            draw_turning_elephant(c, self.sp, pose, self.coat, yaw)
+        elif self.sp["kind"] in ("fox", "wolf", "bear", "boar", "lion", "cheetah"):
+            draw_turning_stocky(c, self.sp, pose, self.coat, yaw)
+        else:
+            draw_turning_ungulate(c, self.sp, pose, self.coat, yaw)
 
 
-def draw_rabbit(c: Canvas, crouch: float, stretch: float, ear: float, colors: tuple, ears: float = 1.0) -> None:
-    """Thỏ (gốc toạ độ ở mặt đất): `crouch` 0..1 ngồi thu mình, `stretch` 0..1 duỗi người khi bật nhảy."""
+def draw_turning_hopper(c: Canvas, crouch: float, stretch: float, ear: float, wave: float, colors: tuple,
+                       squirrel: bool, yaw: float) -> None:
+    """Thỏ và sóc quay cùng thân, đầu, tai, bốn chân và đuôi trong không gian."""
     fur, belly, dark = colors
-    c.save()
-    c.rotate(-12 * stretch)
+
+    def transform(p):
+        return rot(p, -12 * stretch)
+
+    def project(p, z=0):
+        x, y = transform(p)
+        return bird_camera(x, -y, z, yaw, 7)
+
+    def volume(points, color, count=10, sides=10):
+        shape = tuple(transform(p) for p in points)
+        mesh = turning_beast_mesh(shape, yaw, "", count, sides)
+        c.fill(tuple(cmd for part, _, _ in mesh for cmd in part), color)
+        for part, band, _ in mesh:
+            c.fill(part, mix(shade(color, -0.1), mix(color, belly, 0.25), band))
+
+    if squirrel:
+        # Đuôi xù cong theo sống 3D, ngọn thuôn và lắc theo chiều sâu.
+        tail = tuple((*transform((x, y - 5 * stretch * part)), 5 * wave * part) for x, y, part in
+                     ((-28, -13, 0), (-43, -22, 0.2), (-51, -34, 0.4), (-51, -47, 0.6),
+                      (-47, -57, 0.8), (-38, -63, 0.95), (-29, -60, 1)))
+        tail_mesh = turning_trunk_mesh(tail, (8, 15, 21, 23, 21, 13, 1), yaw)
+        c.fill(tuple(cmd for shape, _ in tail_mesh for cmd in shape), fur)
+        for shape, light in tail_mesh:
+            c.fill(shape, shade(fur, (0.45 - light) * 0.25))
+    else:
+        tail = [(-45, -24), (-40, -30), (-34, -28), (-32, -23), (-36, -19), (-42, -19)]
+        volume(tail, (248, 246, 240))
     hind_x = -26 - 18 * stretch
-    c.fill(ribbon([(-24, -18), (hind_x, -8 + 4 * stretch), (hind_x - 6 - 12 * stretch, -1)], [14, 8, 5]), shade(fur, -0.15))
-    body = blob([(28, -30 + 6 * stretch), (8, -40 + 8 * stretch), (-20, -38 + 10 * crouch), (-38, -24),
-                 (-36, -8), (-16, -2), (14, -6), (30, -16)])
-    c.fill(body, Linear(0, -40, 0, 0, ((0, fur), (0.65, mix(fur, belly, 0.3)), (1, belly))))
-    c.oval(-28, -20, 16, 14, Radial(-28, -22, 16, 14, ((0, shade(fur, 0.15)), (1, fade(fur, 0)))))
-    c.oval(-40, -24, 6, 6, (248, 246, 240))
-    c.fill(ribbon([(20, -14), (26 + 14 * stretch, -4 + 2 * stretch), (32 + 20 * stretch, -2)], [7, 5, 4]), fur)
+    legs = []
+    for side in (-1, 1):
+        for points, widths in ((((-24, -18), (hind_x, -8 + 4 * stretch), (hind_x - 6 - 12 * stretch, -1)), (14, 8, 5)),
+                               (((20, -14), (26 + 14 * stretch, -4 + 2 * stretch), (32 + 20 * stretch, -2)), (7, 5, 4))):
+            spine = tuple((*transform(p), side * 7) for p in points)
+            depth = sum(bird_camera(x, -y, z, yaw, 7)[2] for x, y, z in spine) / len(spine)
+            legs.append((depth, spine, widths))
+    legs.sort(key=lambda item: item[0])
+
+    def limb(leg, color):
+        _, points, widths = leg
+        mesh = turning_trunk_mesh(points, widths, yaw)
+        c.fill(tuple(cmd for shape, _ in mesh for cmd in shape), color)
+        for shape, light in mesh:
+            c.fill(shape, shade(color, (0.45 - light) * 0.25))
+        # Mặt đầu gần camera làm kín ống khi chân hướng gần thẳng vào người xem.
+        near_end = bird_camera(points[-1][0], -points[-1][1], points[-1][2], yaw, 7)[2] >= \
+            bird_camera(points[0][0], -points[0][1], points[0][2], yaw, 7)[2]
+        index, other = (-1, -2) if near_end else (0, 1)
+        x, y, z = points[index]
+        dx, dy = points[index][0] - points[other][0], points[index][1] - points[other][1]
+        length = math.hypot(dx, dy) or 1
+        cap = []
+        for j in range(12):
+            angle = TAU * j / 12
+            offset = widths[index] * 0.5 * math.sin(angle)
+            cap.append(bird_camera(x - dy / length * offset, -(y + dx / length * offset),
+                                   z + widths[index] * 0.5 * math.cos(angle), yaw, 7)[:2])
+        c.fill(poly(cap), color)
+
+    for leg in legs[:2]:
+        limb(leg, shade(fur, -0.18))
+    body = ((28, -30 + 6 * stretch), (8, -40 + 8 * stretch), (-20, -38 + 10 * crouch), (-38, -24),
+            (-36, -8), (-16, -2), (14, -6), (30, -16))
+    volume(body, fur)
     hx, hy = 34 + 6 * stretch, -40 + 6 * stretch + 4 * crouch
-    for s, col in ((-1, shade(fur, -0.25)), (1, fur)):
-        c.save()
-        c.translate(hx - 4 + s * 2, hy - 8)
-        c.rotate(-18 + ear * 16 + 30 * stretch + s * 6)
-        c.scale(1, ears)
-        c.fill(blob([(0, 2), (-4, -16), (-2, -34), (3, -36), (5, -18), (4, 2)]), col)
-        if ears > 0.5:
-            c.fill(blob([(0.5, -2), (-1.5, -16), (0, -30), (2, -18), (2, -2)]), fade((220, 160, 160), 160))
-        c.restore()
-    c.fill(blob([(hx - 12, hy), (hx - 6, hy - 10), (hx + 6, hy - 10), (hx + 14, hy - 2), (hx + 12, hy + 6),
-                 (hx, hy + 9), (hx - 10, hy + 6)]), Linear(hx, hy - 10, hx, hy + 9, ((0, fur), (1, mix(fur, belly, 0.4)))))
-    eye(c, hx + 3, hy - 3, 2.6)
-    c.oval(hx + 13, hy + 1, 1.6, 1.3, dark)
-    c.restore()
+    volume(((18, -31 + 6 * stretch), (hx - 7, hy - 3), (hx - 1, hy + 4),
+            (25, -12 + 4 * stretch), (16, -16)), fur)
+    head = ((hx - 12, hy), (hx - 6, hy - 10), (hx + 6, hy - 10), (hx + 14, hy - 2),
+            (hx + 12, hy + 6), (hx, hy + 9), (hx - 10, hy + 6))
+    for side in (-1, 1):
+        length = 15 if squirrel else 36
+        angle = math.radians(-18 + ear * 16 + 30 * stretch + side * 6)
+        def ear_point(x, y, z):
+            dx, dy = rot((x, y), math.degrees(angle))
+            return project((hx - 4 + dx, hy - 8 + dy), side * z)[:2]
+        outer = [ear_point(x, y, z) for x, y, z in ((-3, 2, 3), (-4, -length * 0.5, 3),
+                                                     (-2, -length, 5), (3, -length, 10), (4, 2, 8))]
+        c.fill(blob(outer), shade(fur, -0.15 if side * math.cos(yaw) < 0 else 0))
+        if not squirrel and side * math.cos(yaw) >= -0.15:
+            inner = [ear_point(x, y, z) for x, y, z in ((-1, -4, 4), (-2, -length * 0.6, 5),
+                                                         (0, -length * 0.82, 6), (2, -length * 0.5, 8), (2, -4, 7))]
+            c.fill(blob(inner), fade((220, 160, 160), 160))
+    volume(head, fur)
+    head_surface = tuple(transform(p) for p in head)
+    for side in (-1, 1):
+        for center, radius, ink in ((transform((hx + 5, hy - 3)), 2.2, (25, 18, 12)),
+                                    (transform((hx + 5, hy - 3)), 1.21, (5, 5, 8)),
+                                    (transform((hx + 5.77, hy - 3.77)), 0.66, (255, 255, 255, 230))):
+            mark = wader_eye_mark(head_surface, center, side, yaw, radius)
+            if mark:
+                c.fill(mark, ink)
+    nose = tuple(transform((hx + 13 + 1.6 * math.cos(TAU * i / 12),
+                            hy + 1 + 1.3 * math.sin(TAU * i / 12))) for i in range(12))
+    for shape, band, _ in turning_beast_mesh(nose, yaw, "", 4, 6):
+        c.fill(shape, shade(dark, (band - 0.5) * 0.25))
+    for leg in legs[2:]:
+        limb(leg, fur)
+
+
+HOPPER_LOOKS: dict = {}
 
 
 class Hopper(Mover):
     """Thỏ, sóc: nhảy từng cú, nghỉ đánh hơi rồi nhảy tiếp."""
 
     def __init__(self, scene: Scene, z: float, size: float, ground: float, speed: float, colors: tuple, squirrel=False):
-        super().__init__(scene, z, size, speed, ground, turn=0.02)
+        super().__init__(scene, round(z, 1), size, speed, ground, turn=0.02)
         self.colors, self.squirrel = colors, squirrel
+        self.look = HOPPER_LOOKS.setdefault((colors, squirrel), object())
         self.hop, self.rest, self.height = 0.0, self.rng.uniform(0, 3), 0.0
 
     def update(self, dt, scene):
@@ -2222,45 +4680,244 @@ class Hopper(Mover):
         air = round(air * 6) / 6
         ear = round(math.sin(self.t * 3) * 3) / 3 if self.rest > 0 else 0.0
         wave = round(math.sin(self.t * 4) * (0.3 if self.rest > 0 else 1.0) * 4) / 4
+        if not self.squirrel:
+            wave = 0.0
         resting = self.rest > 0
-        c.sprite(self, (air, ear, wave, resting), lambda k: self.paint(k, air, ear, wave, resting),
-                 (-72, -96, 72, 6), self.x, self.y - self.height, self.size, self.face)
-
-    def paint(self, c, air, ear, wave, resting):
+        turn = round((1 - clamp(self.face, -1, 1)) * 6)
         crouch = 1.0 if resting else 1 - air
-        if self.squirrel:
-            fur = self.colors[0]
-            c.fill(ribbon([(-30, -12), (-50, -30 - 6 * air), (-46, -58 + 4 * wave), (-30, -66 + 6 * wave)], [10, 20, 22, 10]),
-                   Linear(-40, -66, -40, -10, ((0, shade(fur, 0.2)), (1, fur))))
-        draw_rabbit(c, crouch, air, ear, self.colors, 0.4 if self.squirrel else 1.0)
-
+        c.sprite(self.look, (air, ear, wave, turn),
+                 lambda k: draw_turning_hopper(k, crouch, air, ear, wave, self.colors, self.squirrel, turn * math.pi / 12),
+                 (-120, -120, 120, 20), self.x, self.y - self.height, self.size)
 
 # ---------------------------------------------------------------- chim đi trên cát
 
-def draw_wader(c: Canvas, sp: dict, step: float, peck: float, moving: float) -> None:
-    """Chim đứng/chạy trên cát (gốc ở mặt đất, đầu bên phải)."""
-    leg, back, belly = sp["leg"], sp["back"], sp["belly"]
-    hip = (0.0, -leg)
-    for i, far in ((0.5, True), (0.0, False)):
+@lru_cache(maxsize=256)
+def wader_wing_mesh(points: tuple, ridge: tuple, yaw: float) -> tuple:
+    """Các mặt quanh sống cánh, cùng camera với thân chim trên bờ."""
+    def camera(p):
+        return bird_camera(p[0], -p[1], p[2], yaw, 7)
+
+    center = camera(ridge)
+    projected = tuple(camera(p) for p in points)
+    faces = []
+    for a, b in zip(projected, projected[1:] + projected[:1]):
+        u = tuple(a[i] - center[i] for i in range(3))
+        v = tuple(b[i] - center[i] for i in range(3))
+        nx, ny, nz = u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]
+        if nz < 0:
+            nx, ny, nz = -nx, -ny, -nz
+        length = math.sqrt(nx * nx + ny * ny + nz * nz) or 1
+        light = round(clamp(0.87 + (-0.3 * nx - 0.55 * ny + 0.55 * nz) / length * 0.15, 0.6, 1.1) * 8) / 8
+        faces.append(((center[2] + a[2] + b[2]) / 3, poly((center[:2], a[:2], b[:2])), light))
+    return tuple(merge_mesh_faces(faces))
+
+
+@lru_cache(maxsize=512)
+def beast_surface_line(head: tuple, points: tuple, side: int, yaw: float) -> tuple:
+    """Chiếu đường bám mặt cong và cắt các đoạn nằm sau đường chân trời."""
+    sections = beast_sections(head, 20)
+    pairs = tuple(zip(sections, sections[1:]))
+    ends = tuple(b[0] for _, b in pairs)
+    ordered = all(a[0] <= b[0] for a, b in pairs)
+
+    def profile(x, y):
+        if ordered and x == x:
+            index = bisect_left(ends, x)
+            if index >= len(pairs):
+                return 0.01
+            a, b = pairs[index]
+            if a[0] > x:
+                return 0.01
+        else:  # Lát giảm hoặc NaN: giữ phép tìm tuần tự ban đầu.
+            for a, b in pairs:
+                if a[0] <= x <= b[0]:
+                    break
+            else:
+                return 0.01
+        t = (x - a[0]) / (b[0] - a[0])
+        top, bottom = lerp(a[1], b[1], t), lerp(a[2], b[2], t)
+        mid, radius = (top + bottom) / 2, max(0.1, (bottom - top) / 2)
+        return 0.65 * radius * math.sqrt(max(0.0001, 1 - ((y - mid) / radius) ** 2))
+
+    e = math.radians(7)
+    camera = (450 * math.sin(yaw) * math.cos(e), -450 * math.sin(e), 450 * math.cos(yaw) * math.cos(e))
+    vertices = []
+    for x, y in points:
+        depth = profile(x, y)
+        normal = (-(profile(x + 0.01, y) - profile(x - 0.01, y)) / 0.02,
+                  -(profile(x, y + 0.01) - profile(x, y - 0.01)) / 0.02, side)
+        point = (x, y, side * depth)
+        visibility = sum(normal[k] * (camera[k] - point[k]) for k in range(3))
+        vertices.append((point, visibility))
+    commands, drawing = [], False
+    for (a, av), (b, bv) in zip(vertices, vertices[1:]):
+        if av < 0 and bv < 0:
+            drawing = False
+            continue
+        if (av >= 0) != (bv >= 0):
+            t = av / (av - bv)
+            edge = tuple(lerp(a[k], b[k], t) for k in range(3))
+            if av < 0:
+                a = edge
+            else:
+                b = edge
+        if not drawing:
+            commands.append(("M", *bird_camera(a[0], -a[1], a[2], yaw, 7)[:2]))
+        commands.append(("L", *bird_camera(b[0], -b[1], b[2], yaw, 7)[:2]))
+        drawing = bv >= 0
+    return tuple(commands)
+
+
+@lru_cache(maxsize=512)
+def eye_surface_samples(head: tuple, center: tuple, radius: float) -> tuple:
+    """Mẫu mặt đầu dùng chung cho mảng mắt hai bên và mọi góc quay."""
+    sections = beast_sections(head, 10)
+    pairs = tuple(zip(sections, sections[1:]))
+    ends = tuple(b[0] for _, b in pairs)
+    ordered = all(a[0] <= b[0] for a, b in pairs)
+
+    def profile(x, y):
+        if ordered and x == x:
+            index = bisect_left(ends, x)
+            if index >= len(pairs):
+                return 0.01
+            a, b = pairs[index]
+        else:
+            for a, b in pairs:
+                if x <= b[0]:
+                    break
+            else:
+                return 0.01
+        t = clamp((x - a[0]) / (b[0] - a[0]))
+        top, bottom = lerp(a[1], b[1], t), lerp(a[2], b[2], t)
+        mid, r = (top + bottom) / 2, max(0.1, (bottom - top) / 2)
+        return 0.65 * r * math.sqrt(max(0.0001, 1 - ((y - mid) / r) ** 2))
+
+    samples = []
+    for i in range(16):
+        a = TAU * i / 16
+        x, y = center[0] + radius * math.cos(a), center[1] + radius * math.sin(a)
+        depth = profile(x, y)
+        nx = -(profile(x + 0.01, y) - profile(x - 0.01, y)) / 0.02
+        ny = -(profile(x, y + 0.01) - profile(x, y - 0.01)) / 0.02
+        samples.append((x, y, depth, nx, ny))
+    return tuple(samples)
+
+
+@lru_cache(maxsize=512)
+def wader_eye_mark(head: tuple, center: tuple, side: int, yaw: float, radius: float) -> tuple:
+    """Mảng mắt bám các tiết diện đầu và được cắt tại đường chân trời của mặt cong."""
+    e = math.radians(7)
+    camera = (450 * math.sin(yaw) * math.cos(e), -450 * math.sin(e), 450 * math.cos(yaw) * math.cos(e))
+    vertices = []
+    for x, y, depth, nx, ny in eye_surface_samples(head, center, radius):
+        point = (x, y, side * depth)
+        visibility = nx * (camera[0] - x) + ny * (camera[1] - y) + side * (camera[2] - point[2])
+        vertices.append((point, visibility))
+    clipped = []
+    for previous, current in zip(vertices[-1:] + vertices[:-1], vertices):
+        a, av = previous
+        b, bv = current
+        if (av >= 0) != (bv >= 0):
+            t = av / (av - bv)
+            clipped.append(tuple(lerp(a[k], b[k], t) for k in range(3)))
+        if bv >= 0:
+            clipped.append(b)
+    return poly([bird_camera(x, -y, z, yaw, 7)[:2] for x, y, z in clipped]) if len(clipped) >= 3 else ()
+
+
+def draw_turning_wader(c: Canvas, sp: dict, step: float, peck: float, moving: float, yaw: float) -> None:
+    """Chim chạy trên cát: chân, thân, cánh và đầu chiếu trong cùng camera khi quay."""
+    leg, hip = sp["leg"], (0.0, -sp["leg"])
+
+    def transform(point):
+        x, y = rot(point, peck * 28)
+        return x + hip[0], y + hip[1]
+
+    def project(point, z=0):
+        return bird_camera(point[0], -point[1], z, yaw, 7)
+
+    legs = []
+    for i, side in ((0.5, -1), (0.0, 1)):
         swing = math.sin((step + i) * TAU) * moving
         foot = (swing * leg * 0.45, -max(0.0, math.cos((step + i) * TAU)) * leg * 0.25 * moving)
         knee, foot = ik(hip, foot, leg * 0.55, leg * 0.55, forward=False)
-        color = shade(sp["legs"], -0.3) if far else sp["legs"]
-        c.stroke(poly([hip, knee, foot], False), color, 3.2)
-    c.save()
-    c.translate(*hip)
-    c.rotate(peck * 28)
-    body = blob([(30, -12), (14, -22), (-14, -20), (-40, -10), (-54, -4), (-36, 4), (-6, 8), (22, 4)])
-    c.fill(body, Linear(0, -22, 0, 8, ((0, back), (0.55, mix(back, belly, 0.5)), (1, belly))))
-    c.fill(blob([(14, -18), (-12, -18), (-44, -8), (-20, -4), (8, -8)]), Linear(0, -20, 0, -4, ((0, sp["wing"]), (1, shade(sp["wing"], -0.15)))))
-    if sp.get("tip"):
-        c.fill(blob([(-30, -10), (-56, -6), (-40, -2)]), sp["tip"])
+        spine = tuple((point[0], point[1], side * 4) for point in (hip, knee, foot))
+        projected = [project(point, side * 4) for point in (hip, knee, foot)]
+        toes = [project((foot[0] + dx, foot[1] + dy), side * 4 + dz)[:2]
+                for dx, dy, dz in ((5, 0, -2), (7, 0, 0), (5, 0, 2))]
+        legs.append((projected[0][2], side, spine, projected[-1], toes))
+    for _, side, spine, foot, toes in sorted(legs, key=lambda item: item[0]):
+        color = shade(sp["legs"], -0.25) if side * math.cos(yaw) < -0.1 else sp["legs"]
+        mesh = turning_trunk_mesh(spine, (3.2, 2.7, 1.8), yaw)
+        c.fill(tuple(cmd for face, _ in mesh for cmd in face), color)
+        for face, light in mesh:
+            c.fill(face, shade(color, (0.45 - light) * 0.25))
+        width = 1.3 * 450 / (450 - foot[2])
+        c.stroke(tuple(cmd for toe in toes for cmd in poly((foot[:2], toe), False)), color, width)
+
+    def draw_folded_wing(side):
+        wing3 = tuple((*transform(point), side * depth) for point, depth in
+                      (((14, -18), 5), ((-12, -18), 8), ((-44, -8), 5), ((-20, -4), 8), ((8, -8), 8)))
+        wing = [project(point[:2], point[2])[:2] for point in wing3]
+        outline = blob(wing)
+        tone = shade(sp["wing"], -0.08 * (1 - abs(math.cos(yaw))))
+        c.fill(outline, Linear(*wing[0], *wing[3], ((0, shade(tone, 0.14)), (0.55, tone), (1, shade(tone, -0.2)))))
+        c.save()
+        c.clip(outline)
+        ridge = (*transform((-10, -12)), side * 12)
+        for face, light in wader_wing_mesh(wing3, ridge, yaw):
+            c.fill(face, shade(tone, light - 1))
+        feathers = []
+        for t in (0.18, 0.36, 0.54, 0.72, 0.9):
+            root = tuple(lerp(wing3[0][i], wing3[1][i], t) for i in range(3))
+            end = tuple(lerp(wing3[4][i], wing3[2][i], t) for i in range(3))
+            mid = tuple(lerp(root[i], end[i], 0.45) for i in range(3))
+            feathers.extend(poly((project(mid[:2], mid[2])[:2], project(end[:2], end[2])[:2]), False))
+        c.stroke(tuple(feathers), fade(shade(tone, -0.45), 115), 0.65)
+        c.restore()
+        if sp.get("tip"):
+            tip = ((-30, -10), (-56, -6), (-40, -2))
+            c.fill(blob([project(transform(point), side * 7)[:2] for point in tip]), sp["tip"])
+
+    side = 1 if math.cos(yaw) >= 0 else -1
+    draw_folded_wing(-side)
+    body_points = ((30, -12), (14, -22), (-14, -20), (-40, -10), (-54, -4), (-36, 4), (-6, 8), (22, 4))
+    body = tuple(transform(point) for point in body_points)
+    body_mesh = turning_beast_mesh(body, yaw, "", 10, 10)
+    c.fill(tuple(cmd for shape, _, _ in body_mesh for cmd in shape), sp["back"])
+    for shape, band, _ in body_mesh:
+        c.fill(shape, mix(sp["back"], sp["belly"], band))
+    draw_folded_wing(side)
+
     hx, hy = 30 + peck * 6, -26 + peck * 10
-    c.fill(ribbon([(20, -12), (hx - 4, hy + 2)], [16, 10]), mix(back, belly, 0.6))
-    c.oval(hx, hy, 9, 8, Linear(hx, hy - 8, hx, hy + 8, ((0, sp.get("head", back)), (1, belly))))
-    c.fill(poly([(hx + 6, hy - 2), (hx + 6 + sp["bill"], hy + 1.5), (hx + 6, hy + 3)]), sp["beak"])
-    eye(c, hx + 2, hy - 2, 1.8)
-    c.restore()
+    neck = tuple(transform(point) for point in ((16, -14), (hx - 5, hy - 3), (hx + 2, hy + 4), (20, -5)))
+    neck_mesh = turning_beast_mesh(neck, yaw, "", 10, 10)
+    c.fill(tuple(cmd for shape, _, _ in neck_mesh for cmd in shape), sp["back"])
+    for shape, band, _ in neck_mesh:
+        c.fill(shape, mix(sp["back"], sp["belly"], band))
+    head = tuple(transform((hx + dx, hy + dy)) for dx, dy in
+                 ((-9, 0), (-6, -6), (0, -8), (6, -6), (9, 0), (6, 6), (0, 8), (-6, 6)))
+    head_mesh = turning_beast_mesh(head, yaw, "", 10, 10)
+    c.fill(tuple(cmd for shape, _, _ in head_mesh for cmd in shape), sp.get("head", sp["back"]))
+    for shape, band, _ in head_mesh:
+        c.fill(shape, mix(sp.get("head", sp["back"]), sp["belly"], band))
+    # Mỏ có bốn mặt quanh trục, cùng cúi theo đầu; sắp theo độ sâu để hai phía không đè sai khi quay.
+    upper = project(transform((hx + 6, hy - 2)))
+    lower = project(transform((hx + 6, hy + 2)))
+    left = project(transform((hx + 6, hy)), -2)
+    right = project(transform((hx + 6, hy)), 2)
+    tip = project(transform((hx + 6 + sp["bill"], hy + 1)))
+    bill_faces = (((upper, left, tip), 0.12), ((upper, tip, right), 0.04),
+                  ((lower, tip, left), -0.18), ((lower, right, tip), -0.1))
+    for face, light in sorted(bill_faces, key=lambda item: sum(point[2] for point in item[0]) / 3):
+        c.fill(poly([point[:2] for point in face]), shade(sp["beak"], light))
+    eye_center = transform((hx + 2, hy - 2))
+    for side in (-1, 1):
+        for radius, color in ((1.8, (250, 248, 240)), (1.05, (25, 18, 12)), (0.35, (255, 255, 255))):
+            mark = wader_eye_mark(head, eye_center, side, yaw, radius)
+            if mark:
+                c.fill(mark, color)
 
 
 WADERS = {
@@ -2291,31 +4948,149 @@ class Wader(Mover):
     def draw(self, c):
         shadow(c, self.x, self.y, self.size * 0.3)
         q, peck, move = quant(self.step, 12, 1.0), round(self.peck * 4) / 4, round(self.move * 4) / 4
-        c.sprite(self, (q, peck, move), lambda k: draw_wader(k, self.sp, q / 12, peck, move),
-                 (-60, -self.sp["leg"] - 52, 64, 6), self.x, self.y, self.size, self.face)
+        turn = round((1 - clamp(self.face, -1, 1)) * 6)
+        c.sprite(self, (q, peck, move, turn), lambda k: draw_turning_wader(k, self.sp, q / 12, peck, move,
+                                                                           turn * math.pi / 12),
+                 (-72, -self.sp["leg"] - 48, 72, 14), self.x, self.y, self.size)
 
 
-def draw_crab(c: Canvas, step: float, wave: float) -> None:
-    """Cua nhìn trước mặt (gốc ở mặt đất): tám chân bước so le, hai càng giơ."""
+@lru_cache(maxsize=16)
+def crab_shell(yaw: float) -> tuple:
+    return turning_ellipsoid((0, -19, 0), (28, 12, 19), yaw)
+
+
+@lru_cache(maxsize=128)
+def crab_palm(center: tuple, yaw: float) -> tuple:
+    """Gộp các tứ giác kề nhau cùng ánh sáng để giảm số đoạn đường GDI+."""
+    return tuple((merge_quad_strips(shape), light, seam)
+                 for shape, light, seam in turning_ellipsoid(center, (8, 9, 6), yaw))
+
+
+@lru_cache(maxsize=32)
+def crab_eye(center: tuple, yaw: float) -> tuple:
+    """Gộp các mặt kề cùng màu của nhãn cầu trước khi vẽ."""
+    return tuple((merge_quad_strips(shape), light, seam)
+                 for shape, light, seam in turning_ellipsoid(center, (2.6, 2.6, 2.6), yaw))
+
+
+@lru_cache(maxsize=128)
+def crab_pincer_mesh(points: tuple, widths: tuple, yaw: float) -> tuple:
+    """Các đốt ngón càng là ống thuôn, quay cùng mai trước khi chiếu."""
+    rows, sides = [], 8
+    for i, (x, y, z) in enumerate(points):
+        a, b = points[max(0, i - 1)], points[min(len(points) - 1, i + 1)]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        length = math.hypot(dx, dy) or 1
+        rows.append([fish_turn_point((x - dy / length * widths[i] * 0.5 * math.sin(TAU * j / sides),
+                                      y + dx / length * widths[i] * 0.5 * math.sin(TAU * j / sides),
+                                      z + widths[i] * 0.5 * math.cos(TAU * j / sides)), yaw)
+                     for j in range(sides)])
+    groups = {}
+    for i in range(len(rows) - 1):
+        for j in range(sides):
+            points = (rows[i][j], rows[i + 1][j], rows[i + 1][(j + 1) % sides], rows[i][(j + 1) % sides])
+            a = tuple(points[1][k] - points[0][k] for k in range(3))
+            b = tuple(points[3][k] - points[0][k] for k in range(3))
+            normal = (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+            cx, cy, cz = (sum(p[k] for p in points) / 4 for k in range(3))
+            if normal[0] * -cx + normal[1] * -cy + normal[2] * (220 - cz) <= 0:
+                continue
+            norm = math.sqrt(sum(value * value for value in normal)) or 1
+            light = round(clamp(0.72 + (-0.3 * normal[0] - 0.6 * normal[1] + 0.8 * normal[2]) / norm * 0.25,
+                                0.35, 1.1) * 8) / 8
+            groups.setdefault(light, []).extend(poly([fish_project(p) for p in points]))
+    return tuple((tuple(shape), light) for light, shape in groups.items())
+
+
+def draw_crab(c: Canvas, step: float, wave: float, yaw: float = 0.0) -> None:
+    """Cua đi ngang: mai, chân và càng cùng quay trong không gian."""
     shell, dark = (214, 78, 38), (150, 44, 20)
+    def project(point):
+        p = fish_turn_point(point, yaw)
+        return fish_project(p), p[2]
+
+    limbs = []
     for s in (-1, 1):
         for i in range(4):
             lift = max(0.0, math.sin((step + i * 0.25 + (s > 0) * 0.5) * TAU)) * 6
-            hip = (s * (14 + i * 3), -14 + i * 1.5)
-            knee = (s * (30 + i * 5), -24 + i * 3 - lift)
-            foot = (s * (38 + i * 6), -lift * 0.3)
-            c.stroke(poly([hip, knee, foot], False), shade(dark, -0.1 * i), 3.2)
-        claw = wave if s > 0 else 0.3 * wave
-        arm = [(s * 16, -20), (s * 30, -30 - 8 * claw), (s * 30, -42 - 10 * claw)]
-        c.stroke(poly(arm, False), dark, 5)
-        cx, cy = arm[-1]
-        c.oval(cx, cy - 6, 8, 9, Radial(cx - 2, cy - 9, 9, 10, ((0, shade(shell, 0.25)), (1, shell))))
-        c.stroke(poly([(cx - s * 2, cy - 14), (cx + s * 6, cy - 22 - 4 * claw)], False), shell, 4)
-    body = blob([(-28, -14), (-22, -28), (0, -32), (22, -28), (28, -14), (14, -8), (-14, -8)])
-    c.fill(body, Radial(0, -26, 34, 22, ((0, shade(shell, 0.3)), (0.6, shell), (1, dark))))
-    for s in (-1, 1):
-        c.stroke(poly([(s * 6, -30), (s * 8, -40)], False), dark, 2.2)
-        c.oval(s * 8, -41, 2.6, 2.6, (20, 14, 12))
+            z = (i - 1.5) * 8
+            spine = ((s * 19, -17, z), (s * (31 + i * 2), -23 - lift, z * 1.35),
+                     (s * (40 + i * 3), -lift * 0.3, z * 1.6))
+            points = [project(p) for p in spine]
+            limbs.append((sum(p[1] for p in points) / 3, [p[0] for p in points], i, spine))
+
+    def leg(item):
+        _, points, i, spine = item
+        color = shade(dark, -0.06 * i)
+        c.stroke(poly(points, False), color, 3.2)
+        for face, light in crab_pincer_mesh(spine, (3.2, 3.0, 1.5), yaw):
+            c.fill(face, shade(color, light - 1))
+
+    def claw(s, amount):
+        base_y = -42 - 10 * amount
+        arm = ((s * 16, -20, 13), (s * 30, -30 - 8 * amount, 22), (s * 30, base_y, 24))
+        c.stroke(poly([project(p)[0] for p in arm], False), dark, 5)
+        for face, light in crab_pincer_mesh(arm, (5, 5, 4), yaw):
+            c.fill(face, shade(shell, light - 1))
+        palm = crab_palm((s * 30, base_y - 6, 24), yaw)
+        c.fill(tuple(cmd for face, _, _ in palm for cmd in face), dark)
+        for face, light, _ in palm:
+            c.fill(face, shade(shell, light - 1))
+        fingers = (((s * 25, base_y - 10, 24), (s * 23, base_y - 17, 24), (s * 25, base_y - 24, 24)),
+                   ((s * 31, base_y - 12, 24), (s * 36, base_y - 17 - 2 * amount, 24),
+                    (s * 37, base_y - 22 - 4 * amount, 24)))
+        for finger in fingers:
+            parts = crab_pincer_mesh(finger, (6, 4, 0.7), yaw)
+            c.fill(tuple(cmd for face, _ in parts for cmd in face), dark)
+            for face, light in parts:
+                c.fill(face, shade(shell, light - 1))
+
+    def eye_stalk(side):
+        base, tip = (side * 6, -29, 12), (side * 8, -40, 14)
+        c.stroke(poly([project(base)[0], project(tip)[0]], False), dark, 2.2)
+        for face, light in crab_pincer_mesh((base, tip), (2.2, 2.4), yaw):
+            c.fill(face, shade(shell, light - 1.15))
+        eye = crab_eye(tip, yaw)
+        c.fill(tuple(cmd for face, _, _ in eye for cmd in face), (20, 14, 12))
+        for face, light, _ in eye:
+            c.fill(face, shade((31, 23, 20), (light - 1) * 0.55))
+        cx, cy, cz = fish_turn_point(tip, yaw)
+        highlight = fish_project((cx - 0.7, cy - 0.8, cz + 2.35))
+        scale = 220 / (220 - cz - 2.35)
+        c.oval(*highlight, 0.55 * scale, 0.55 * scale, (255, 237, 214))
+
+    eyes = [(fish_turn_point((s * 8, -40, 14), yaw)[2], s) for s in (-1, 1)]
+    claws = [(s, wave if s > 0 else 0.3 * wave) for s in (-1, 1)]
+    for s, amount in claws:
+        if fish_turn_point((s * 30, -48 - 10 * amount, 24), yaw)[2] < 0:
+            claw(s, amount)
+    limbs.sort(key=lambda item: item[0])
+    for item in limbs:
+        if item[0] < 0:
+            leg(item)
+    for depth, side in sorted(eyes):
+        if depth < 0:
+            eye_stalk(side)
+    mesh = crab_shell(yaw)
+    c.fill(tuple(cmd for face, _, _ in mesh for cmd in face), dark)
+    for face, light, _ in mesh:
+        c.fill(face, shade(shell, light - 1))
+    # Những chấm sáng nằm trên mặt cong mai, dịch chuyển theo góc nhìn.
+    marks = []
+    for x, y in ((-17, -21), (-10, -25), (-4, -22), (3, -26), (10, -22), (17, -20)):
+        z = 19 * math.sqrt(max(0, 1 - (x / 28) ** 2 - ((y + 19) / 12) ** 2))
+        point, _ = project((x, y, z))
+        marks.append((point[0], point[1], 0.9, 0.65))
+    c.fill(ellipses(marks), fade(shade(shell, 0.55), 150))
+    for item in limbs:
+        if item[0] >= 0:
+            leg(item)
+    for s, amount in claws:
+        if fish_turn_point((s * 30, -48 - 10 * amount, 24), yaw)[2] >= 0:
+            claw(s, amount)
+    for depth, side in sorted(eyes):
+        if depth >= 0:
+            eye_stalk(side)
 
 
 class Crab(Mover):
@@ -2340,7 +5115,9 @@ class Crab(Mover):
     def draw(self, c):
         shadow(c, self.x, self.y, self.size * 0.45)
         q, wave = quant(self.step, 12, 1.0), round(self.wave * 4) / 4
-        c.sprite(self, (q, wave), lambda k: draw_crab(k, q / 12, wave), (-50, -72, 50, 6), self.x, self.y, self.size)
+        turn = round(math.sin(self.t * 0.7 + self.seed) * 2)
+        c.sprite(self, (q, wave, turn), lambda k: draw_crab(k, q / 12, wave, turn * math.pi / 18),
+                 (-70, -100, 70, 12), self.x, self.y, self.size)
 
 
 # ---------------------------------------------------------------- cảnh
@@ -2355,11 +5132,23 @@ def cloud_shape(x: float, y: float, w: float, h: float, rng: random.Random) -> t
     return ellipses(items)
 
 
+def cloud_puffs(shape: tuple, width: float, height: float) -> tuple:
+    """Xếp các khối mây theo chiều sâu rồi chiếu về mặt phẳng ảnh."""
+    puffs = []
+    for i, (_, x, y, rx, ry) in enumerate(shape[:-1]):
+        z = height * (((i * 7) % 11) / 10 - 0.5)
+        scale = 200 / (200 - z)
+        puffs.append((z, width / 2 + (x - width / 2) * scale, y * scale, rx * scale, ry * scale))
+    return tuple(sorted(puffs))
+
+
 class Cloud:
     def __init__(self, scene: Scene, rng: random.Random, y: float, h: float, speed: float, alpha: int):
         self.x, self.y, self.h, self.speed, self.alpha = rng.uniform(-40, scene.w), y, h, speed, alpha
         self.w = h * rng.uniform(2.5, 5)
-        self.shape = cloud_shape(0, 0, self.w, h, rng)
+        outline = cloud_shape(0, 0, self.w, h, rng)
+        self.puffs = cloud_puffs(outline, self.w, self.h)
+        self.shape = ellipses((x, y, rx, ry) for _, x, y, rx, ry in self.puffs) + outline[-1:]
 
     def update(self, dt, scene):
         self.x += self.speed * dt
@@ -2369,7 +5158,20 @@ class Cloud:
     def draw(self, c, lit=(255, 255, 255), dark=(196, 206, 222)):
         paint = Linear(0, -self.h * 1.2, 0, self.h * 0.4, ((0, fade(lit, self.alpha)), (0.55, fade(lit, self.alpha)),
                                                           (1, fade(dark, self.alpha))))
-        c.sprite(self, 0, lambda k: k.fill(self.shape, paint),
+        def render(k):
+            k.fill(self.shape, paint)
+            k.save()
+            k.clip(self.shape)
+            for _, x, y, rx, ry in self.puffs:
+                shadow_color = shade(dark, -0.28)
+                k.oval(x, y + ry * 0.35, rx, ry * 0.75,
+                       Radial(x, y + ry * 0.35, rx, ry * 0.75,
+                              ((0, fade(shadow_color, round(self.alpha * 0.32))), (1, fade(shadow_color, 0)))))
+                k.oval(x - rx * 0.12, y - ry * 0.18, rx * 0.9, ry * 0.9,
+                       Radial(x - rx * 0.25, y - ry * 0.35, rx * 0.9, ry * 0.9,
+                              ((0, fade(lit, round(self.alpha * 0.24))), (1, fade(lit, 0)))))
+            k.restore()
+        c.sprite(self, (lit, dark), render,
                  (-self.h * 1.2, -self.h * 1.6, self.w + self.h * 1.2, self.h * 0.7), self.x, self.y)
 
 
@@ -2429,6 +5231,63 @@ class Scene:
             c.fog = None
 
 
+@lru_cache(maxsize=24)
+def anemone_tentacles(phase: float) -> tuple:
+    """Các xúc tu phân bố quanh gốc, chiếu phối cảnh và xếp từ xa đến gần."""
+    tentacles = []
+    for i in range(14):
+        angle = TAU * i / 14
+        dx, dz = math.cos(angle), math.sin(angle)
+        sway = 3 * math.sin(phase + i * 0.6)
+        points, widths = [], []
+        for j in range(4):
+            t = j / 3
+            z = (5 + 4 * t) * dz + 1.2 * math.sin(phase + i + t) * t
+            x = (8 + 7 * t) * dx + sway * t * t
+            y = -7 - 15 * t + 4 * abs(dx) * t + 0.25 * z
+            points.append(fish_project((x, y, z)))
+            widths.append((2.8 - 0.4 * t) * 220 / (220 - z))
+        tentacles.append((dz, tuple(points), tuple(widths)))
+    return tuple(sorted(tentacles, key=lambda item: item[0]))
+
+
+@lru_cache(maxsize=9)
+def scallop_shell_mesh(yaw: float) -> tuple:
+    """Mặt vỏ sò lồi, gờ tỏa từ bản lề; camera nhìn hơi từ trên xuống."""
+    sectors, rings = 16, 4
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    rows = []
+    for i in range(rings + 1):
+        radius = i / rings
+        row = []
+        for j in range(sectors + 1):
+            angle = -math.pi / 2 + math.pi * j / sectors
+            x, y = 1.2 * radius * math.sin(angle), -1.12 * radius * math.cos(angle)
+            z = 0.38 * math.sin(math.pi * radius * 0.85) * (0.75 + 0.25 * math.cos(12 * angle))
+            row.append((x * cy - z * sy, y + 0.25 * z, x * sy + z * cy))
+        rows.append(row)
+
+    def project(point):
+        x, y, z = point
+        scale = 6 / (6 - z)
+        return x * scale, y * scale
+
+    groups = {}
+    for i in range(rings):
+        for j in range(sectors):
+            a, b, d, e = rows[i][j], rows[i + 1][j], rows[i + 1][j + 1], rows[i][j + 1]
+            ux, uy, uz = (b[k] - a[k] for k in range(3))
+            vx, vy, vz = (d[k] - a[k] for k in range(3))
+            nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+            length = math.sqrt(nx * nx + ny * ny + nz * nz) or 1
+            light = round(clamp(0.8 + (-0.35 * nx - 0.4 * ny + 0.8 * nz) / length * 0.25, 0.45, 1.1) * 8) / 8
+            groups.setdefault(light, []).extend(poly([project(p) for p in (a, b, d, e)]))
+    rim = tuple(project(p) for p in rows[-1])
+    outline = poly((project(rows[0][0]), *rim))
+    ribs = tuple(poly([project(rows[i][j]) for i in range(rings + 1)], False) for j in range(1, sectors, 2))
+    return outline, tuple((tuple(shape), light) for light, shape in groups.items()), ribs
+
+
 class Ocean(Scene):
     name = "ocean"
     haze = (24, 104, 150)
@@ -2436,11 +5295,15 @@ class Ocean(Scene):
 
     def build(self):
         rng, n, w = self.rng, self.count, self.w
+        light_rng = random.Random(self.seed + 3)
+        self.caustics = [(light_rng.uniform(0, w), light_rng.uniform(8, 76), light_rng.uniform(0, TAU),
+                          light_rng.uniform(3, 9)) for _ in range(int(w / 180) + 2)]
         self.kelp = [[rng.uniform(0, w), rng.uniform(40, 75), rng.uniform(0, TAU), rng.uniform(3, 5.5),
                       rng.choice(((70, 120, 40), (96, 128, 44), (52, 104, 52))), rng.random() < 0.35]
                      for _ in range(int(w / 110))]
         self.anemones = [[rng.uniform(60, w - 60), rng.choice(((236, 120, 170), (190, 120, 230), (250, 160, 110)))]
                          for _ in range(max(1, n))]
+        self.anemone_owners = {}
         self.rays = [(rng.uniform(0, w), rng.uniform(14, 34), rng.uniform(10, 30), rng.uniform(0, TAU))
                      for _ in range(int(w / 260) + 2)]
         self.bubbles = [[rng.uniform(0, w), rng.uniform(0, 100), rng.uniform(0.8, 2.2), rng.uniform(0, TAU)]
@@ -2479,29 +5342,69 @@ class Ocean(Scene):
             c.fill(blob([(x - r, 92), (x - r * 0.7, 92 - r * 0.6), (x, 92 - r * 0.85), (x + r * 0.8, 92 - r * 0.5),
                          (x + r, 92), (x, 94)]), Radial(x - r * 0.3, 92 - r * 0.6, r * 1.4, r, ((0, (100, 112, 104)),
                                                                                                     (1, (40, 52, 54)))))
-        for _ in range(int(w / 180) + 1):
-            x, h = rng.uniform(0, w), rng.uniform(14, 26)
-            color = rng.choice(((214, 92, 120), (236, 140, 70), (170, 90, 200)))
-            self.coral(c, x, 90, h, color, rng, 4)
+        for _ in range(int(w / 250) + 1):
+            center = rng.uniform(0, w)
+            for _ in range(rng.randint(2, 3)):
+                x, h = center + rng.uniform(-20, 20), rng.uniform(10, 27)
+                color = rng.choice(((214, 92, 120), (236, 140, 70), (170, 90, 200), (224, 165, 116), (154, 110, 186)))
+                self.coral(c, x, 90, h, color, rng, 4)
+        # Cụm bọt biển nhỏ và miệng ống làm đáy rạn phong phú hơn; nằm trong nền đệm tĩnh.
+        for _ in range(int(w / 190) + 1):
+            x, y = rng.uniform(0, w), rng.uniform(88, 96)
+            color = rng.choice(((187, 124, 98), (184, 161, 104), (150, 126, 166)))
+            c.oval(x + 1, y + 0.5, 7, 1.5, (30, 40, 35, 70))
+            for dx, h in ((-3, 6), (0, 9), (3, 5)):
+                c.save()
+                c.translate(x + dx, y)
+                for face, light in sponge_tube_mesh(h):
+                    c.fill(face, shade(color, light - 1))
+                c.restore()
+                c.oval(x + dx, y - h, 2.5, 1.3, shade(color, 0.18))
+                c.oval(x + dx, y - h, 1.6, 0.7, shade(color, -0.55))
+                c.oval(x + dx - 0.8, y - h * 0.48, 0.32, 0.45, fade(shade(color, 0.35), 145))
         for x, width, slant, ph in self.rays:  # tia nắng xuyên nước
             a = 30 + 14 * math.sin(ph)
             c.fill(poly([(x - width / 2, -2), (x + width / 2, -2), (x + width * 1.4 + slant, 100), (x - width * 0.6 + slant, 100)]),
                    Linear(0, 0, 0, 100, ((0, (230, 250, 255, round(a))), (1, (230, 250, 255, 0)))))
         for _ in range(int(w / 260) + 1):
             x, r = rng.uniform(0, w), rng.uniform(5, 8)
-            c.oval(x, 90 - r * 0.4, r * 1.3, r, Radial(x - 2, 88 - r * 0.6, r * 1.6, r * 1.2, ((0, (226, 196, 120)), (1, (150, 120, 60)))))
-            for i in range(4):
-                c.stroke(blob([(x - r, 90 - i * 2), (x, 87 - i * 2.4 - r * 0.3), (x + r, 90 - i * 2)], closed=False),
-                         (120, 96, 50, 120), 0.8)
+            # Vỏ sò lồi, có các gờ nổi hướng tâm; nằm trong nền đệm tĩnh.
+            y = 92
+            c.oval(x + r * 0.1, y + 0.8, r * 1.35, r * 0.28, (24, 36, 34, 85))
+            yaw = round(math.sin(x) * 4) * 0.12
+            outline, faces, ribs = scallop_shell_mesh(yaw)
+            c.save()
+            c.translate(x, y)
+            c.scale(r, r)
+            c.fill(outline, (190, 158, 91))
+            for shape, light in faces:
+                c.fill(shape, shade((190, 158, 91), light - 1))
+            for rib in ribs:
+                c.stroke(rib, (105, 80, 45, 110), 0.06)
+            c.stroke(outline, (245, 220, 166, 150), 0.06)
+            c.restore()
+        for _ in range(int(w / 300) + 1):
+            x, y, r = rng.uniform(0, w), rng.uniform(91, 96), rng.uniform(4, 7)
+            angle = rng.uniform(0, TAU)
+            color = rng.choice(((214, 112, 74), (224, 155, 95), (188, 113, 140)))
+            c.oval(x + 0.8, y + 1, r * 0.95, r * 0.35, (30, 40, 35, 70))
+            outline, side, faces = starfish_mesh(angle)
+            c.save()
+            c.translate(x, y)
+            c.scale(r, r)
+            c.fill(side, shade(color, -0.32))
+            c.fill(outline, color)
+            for shape, light in faces:
+                c.fill(shape, shade(color, light - 1))
+            c.oval(-0.08, -0.25, 0.10, 0.07, fade(shade(color, 0.65), 180))
+            c.restore()
 
     def coral(self, c, x, y, h, color, rng, depth):
-        if depth == 0 or h < 2:
-            return
-        lean = rng.uniform(-25, 25)
-        ex, ey = x + math.sin(math.radians(lean)) * h, y - math.cos(math.radians(lean)) * h
-        c.stroke(poly([(x, y), (ex, ey)], False), shade(color, -0.1 * depth), 0.6 + depth * 0.7)
-        for _ in range(2):
-            self.coral(c, ex, ey, h * rng.uniform(0.55, 0.75), color, rng, depth - 1)
+        c.save()
+        c.translate(x, y)
+        for face, light in coral_mesh(h, rng, depth):
+            c.fill(face, shade(color, light - 1))
+        c.restore()
 
     def tick(self, dt):
         for b in self.bubbles:
@@ -2515,6 +5418,13 @@ class Ocean(Scene):
         wave = [(x, 3 + 1.6 * math.sin(x * 0.045 + t * 1.3) + math.sin(x * 0.11 - t * 0.7)) for x in range(-40, int(self.w) + 80, 40)]
         c.fill(blob(wave, closed=False) + (("L", wave[-1][0], -2), ("L", wave[0][0], -2), ("Z",)),
                Linear(0, 0, 0, 7, ((0, (220, 248, 255, 150)), (1, (190, 236, 255, 30)))))
+        bands = [[] for _ in range(5)]
+        for x, y, phase, width in self.caustics:
+            intensity = (0.5 + 0.5 * math.sin(t * 0.8 + phase)) ** 2
+            bands[round(intensity * 4)].append((x + 3 * math.sin(t * 0.3 + phase), y, width, 0.35))
+        for level, spots in enumerate(bands[1:], 1):
+            if spots:
+                c.fill(ellipses(spots), (194, 241, 245, level * 12))
         for i in range(int(self.w / 150)):
             x = (i * 150 + 40 * math.sin(t * 0.3 + i)) % self.w
             c.oval(x, 92 + 3 * math.sin(i * 1.7), 9 + 3 * math.sin(t + i), 1.6, (230, 250, 230, 40))
@@ -2523,7 +5433,8 @@ class Ocean(Scene):
                 self.draw_kelp(c, kelp)
         for anemone in self.anemones:
             q = quant(self.t * 1.1, 24)
-            c.sprite(anemone, q, lambda k, a=anemone, q=q: self.paint_anemone(k, a[1], q * TAU / 24), (-24, -32, 24, 2),
+            owner = self.anemone_owners.setdefault(anemone[1], anemone[1])
+            c.sprite(owner, q, lambda k, a=anemone, q=q: self.paint_anemone(k, a[1], q * TAU / 24), (-24, -32, 24, 2),
                      anemone[0], 92)
 
     def draw_kelp(self, c, kelp):
@@ -2537,33 +5448,88 @@ class Ocean(Scene):
         for i in range(n):
             k = i / (n - 1)
             pts.append((math.sin(sway + k * 2.2) * 7 * k * k + k * 4, -height * k))
-        c.fill(ribbon(pts, [width * (1.1 - 0.7 * i / (n - 1)) for i in range(n)]),
+        widths = tuple(width * (1.1 - 0.7 * i / (n - 1)) for i in range(n))
+        c.fill(ribbon(pts, widths),
                Linear(-width, 0, width, 0, ((0, shade(color, -0.25)), (0.5, color), (1, shade(color, 0.15)))))
-        for i in range(2, n, 2):
+        for face, light in tube_mesh(tuple(pts), widths):
+            c.fill(face, shade(color, light - 1))
+        for i in range(1, n):
             px_, py_ = pts[i]
-            s = 1 if i % 4 else -1
-            c.fill(blob([(px_, py_), (px_ + s * width * 1.8, py_ - 5), (px_ + s * width * 2.4, py_ - 9), (px_ + s * 1, py_ - 3)]),
-                   fade(shade(color, 0.1), 220))
+            s = 1 if i % 2 else -1
+            reach = width * (3.2 - 0.7 * i / (n - 1))
+            leaves = kelp_leaf_faces(reach, 0.35 + 0.25 * math.sin(sway + i), s)
+            c.save()
+            c.translate(px_, py_)
+            for leaf, light in zip(leaves, (0.24, -0.12)):
+                c.fill(leaf, fade(shade(color, light), 225))
+            c.restore()
 
     def paint_anemone(self, c, color, phase):
-        for i in range(14):
-            k = i / 13
-            base = (-9 + k * 18, -7)
-            sway = math.sin(phase + i * 0.6) * 3
-            tip = (base[0] + (k - 0.5) * 14 + sway, -22 + abs(k - 0.5) * 8)
-            c.stroke(blob([base, (lerp(base[0], tip[0], 0.5) + sway * 0.5, lerp(base[1], tip[1], 0.5)), tip], closed=False),
-                     color, 2.4)
-            c.oval(tip[0], tip[1], 1.4, 1.4, shade(color, 0.45))
-        c.fill(blob([(-10, 0), (-9, -8), (9, -8), (10, 0)]), shade(color, -0.35))
+        def draw_tentacle(points, widths):
+            c.fill(ribbon(points, widths), shade(color, -0.2))
+            for face, light in tube_mesh(points, widths):
+                c.fill(face, shade(color, light - 0.85))
+            x, y = points[-1]
+            c.oval(x, y, widths[-1] * 0.55, widths[-1] * 0.55, shade(color, 0.45))
+
+        tentacles = anemone_tentacles(phase)
+        for depth, points, widths in tentacles:
+            if depth < 0:
+                draw_tentacle(points, widths)
+        c.fill(blob([(-10, 0), (-9, -8), (9, -8), (10, 0)]),
+               Linear(-10, 0, 10, 0, ((0, shade(color, -0.55)), (0.5, shade(color, -0.2)),
+                                      (1, shade(color, -0.45)))))
+        c.oval(-3, -5, 4.5, 2.5, Radial(-3, -5, 4.5, 2.5,
+                                        ((0, fade(shade(color, 0.35), 80)), (1, fade(color, 0)))))
+        for depth, points, widths in tentacles:
+            if depth >= 0:
+                draw_tentacle(points, widths)
 
     def front(self, c):
         for kelp in self.kelp:
             if kelp[5]:
                 self.draw_kelp(c, kelp)
+
+        def bubbles(items):
+            for x, y, r in items:
+                c.oval(x, y, r, r, Radial(x - r * 0.35, y - r * 0.4, r * 1.4, r * 1.4,
+                                          ((0, (245, 255, 255, 70)), (0.6, (115, 205, 240, 18)),
+                                           (1, (205, 238, 255, 85)))))
+            c.stroke(ellipses((x, y, r, r) for x, y, r in items), (220, 244, 255, 150), 0.5)
+            c.fill(ellipses((x - r * 0.35, y - r * 0.35, r * 0.3, r * 0.3) for x, y, r in items),
+                   (255, 255, 255, 200))
+
+        group = []
+        padding = 2 / getattr(c, "unit", 1.0)  # chừa hai điểm ảnh cho nét và khử răng cưa ở mọi DPI
         for x, y, r, ph in self.bubbles:
             x += math.sin(ph) * 1.5
-            c.stroke(ellipse(x, y, r, r), (220, 244, 255, 150), 0.5)
-            c.oval(x - r * 0.35, y - r * 0.35, r * 0.3, r * 0.3, (255, 255, 255, 200))
+            if any(abs(x - bx) <= r + br + padding and abs(y - by) <= r + br + padding for bx, by, br in group):
+                bubbles(group)
+                group = []
+            group.append((x, y, r))
+        if group:
+            bubbles(group)
+
+
+def palm_frond_mesh(angle: float) -> tuple:
+    """Chiếu sống lá cong và hai hàng lá chét từ mặt phẳng 3D quanh ngọn dừa."""
+    dx, dz = math.cos(angle), math.sin(angle)
+
+    def point(t, side=0.0):
+        width = 7 * math.sin(math.pi * t) * side
+        return bird_camera(34 * t * dx - width * dz,
+                           9 * math.sin(math.pi * t) - 8 * t * t - abs(width) * 0.3,
+                           34 * t * dz + width * dx, 0, 24)[:2]
+
+    spine = tuple(point(i / 12) for i in range(13))
+    sides = []
+    for side in (-1, 1):
+        leaves = []
+        for i in range(2, 11):
+            t = i / 12
+            leaves.extend(poly((point(t - 0.08), point(t + 0.08, side), point(t + 0.06))))
+        sides.append(tuple(leaves))
+    return tuple(sides), spine
 
 
 class Shore(Scene):
@@ -2573,6 +5539,10 @@ class Shore(Scene):
 
     def build(self):
         rng, n, w = self.rng, self.count, self.w
+        self.sun_x = random.Random(self.seed + 1).uniform(w * 0.2, w * 0.8)
+        light_rng = random.Random(self.seed + 2)
+        self.reflections = [(light_rng.uniform(-1, 1), light_rng.uniform(44, 61), light_rng.uniform(0, TAU))
+                            for _ in range(int(w / 180) + 3)]
         self.clouds = [Cloud(self, rng, rng.uniform(10, 26), rng.uniform(6, 10), rng.uniform(1.5, 3), 220) for _ in range(n + 2)]
         self.sparkles = [(rng.uniform(0, w), rng.uniform(44, 58), rng.uniform(0, TAU)) for _ in range(int(w / 25))]
         for _ in range(n + 1):
@@ -2594,7 +5564,14 @@ class Shore(Scene):
         c.oval(sx, 30, 60, 30, Radial(sx, 30, 60, 30, ((0, (255, 250, 230, 200)), (0.25, (255, 236, 190, 90)), (1, (255, 230, 180, 0)))))
         c.oval(sx, 30, 6, 6, (255, 252, 236))
         hx = rng.uniform(0, w)
-        c.fill(blob([(hx - 120, 44), (hx - 60, 38), (hx, 33), (hx + 50, 37), (hx + 110, 44)]), (120, 150, 170))
+        island = blob([(hx - 120, 44), (hx - 60, 38), (hx, 33), (hx + 50, 37), (hx + 110, 44)])
+        c.fill(island, Linear(hx - 100, 30, hx + 90, 46, ((0, (160, 180, 187)), (0.5, (120, 150, 170)),
+                                                         (1, (94, 130, 154)))))
+        c.save()
+        c.clip(island)
+        c.fill(blob([(hx - 72, 44), (hx - 15, 33), (hx + 14, 34), (hx + 2, 37), (hx + 35, 44)]),
+               (214, 220, 213, 45))
+        c.restore()
         c.fill(rect(-1, 42, w + 2, 22), Linear(0, 42, 0, 64, ((0, (60, 130, 170)), (0.5, (40, 140, 168)), (1, (90, 180, 190)))))
         c.fill(rect(-1, 42, w + 2, 1.2), (150, 190, 210, 160))
         sand = [(x, 62 + 1.5 * math.sin(x * 0.013)) for x in range(-30, int(w) + 60, 30)]
@@ -2605,22 +5582,44 @@ class Shore(Scene):
         for _ in range(int(w / 140) + 1):
             x, y = rng.uniform(0, w), rng.uniform(80, 98)
             c.fill(blob([(x - 3, y), (x, y - 3), (x + 3, y), (x, y + 1)]), Linear(x, y - 3, x, y + 1, ((0, (252, 236, 226)), (1, (214, 170, 150)))))
-        for _ in range(max(1, int(w / 900))):
-            self.palm(c, rng.choice((rng.uniform(10, 60), rng.uniform(w - 60, w - 10))), 90, rng)
+        for i in range(max(2, int(w / 600))):
+            edge = rng.uniform(10, 60) + (i // 2) * 45
+            self.palm(c, edge if i % 2 == 0 else w - edge, 90, rng)
 
     def palm(self, c, x, y, rng):
         pts = [(x, y), (x + 4, y - 25), (x + 12, y - 50), (x + 22, y - 72)]
+        top = pts[-1]
+        angles = [math.radians(angle) for angle in (20, 65, 110, 155, 200, 245, 290, 335)]
+
+        def frond(angle):
+            leaves, spine = palm_frond_mesh(angle)
+            c.save()
+            c.translate(*top)
+            c.fill(leaves[0], (42, 100, 38))
+            c.fill(leaves[1], (82, 145, 53))
+            c.stroke(poly(spine, False), (124, 155, 68), 0.8)
+            c.restore()
+
+        for angle in sorted(angles, key=math.sin):
+            if math.sin(angle) < 0:
+                frond(angle)
         c.fill(ribbon(pts, [7, 5.5, 4.5, 3.5]), Linear(x - 4, 0, x + 6, 0, ((0, (90, 66, 40)), (1, (150, 116, 72)))))
+        c.save()
+        c.translate(x, y)
+        for face, light in tube_mesh(((0, 0), (4, -25), (12, -50), (22, -72)), (7, 5.5, 4.5, 3.5)):
+            c.fill(face, shade((132, 99, 62), light - 1))
+        c.restore()
         for i in range(1, 12):
             k = i / 12
             px_, py_ = lerp(x, x + 22, k ** 1.4), lerp(y, y - 72, k)
             c.stroke(poly([(px_ - 3, py_), (px_ + 3, py_ - 1)], False), (70, 50, 30, 150), 0.8)
-        top = pts[-1]
-        for angle in (-160, -130, -100, -60, -25, 5, 30, 150):
-            r = math.radians(angle)
-            end = (top[0] + math.cos(r) * 34, top[1] + math.sin(r) * 18 + 12)
-            midp = (lerp(top[0], end[0], 0.5), min(top[1], end[1]) - 6)
-            c.fill(ribbon([top, midp, end], [3, 6, 1]), Linear(top[0], top[1], end[0], end[1], ((0, (40, 100, 40)), (1, (90, 150, 50)))))
+        for dx, dy in ((-2, 3), (2, 4), (0, 7)):
+            c.oval(top[0] + dx, top[1] + dy, 2.1, 2.5,
+                   Radial(top[0] + dx - 0.5, top[1] + dy - 0.7, 2.4, 2.7,
+                          ((0, (130, 100, 54)), (1, (65, 55, 32)))))
+        for angle in sorted(angles, key=math.sin):
+            if math.sin(angle) >= 0:
+                frond(angle)
 
     def tick(self, dt):
         for cloud in self.clouds:
@@ -2637,12 +5636,76 @@ class Shore(Scene):
         for i in range(2):
             y = 48 + i * 7 + (t * 1.5 + i * 3) % 7
             c.stroke(poly([(-2, y), (self.w + 2, y)], False), (190, 225, 235, 60), 0.6)
+        glints = [[] for _ in range(9)]
+        for offset, y, phase in self.reflections:
+            shimmer = max(0.0, math.sin(t * 1.5 + phase)) ** 2
+            x = self.sun_x + offset * (5 + (y - 42) * 2.8)
+            glints[round(shimmer * 8)].append((x, y, 1.4 + (y - 42) * 0.12, 0.25 + (y - 42) * 0.015))
+        for level, spots in enumerate(glints[1:], 1):
+            if spots:
+                c.fill(ellipses(spots), (255, 237, 184, level * 20))
         run = 0.5 - 0.5 * math.cos(t * TAU / 9)
         front = [(x, 62 + run * (8 + 3 * math.sin(x * 0.01 + t * 0.2)) + math.sin(x * 0.06 + t) * 0.8)
                  for x in range(-60, int(self.w) + 120, 60)]
         c.fill(blob(front, closed=False) + (("L", front[-1][0], 60), ("L", front[0][0], 60), ("Z",)),
                Linear(0, 60, 0, 74, ((0, (120, 196, 204, 200)), (1, (200, 236, 236, 90)))))
-        c.stroke(blob(front, closed=False), (255, 255, 255, 230), 1.6)
+        # Bọt thưa dần về phía biển, gom hình để chỉ tô một lần mỗi khung.
+        foam = []
+        for i in range(int(self.w / 15) + 1):
+            x = i * 15 + 3 * math.sin(i * 2.4)
+            segment = min(int((x + 60) / 60), len(front) - 2)
+            a, b = front[segment], front[segment + 1]
+            y = lerp(a[1], b[1], (x - a[0]) / (b[0] - a[0]))
+            drift = 0.5 + 0.5 * math.sin(i * 4.2 + t * 0.8)
+            foam.append((x, y - 0.4 - drift * 1.8, 2.2 + drift * 2.2, 0.3 + drift * 0.2))
+        c.stroke(blob(front, closed=False), (244, 254, 250, 145), 0.9)
+        c.fill(ellipses(foam), (246, 255, 252, 105))
+
+
+def draw_falling_leaf(c: Canvas, color: tuple, tilt: float) -> None:
+    """Chiếu hai nửa lá quanh gân giữa khi lá lật trong không gian."""
+    co, si = math.cos(tilt), math.sin(tilt)
+    tip, base = fish_project((-2.5, 0, 0)), fish_project((2.5, 0, 0))
+    upper = fish_project((0, -1.4 * co, -1.4 * si))
+    lower = fish_project((0, 1.4 * co, 1.4 * si))
+    ridge = fish_project((0, 0, 0.35))
+    c.fill(blob((tip, upper, base, ridge)), shade(color, -0.18 + 0.12 * co))
+    c.fill(blob((tip, ridge, base, lower)), shade(color, 0.08 + 0.12 * co))
+    c.stroke(poly((tip, base), False), fade(shade(color, 0.45), 150), 0.28)
+
+
+@lru_cache(maxsize=8)
+def fern_fronds(yaw: float) -> tuple:
+    """Bảy tàu dương xỉ với sống cong và hai hàng lá chét trong không gian."""
+    fronds = []
+    for index in range(7):
+        angle = TAU * index / 7
+        dx, dz = math.cos(angle), math.sin(angle)
+
+        def point(t):
+            return (11 * dx * t, 5.5 * t + 3.2 * math.sin(math.pi * t), 11 * dz * t)
+
+        def project(p):
+            return bird_camera(*p, yaw, 25)[:2]
+
+        stem = blob([project(point(i / 8)) for i in range(9)], closed=False)
+        halves = [[], []]
+        for i in range(7):
+            t = 0.18 + i * 0.105
+            x, h, z = point(t)
+            length = 3.4 * math.sin(math.pi * t) ** 0.8
+            for side in (-1, 1):
+                tip = (x - dz * side * length + dx * length * 0.35,
+                       h - length * 0.24, z + dx * side * length + dz * length * 0.35)
+                middle = tuple((a + b) / 2 for a, b in zip((x, h, z), tip))
+                ridge = (middle[0], middle[1] + 0.3, middle[2])
+                edges = [(middle[0] + dx * length * sign * 0.24, middle[1],
+                          middle[2] + dz * length * sign * 0.24) for sign in (-1, 1)]
+                for half, edge in zip(halves, edges):
+                    half.extend(poly([project(p) for p in ((x, h, z), edge, tip, ridge)]))
+        depth = bird_camera(*point(0.65), yaw, 25)[2]
+        fronds.append((depth, stem, tuple(halves[0]), tuple(halves[1])))
+    return tuple(sorted(fronds, key=lambda frond: frond[0]))
 
 
 class Forest(Scene):
@@ -2672,13 +5735,16 @@ class Forest(Scene):
             z = rng.uniform(near, far)
             self.creatures.append(Beast(self, kind, z, size, lerp(97, 84, z)))
         self.creatures.append(Flyer(self, "owl", rng.uniform(0.2, 0.5), 24, rng.uniform(22, 40), 30, soar=1.5))
+        self.fireflies = [(rng.uniform(0, w), rng.uniform(35, 82), rng.uniform(0, TAU), rng.uniform(0.6, 1.2))
+                          for _ in range(int(w / 220) + 1)]
 
     def backdrop(self, c):
         rng, w = random.Random(self.seed + 1), self.w
         c.fill(rect(-1, -1, w + 2, 102), Linear(0, 0, 0, 100, ((0, (196, 222, 196)), (0.5, (146, 182, 148)), (1, (90, 120, 80)))))
         # Nhìn từ mặt đất: tán lá khép kín ở mép trên, thân cây lộ ra, càng xa càng mờ trong sương.
+        roots = []
         layers = (((168, 196, 170), (150, 182, 150), 2.5, 22, 30), ((128, 160, 124), (96, 136, 90), 4.5, 34, 22),
-                  ((84, 70, 52), (52, 92, 50), 8, 70, 14))
+                  ((84, 70, 52), (52, 92, 50), 8, 58, 14))
         for trunk_tone, leaf_tone, trunk_w, gap, canopy in layers:
             crowns = [(x, rng.uniform(-6, canopy * 0.6), rng.uniform(14, 26), rng.uniform(8, canopy * 0.6))
                       for x in range(-20, int(w) + 40, 14)]
@@ -2690,12 +5756,25 @@ class Forest(Scene):
                        Linear(x - tw, 0, x + tw, 0, ((0, shade(trunk_tone, -0.25)), (0.65, shade(trunk_tone, 0.12)),
                                                      (1, shade(trunk_tone, -0.1)))))
                 if trunk_w > 6:
+                    roots.append((x + lean * 0.9, tw, trunk_tone))
+                    c.save()
+                    c.translate(x, 0)
+                    for side, base_y in ((-1, 30 + 4 * math.sin(x * 0.09)), (1, 38 + 4 * math.cos(x * 0.07))):
+                        branch = ((lean * base_y / 92, base_y),
+                                  (side * tw * 0.9, base_y - 8), (side * tw * 2.1, base_y - 17))
+                        branch_widths = (tw * 0.52, tw * 0.3, tw * 0.1)
+                        c.fill(ribbon(branch, branch_widths), shade(trunk_tone, -0.22))
+                        for face, light in tube_mesh(branch, branch_widths):
+                            c.fill(face, shade(trunk_tone, light - 1))
+                    for face, light in tube_mesh(((0, 0), (lean, 92)), (tw * 0.8, tw * 1.2)):
+                        c.fill(face, shade(trunk_tone, light - 1))
+                    c.restore()
                     for _ in range(9):
                         y = rng.uniform(canopy, 88)
                         c.stroke(poly([(x - tw * 0.3, y), (x + tw * 0.2, y + rng.uniform(1, 4))], False),
                                  fade(shade(trunk_tone, -0.4), 120), 0.7)
                     crowns.append((x + rng.uniform(-6, 6), canopy * 0.8, tw * 2.2, canopy * 0.5))
-                x += gap * rng.uniform(0.7, 1.4)
+                x += gap * rng.uniform(0.4, 1.9)
             c.fill(ellipses(crowns), Linear(0, -5, 0, canopy * 1.3, ((0, shade(leaf_tone, -0.1)), (0.6, leaf_tone),
                                                                      (1, shade(leaf_tone, 0.18)))))
             for _ in range(int(w / 9)):
@@ -2706,6 +5785,26 @@ class Forest(Scene):
             c.fill(ellipses(bushes), Linear(0, 74, 0, 90, ((0, shade(leaf_tone, 0.1)), (1, shade(leaf_tone, -0.2)))))
         ground = [(x, 82 + 2 * math.sin(x * 0.02) + rng.uniform(-1, 1)) for x in range(-30, int(w) + 60, 30)]
         c.fill(area(ground, 102), Linear(0, 80, 0, 100, ((0, (88, 104, 56)), (0.4, (100, 86, 52)), (1, (74, 58, 36)))))
+        for x, tw, tone in roots:
+            # Đặt rễ theo đường đất thay vì một cao độ cố định.
+            index = max(0, min(len(ground) - 2, int((x + 30) / 30)))
+            left, right = ground[index], ground[index + 1]
+            y = lerp(left[1], right[1], clamp((x - left[0]) / (right[0] - left[0]), 0, 1))
+            c.oval(x, y + 2, tw * 1.45, 1.6, (42, 47, 29, 90))
+            c.fill(blob([(x - tw * 0.48, y - 2), (x + tw * 0.48, y - 2),
+                         (x + tw * 0.75, y + 1), (x + tw * 1.3, y + 3),
+                         (x + tw * 0.2, y + 2), (x - tw * 0.25, y + 2),
+                         (x - tw * 1.35, y + 3), (x - tw * 0.75, y + 1)]),
+                   Linear(x - tw, y, x + tw, y, ((0, shade(tone, -0.3)), (0.55, shade(tone, 0.1)),
+                                                  (1, shade(tone, -0.2)))))
+            # Hai rễ thuôn nổi trên đất, nối gốc với đầu rễ thay vì chỉ tô bóng phẳng.
+            c.save()
+            c.translate(x, y)
+            for side in (-1, 1):
+                spine = ((0, -1.5), (side * tw * 0.52, 0.2), (side * tw * 1.3, 3))
+                for face, light in tube_mesh(spine, (tw * 0.42, tw * 0.31, 0.15)):
+                    c.fill(face, shade(tone, light - 1))
+            c.restore()
         for _ in range(int(w / 5)):
             x, y = rng.uniform(0, w), rng.uniform(84, 101)
             c.stroke(poly([(x, y), (x + rng.uniform(-2, 2), y - rng.uniform(2, 6))], False),
@@ -2714,13 +5813,30 @@ class Forest(Scene):
             x, y = rng.uniform(0, w), rng.uniform(88, 98)
             c.stroke(poly([(x, y), (x, y - 4)], False), (236, 226, 210), 1.6)
             c.fill(blob([(x - 4, y - 3.5), (x, y - 7), (x + 4, y - 3.5)]), Linear(x, y - 7, x, y - 3, ((0, (210, 50, 40)), (1, (150, 30, 24)))))
+            c.save()
+            c.translate(x, y - 3.5)
+            for face, light in jelly_mesh(4, 3.5):
+                c.fill(face, shade((190, 42, 32), light - 1))
+            c.restore()
             c.oval(x - 1, y - 5.5, 0.6, 0.5, (255, 255, 255))
         for _ in range(int(w / 160) + 1):
             x, y = rng.uniform(0, w), rng.uniform(90, 100)
-            for i in range(7):
-                a = math.radians(-160 + i * 23)
-                end = (x + math.cos(a) * 12, y + math.sin(a) * 10)
-                c.fill(ribbon([(x, y), (lerp(x, end[0], 0.5), min(y, end[1]) - 3), end], [1.5, 3.5, 0.5]), (60, 110, 44))
+            yaw = round(math.sin(x) * 2) * math.pi / 8
+            c.save()
+            c.translate(x, y)
+            for _, stem, dark, light in fern_fronds(yaw):
+                c.stroke(stem, (62, 105, 42), 0.6)
+                c.fill(dark, (49, 96, 37))
+                c.fill(light, (77, 127, 50))
+            c.restore()
+        for _ in range(int(w / 90) + 1):
+            x, y = rng.uniform(0, w), rng.uniform(88, 99)
+            h = rng.uniform(3, 6)
+            c.stroke(poly([(x, y), (x + 0.5, y - h)], False), (66, 112, 48), 0.6)
+            tone = rng.choice(((245, 222, 184), (235, 190, 155), (222, 205, 232)))
+            for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                c.oval(x + dx + 0.5, y - h + dy, 0.8, 0.8, tone)
+            c.oval(x + 0.5, y - h, 0.5, 0.5, (232, 183, 72))
 
     def tick(self, dt):
         for leaf in self.leaves:
@@ -2735,15 +5851,20 @@ class Forest(Scene):
             a = 30 + 20 * math.sin(self.t * 0.2 + ph)
             c.fill(poly([(x, -2), (x + width, -2), (x + width * 1.6 + 20, 100), (x + width * 0.4 + 20, 100)]),
                    Linear(0, 0, 0, 100, ((0, (255, 250, 210, round(a))), (1, (255, 250, 210, 0)))))
+        for x, y, ph, speed in self.fireflies:
+            glow = max(0.0, math.sin(self.t * speed + ph)) ** 2
+            if glow > 0.08:
+                x += 2.5 * math.sin(self.t * 0.35 + ph)
+                y += 1.8 * math.cos(self.t * 0.45 + ph)
+                c.oval(x, y, 3.5, 3.5, Radial(x, y, 3.5, 3.5,
+                                             ((0, (255, 245, 160, round(95 * glow))), (1, (255, 235, 120, 0)))))
+                c.oval(x, y, 0.8, 0.8, (255, 251, 192, round(220 * glow)))
 
     def front(self, c):
         for x, y, ph, color in self.leaves:
-            c.save()
-            c.translate(x, y)
-            c.rotate(math.degrees(ph))
-            c.scale(1, 0.4 + 0.6 * abs(math.cos(ph)))
-            c.fill(blob([(-2.5, 0), (0, -1.4), (2.5, 0), (0, 1.4)]), color)
-            c.restore()
+            q = quant(ph * 0.7, 24)
+            c.sprite(color, q, lambda k, color=color, q=q: draw_falling_leaf(k, color, q * TAU / 24),
+                     (-4, -3, 4, 3), x, y, angle=math.degrees(ph))
 
 
 class Sky(Scene):
@@ -2770,12 +5891,23 @@ class Sky(Scene):
         rng, w = random.Random(self.seed + 1), self.w
         c.fill(rect(-1, -1, w + 2, 102), Linear(0, 0, 0, 100, ((0, (38, 98, 186)), (0.55, (104, 162, 226)), (1, (206, 228, 246)))))
         sx = rng.uniform(w * 0.15, w * 0.85)
+        rays = tuple(cmd for i in (-2, -1, 0, 1, 2) for cmd in
+                     poly([(sx - 1, 22), (sx + 1, 22), (sx + i * 48 + 8, 100), (sx + i * 48 - 8, 100)]))
+        c.fill(rays, Linear(0, 22, 0, 100, ((0, (255, 249, 222, 32)), (1, (255, 249, 222, 0)))))
         c.oval(sx, 22, 90, 50, Radial(sx, 22, 90, 50, ((0, (255, 255, 240, 220)), (0.15, (255, 250, 220, 120)), (1, (255, 250, 220, 0)))))
         c.oval(sx, 22, 8, 8, (255, 255, 246))
         for i in range(int(w / 50) + 2):
             x = i * 50 + rng.uniform(-20, 20)
-            c.fill(cloud_shape(x - 30, 102, rng.uniform(60, 110), rng.uniform(10, 16), rng),
-                   Linear(0, 84, 0, 102, ((0, (255, 255, 255, 230)), (1, (214, 224, 240, 240)))))
+            cloud = cloud_shape(x - 30, 102, rng.uniform(60, 110), rng.uniform(10, 16), rng)
+            c.fill(cloud, Linear(0, 84, 0, 102, ((0, (255, 255, 255, 230)), (1, (214, 224, 240, 240)))))
+            # Những múi mây có bóng phía dưới và đỉnh sáng; cắt theo đường viền chung.
+            c.save()
+            c.clip(cloud)
+            c.fill(ellipses((px, py + ry * 0.45, rx * 0.9, ry * 0.7) for _, px, py, rx, ry in cloud[:-1]),
+                   (142, 167, 200, 35))
+            c.fill(ellipses((px - rx * 0.15, py - ry * 0.28, rx * 0.65, ry * 0.48)
+                            for _, px, py, rx, ry in cloud[:-1]), (255, 255, 255, 45))
+            c.restore()
 
     def tick(self, dt):
         for cloud in self.clouds:
@@ -2820,6 +5952,13 @@ class Meadow(Scene):
         c.fill(rect(-1, -1, w + 2, 102), Linear(0, 0, 0, 70, ((0, (70, 140, 214)), (0.7, (160, 204, 238)), (1, (226, 238, 244)))))
         peaks = [(x, 52 - rng.uniform(0, 26) ** 1.0) for x in range(-60, int(w) + 120, 60)]
         c.fill(area(peaks, 102), Linear(0, 26, 0, 60, ((0, (150, 170, 196)), (1, (120, 146, 170)))))
+        # Mỗi đoạn sống núi có hai mặt nghiêng gặp nhau ở chân núi.
+        # Màu mờ giữ cảm giác xa và để tuyết phủ liên tục lên cả hai mặt.
+        for (x0, y0), (x1, y1) in zip(peaks, peaks[1:]):
+            ridge = (lerp(x0, x1, 0.56), 69)
+            c.fill(poly([(x0, y0), (x1, y1), ridge]), (87, 111, 145, 42))
+            c.fill(poly([(x0, y0), ridge, (x0, 69)]), (220, 231, 239, 38))
+            c.fill(poly([(x1, y1), (x1, 69), ridge]), (77, 105, 137, 30))
         c.save()
         c.clip(area(peaks, 102))
         c.fill(rect(-1, -1, w + 2, 41), Linear(0, 26, 0, 40, ((0, (250, 252, 255, 230)), (1, (240, 246, 252, 0)))))
@@ -2829,12 +5968,30 @@ class Meadow(Scene):
             c.fill(area(pts, 102), Linear(0, base - amp * 2, 0, 100, ((0, shade(tone, 0.12)), (1, shade(tone, -0.12)))))
         for _ in range(int(w / 70)):
             x, y = rng.uniform(0, w), rng.uniform(60, 72)
-            c.fill(ellipses([(x + rng.uniform(-3, 3), y - rng.uniform(2, 6), rng.uniform(3, 5), rng.uniform(3, 5)) for _ in range(3)]),
-                   (60, 104, 50))
-            c.stroke(poly([(x, y), (x, y - 2)], False), (70, 56, 40), 1)
+            crowns = [(x + rng.uniform(-3, 3), y - rng.uniform(2, 6), rng.uniform(3, 5), rng.uniform(3, 5))
+                      for _ in range(3)]
+            c.stroke(poly([(x, y), (x, y - 5)], False), (70, 56, 40), 1.2)
+            c.fill(ellipses(crowns), Radial(x - 2, y - 7, 10, 9,
+                                           ((0, (113, 157, 79)), (0.55, (70, 120, 53)), (1, (39, 83, 41)))))
+            c.oval(x - 2, y - 7, 1.4, 0.8, (165, 193, 116, 100))
         for _ in range(int(w / 3)):
             x, y = rng.uniform(0, w), rng.uniform(80, 101)
             c.oval(x, y, 0.7, 0.7, rng.choice(((250, 250, 250), (250, 220, 60), (230, 90, 120), (170, 120, 230))))
+        for _ in range(int(w / 100) + 1):
+            x, y = rng.uniform(0, w), rng.uniform(88, 98)
+            height, radius = rng.uniform(4, 7), rng.uniform(1.6, 2.4)
+            color = rng.choice(((255, 244, 235), (246, 186, 202), (214, 190, 240), (255, 225, 131)))
+            c.oval(x + 0.5, y, radius * 1.3, radius * 0.3, (32, 70, 30, 70))
+            c.stroke(blob([(x, y), (x + 0.7, y - height * 0.6), (x + 0.3, y - height)], closed=False),
+                     (58, 112, 45), 0.8)
+            center = (x + 0.3, y - height)
+            for i in range(5):
+                a = TAU * i / 5
+                px, py = center[0] + math.cos(a) * radius * 0.7, center[1] + math.sin(a) * radius * 0.45
+                c.oval(px, py, radius * 0.55, radius * 0.35,
+                       Radial(px - radius * 0.15, py - radius * 0.1, radius, radius * 0.6,
+                              ((0, shade(color, 0.35)), (1, shade(color, -0.15)))))
+            c.oval(*center, radius * 0.3, radius * 0.25, (230, 164, 48))
 
     def tick(self, dt):
         for cloud in self.clouds:
@@ -2846,19 +6003,43 @@ class Meadow(Scene):
 
     def front(self, c):
         q = quant(self.t * 1.4, 32)
-        c.sprite(self, ("grass", q), lambda k: self.paint_grass(k, q * TAU / 32), (-2, 80, self.w + 2, 104), 0, 0)
+        c.sprite(self, ("grass", q), lambda k: self.paint_grass(k, q * TAU / 32), (-2, 80, self.w + 2, 101), 0, 0)
 
     def paint_grass(self, c, sway_phase):
-        shape = ()
+        shape = []
         for x, y, h, ph, _ in self.grass[::2]:
             sway = math.sin(sway_phase + ph + x * 0.01) * h * 0.25
-            shape += blob([(x - 0.8, y), (x + sway * 0.5, y - h * 0.6), (x + sway, y - h), (x + 0.8, y)])
-        c.fill(shape, Linear(0, 90, 0, 102, ((0, (130, 180, 70)), (1, (60, 110, 36)))))
-        shape = ()
+            shape.extend(blob([(x - 0.8, y), (x + sway * 0.5, y - h * 0.6), (x + sway, y - h), (x + 0.8, y)]))
+        c.fill(tuple(shape), Linear(0, 90, 0, 102, ((0, (130, 180, 70)), (1, (60, 110, 36)))))
+        shape = []
         for x, y, h, ph, _ in self.grass[1::2]:
             sway = math.sin(sway_phase + ph + x * 0.01) * h * 0.25
-            shape += blob([(x - 0.8, y), (x + sway * 0.5, y - h * 0.6), (x + sway, y - h), (x + 0.8, y)])
-        c.fill(shape, Linear(0, 90, 0, 102, ((0, (160, 196, 80)), (1, (80, 130, 44)))))
+            shape.extend(blob([(x - 0.8, y), (x + sway * 0.5, y - h * 0.6), (x + sway, y - h), (x + 0.8, y)]))
+        c.fill(tuple(shape), Linear(0, 90, 0, 102, ((0, (160, 196, 80)), (1, (80, 130, 44)))))
+
+
+@lru_cache(maxsize=1)
+def acacia_crown_mesh() -> tuple:
+    """Bề mặt tán dù dẹt, nhìn hơi từ trên; toạ độ chuẩn để dùng lại cho từng cây."""
+    rings, sides = 12, 12
+    rows = []
+    for i in range(rings + 1):
+        angle = math.pi * i / rings
+        x, profile = -29 * math.cos(angle), max(0.01, math.sin(angle))
+        rows.append(tuple(bird_camera(x, -(-2.5 - 3.4 * profile * math.sin(TAU * j / sides)),
+                                      9 * profile * math.cos(TAU * j / sides), 0, 20)
+                          for j in range(sides)))
+    groups = {}
+    for i in range(rings):
+        for j in range(sides):
+            points = (rows[i][j], rows[i + 1][j], rows[i + 1][(j + 1) % sides], rows[i][(j + 1) % sides])
+            area = ((points[1][0] - points[0][0]) * (points[3][1] - points[0][1]) -
+                    (points[1][1] - points[0][1]) * (points[3][0] - points[0][0]))
+            if area >= 0:
+                continue
+            light = round(math.sin(TAU * (j + 0.5) / sides) * 4) / 4
+            groups.setdefault(light, []).extend(poly([point[:2] for point in points]))
+    return tuple((tuple(shape), light) for light, shape in groups.items())
 
 
 class Savanna(Scene):
@@ -2899,13 +6080,27 @@ class Savanna(Scene):
         c.fill(area(mountain, 70), Linear(0, 36, 0, 66, ((0, (150, 150, 168)), (1, (186, 176, 170)))))
         c.save()
         c.clip(area(mountain, 70))
+        left_light = clamp(0.5 + (mx - sx) / 400)
+        lit, shaded = (232, 207, 179, 105), (79, 92, 132, 105)
+        left_tone, right_tone = mix(shaded, lit, left_light), mix(lit, shaded, left_light)
+        c.fill(poly([(mx - 260, 65), (mx - 20, 37), (mx + 4, 37), (mx - 30, 48),
+                     (mx - 82, 56), (mx - 120, 67)]),
+               Linear(0, 38, 0, 67, ((0, left_tone), (1, fade(left_tone, 15)))))
+        c.fill(poly([(mx + 4, 37), (mx + 30, 37), (mx + 300, 65), (mx + 115, 67),
+                     (mx + 60, 54), (mx + 27, 48)]),
+               Linear(0, 38, 0, 67, ((0, right_tone), (1, fade(right_tone, 15)))))
+        for ridge in (((mx - 20, 40), (mx - 45, 49), (mx - 100, 58)),
+                      ((mx + 25, 40), (mx + 55, 50), (mx + 110, 59))):
+            c.stroke(blob(ridge, closed=False), (85, 91, 119, 65), 1.0)
         c.fill(blob([(mx - 70, 46), (mx - 40, 38), (mx + 40, 37), (mx + 84, 45), (mx + 50, 43), (mx + 20, 46),
                      (mx - 10, 42), (mx - 40, 47)]), (246, 248, 252, 235))
+        c.stroke(blob([(mx - 30, 40), (mx - 8, 42), (mx + 8, 39), (mx + 28, 43)], closed=False),
+                 (140, 161, 181, 85), 0.7)
         c.restore()
         for tone, base, amp, step in (((206, 178, 112), 66, 3, 90), ((196, 160, 92), 72, 3, 70)):
             pts = [(x, base - amp * rng.random()) for x in range(-step, int(w) + 2 * step, step)]
             c.fill(area(pts, 102), Linear(0, base - 4, 0, 100, ((0, tone), (1, shade(tone, -0.18)))))
-        for _ in range(int(w / 120) + 2):  # cây keo xa: tán dù dẹt, thân mảnh chẻ nhánh
+        for _ in range(int(w / 100) + 2):  # cây keo xa: tán dù dẹt, thân mảnh chẻ nhánh
             self.acacia(c, rng.uniform(0, w), rng.uniform(66, 76), rng.uniform(0.35, 0.7), rng)
         for _ in range(int(w / 260) + 1):  # gò mối
             x, h = rng.uniform(0, w), rng.uniform(6, 11)
@@ -2923,10 +6118,33 @@ class Savanna(Scene):
         c.fill(ribbon([(x, ground), (x + 1.5 * k, ground - 16 * k), (x - 6 * k, top + 3 * k)], [2.6 * k, 1.8 * k, 1.0 * k]),
                trunk)
         c.fill(ribbon([(x + 1.5 * k, ground - 16 * k), (x + 8 * k, top + 2 * k)], [1.6 * k, 0.9 * k]), trunk)
+        c.save()
+        c.translate(x, ground)
+        # Nhánh xa được tô trước thân để chỗ phân nhánh vẫn liền khối.
+        for face, light in tube_mesh(((1.5 * k, -16 * k), (8 * k, -32 * k)), (1.6 * k, 0.9 * k)):
+            c.fill(face, shade(trunk, light - 1))
+        for face, light in tube_mesh(((0, 0), (1.5 * k, -16 * k), (-6 * k, -31 * k)), (2.6 * k, 1.8 * k, k)):
+            c.fill(face, shade(trunk, light - 1))
+        c.restore()
         crown = [(x + lerp(-30, 30, i / 8) * k, top - (3 + 4 * math.sin(math.pi * i / 8)) * k * rng.uniform(0.8, 1.2))
                  for i in range(9)]
         crown += [(x + 26 * k, top + 2 * k), (x - 26 * k, top + 2 * k)]
-        c.fill(blob(crown, tension=0.8), Linear(0, top - 8 * k, 0, top + 3 * k, ((0, (98, 112, 58)), (1, (60, 70, 36)))))
+        outline = blob(crown, tension=0.8)
+        c.fill(outline, Linear(0, top - 8 * k, 0, top + 3 * k, ((0, (98, 112, 58)), (1, (60, 70, 36)))))
+        c.save()
+        c.clip(outline)
+        c.translate(x, top)
+        c.scale(k, k)
+        for face, light in acacia_crown_mesh():
+            c.fill(face, fade(shade((78, 98, 45), light * 0.35), 45))
+        c.restore()
+        for _ in range(9):
+            lx = x + rng.uniform(-24, 24) * k
+            ly = top - rng.uniform(1, 6) * k
+            r = rng.uniform(3, 6) * k
+            c.oval(lx, ly, r * 1.4, r * 0.55,
+                   Radial(lx - r * 0.3, ly - r * 0.15, r * 1.6, r * 0.7,
+                          ((0, (122, 132, 70, 180)), (1, (67, 80, 40, 80)))))
 
     def tick(self, dt):
         for cloud in self.clouds:
@@ -2938,16 +6156,16 @@ class Savanna(Scene):
 
     def front(self, c):
         q = quant(self.t * 1.2, 32)
-        c.sprite(self, ("grass", q), lambda k: self.paint_grass(k, q * TAU / 32), (-2, 80, self.w + 2, 104), 0, 0)
+        c.sprite(self, ("grass", q), lambda k: self.paint_grass(k, q * TAU / 32), (-2, 80, self.w + 2, 101), 0, 0)
 
     def paint_grass(self, c, sway_phase):
         for part, top, bottom in ((self.grass[::2], (236, 206, 128), (170, 130, 62)),
                                   (self.grass[1::2], (214, 180, 100), (140, 104, 48))):
-            shape = ()
+            shape = []
             for x, y, h, ph in part:
                 sway = math.sin(sway_phase + ph + x * 0.01) * h * 0.22
-                shape += blob([(x - 0.7, y), (x + sway * 0.5, y - h * 0.6), (x + sway, y - h), (x + 0.7, y)])
-            c.fill(shape, Linear(0, 88, 0, 103, ((0, top), (1, bottom))))
+                shape.extend(blob([(x - 0.7, y), (x + sway * 0.5, y - h * 0.6), (x + sway, y - h), (x + 0.7, y)]))
+            c.fill(tuple(shape), Linear(0, 88, 0, 103, ((0, top), (1, bottom))))
 
 
 SCENE_TYPES = {cls.name: cls for cls in (Ocean, Shore, Forest, Sky, Meadow, Savanna)}
@@ -2966,8 +6184,10 @@ def gdiplus():  # pragma: no cover - chỉ có trên Windows
     gp = ctypes.windll.gdiplus
     P, I, F, UI, W = ctypes.c_void_p, ctypes.c_int, ctypes.c_float, ctypes.c_uint, ctypes.c_wchar_p
     signatures = {
-        "GdiplusStartup": [P, P, P], "GdiplusShutdown": [P], "GdipCreatePath": [I, P], "GdipDeletePath": [P],
+        "GdiplusStartup": [P, P, P], "GdiplusShutdown": [P], "GdipCreatePath": [I, P],
+        "GdipCreatePath2": [P, P, I, I, P], "GdipDeletePath": [P],
         "GdipStartPathFigure": [P], "GdipClosePathFigure": [P], "GdipAddPathLine": [P, F, F, F, F],
+        "GdipAddPathLine2": [P, P, I], "GdipAddPathPolygon": [P, P, I],
         "GdipAddPathBezier": [P, F, F, F, F, F, F, F, F], "GdipAddPathEllipse": [P, F, F, F, F],
         "GdipAddPathArc": [P, F, F, F, F, F, F], "GdipFillPath": [P, P, P], "GdipDrawPath": [P, P, P],
         "GdipCreateSolidFill": [UI, P], "GdipCreateLineBrush": [P, P, UI, UI, I, P], "GdipSetLinePresetBlend": [P, P, P, I],
@@ -3017,8 +6237,7 @@ class Surface:  # pragma: no cover - chỉ có trên Windows
 
 
 class SpriteCache:  # pragma: no cover - chỉ có trên Windows
-    """Ảnh đệm của từng tư thế con vật (LRU), giới hạn theo dung lượng điểm ảnh. Xoá sạch khi đổi cảnh hay đổi
-    cỡ để id cũ không bị dùng nhầm."""
+    """Ảnh đệm tư thế theo cảnh (LRU), giới hạn theo dung lượng điểm ảnh."""
 
     def __init__(self, budget: int = 48 << 20):
         from collections import OrderedDict
@@ -3044,12 +6263,19 @@ class SpriteCache:  # pragma: no cover - chỉ có trên Windows
         self.items.clear()
         self.bytes = 0
 
+    def drop_scene(self, namespace):
+        for key in [key for key in self.items if key[0] == namespace]:
+            image = self.items.pop(key)
+            self.bytes -= image.width * image.height * 4
+            image.close()
+
 
 class GdipCanvas(Canvas):  # pragma: no cover - chỉ có trên Windows
     def __init__(self, gp, gfx):
         import ctypes
         self.ctypes, self.gp, self.g, self.states = ctypes, gp, gfx, []
         self.sprites: SpriteCache | None = None  # có thì con vật vẽ qua ảnh đệm
+        self.sprite_scene = None  # phân biệt ảnh đệm của hai cảnh khi hoà tan
         self.unit = 1.0  # điểm ảnh thiết bị trên một đơn vị cảnh
 
     def sprite(self, owner, key, painter, bounds, x, y, size=100.0, face=1.0, angle=0.0):
@@ -3062,7 +6288,7 @@ class GdipCanvas(Canvas):  # pragma: no cover - chỉ có trên Windows
         x0, y0, x1, y1 = bounds
         fast = not angle and abs(abs(face) - 1) < 1e-3
         mirror = fast and face < 0
-        full = (id(owner), key, self.fog, round(k, 3), mirror)
+        full = (self.sprite_scene, id(owner), key, self.fog, round(k, 3), mirror)
         image = self.sprites.get(full)
         if image is None:
             image = Surface(self.gp, max(1, math.ceil((x1 - x0) * k) + 2), max(1, math.ceil((y1 - y0) * k) + 2))
@@ -3108,13 +6334,64 @@ class GdipCanvas(Canvas):  # pragma: no cover - chỉ có trên Windows
 
     def path(self, shape):
         gp, ct = self.gp, self.ctypes
+        # Gửi các đường kín gồm đoạn thẳng và Bézier trong một lần.
+        values, types, count = [], bytearray(), 0
+        try:
+            for cmd in shape:
+                op = cmd[0]
+                if op == "M" and count == 0 and len(cmd) == 3:
+                    values.extend(cmd[1:3])
+                    types.append(0)  # PathPointTypeStart
+                    count = 1
+                elif op == "L" and count and len(cmd) == 3:
+                    values.extend(cmd[1:3])
+                    types.append(1)  # PathPointTypeLine
+                    count += 1
+                elif op == "C" and count and len(cmd) == 7:
+                    values.extend(cmd[1:7])
+                    types.extend((3, 3, 3))  # PathPointTypeBezier
+                    count += 3
+                elif op == "Z" and count >= 3:
+                    types[-1] |= 0x80  # PathPointTypeCloseSubpath
+                    count = 0
+                else:
+                    break
+            else:
+                if types and not count:
+                    points = array("f", values)
+                    if points.itemsize == ct.sizeof(ct.c_float):
+                        path = ct.c_void_p()
+                        coordinates = (ct.c_float * len(points)).from_buffer(points)
+                        point_types = (ct.c_ubyte * len(types)).from_buffer(types)
+                        status = gp.GdipCreatePath2(coordinates, point_types, len(types), 1, ct.byref(path))
+                        if status == 0:
+                            return path
+        except (OverflowError, TypeError, ValueError):
+            pass  # Giá trị không biểu diễn được: dùng đường dựng từng đoạn bên dưới.
         path = ct.c_void_p()
         gp.GdipCreatePath(1, ct.byref(path))  # FillModeWinding: các hình chồng nhau hợp lại
         x = y = 0.0
-        run = None  # các đoạn Bézier liền nhau gửi một lần (GdipAddPathBeziers) cho đỡ tốn lời gọi ctypes
-        for cmd in shape:
+        run = None  # các đoạn Bézier liên tiếp
+        lines = None  # các đoạn thẳng liên tiếp, gửi một lần qua GdipAddPathLine2
+        skip = 0
+        for index, cmd in enumerate(shape):
+            if index < skip:
+                continue
             op = cmd[0]
+            if op == "M" and not run and not lines:
+                end = index + 1
+                while end < len(shape) and shape[end][0] == "L":
+                    end += 1
+                if end < len(shape) and shape[end][0] == "Z" and end - index >= 3:
+                    points = [coordinate for part in shape[index:end] for coordinate in part[1:3]]
+                    gp.GdipAddPathPolygon(path, (ct.c_float * len(points))(*points), len(points) // 2)
+                    x, y = points[-2:]
+                    skip = end + 1
+                    continue
             if op == "C":
+                if lines:
+                    gp.GdipAddPathLine2(path, (ct.c_float * len(lines))(*lines), len(lines) // 2)
+                    lines = None
                 if run is None:
                     run = [x, y]
                 run.extend(cmd[1:7])
@@ -3123,11 +6400,17 @@ class GdipCanvas(Canvas):  # pragma: no cover - chỉ có trên Windows
             if run:
                 gp.GdipAddPathBeziers(path, (ct.c_float * len(run))(*run), len(run) // 2)
                 run = None
+            if op == "L":
+                if lines is None:
+                    lines = [x, y]
+                lines.extend(cmd[1:3])
+                x, y = cmd[1], cmd[2]
+                continue
+            if lines:
+                gp.GdipAddPathLine2(path, (ct.c_float * len(lines))(*lines), len(lines) // 2)
+                lines = None
             if op == "M":
                 gp.GdipStartPathFigure(path)
-                x, y = cmd[1], cmd[2]
-            elif op == "L":
-                gp.GdipAddPathLine(path, x, y, cmd[1], cmd[2])
                 x, y = cmd[1], cmd[2]
             elif op == "Z":
                 gp.GdipClosePathFigure(path)
@@ -3137,6 +6420,8 @@ class GdipCanvas(Canvas):  # pragma: no cover - chỉ có trên Windows
                 gp.GdipAddPathEllipse(path, cx - rx, cy - ry, rx * 2, ry * 2)
         if run:
             gp.GdipAddPathBeziers(path, (ct.c_float * len(run))(*run), len(run) // 2)
+        if lines:
+            gp.GdipAddPathLine2(path, (ct.c_float * len(lines))(*lines), len(lines) // 2)
         return path
 
     def brush(self, paint):
@@ -3258,6 +6543,21 @@ class Cutout:  # pragma: no cover - chỉ có trên Windows
         self.path = self.image = self.buffer = None
 
 
+def animation_delta(elapsed: float, render_time: float) -> float:
+    """Theo thời gian thực khi vẽ chậm; hạn chế bước nhảy sau khi luồng bị treo hoặc máy ngủ."""
+    elapsed = max(0.0, elapsed)
+    if elapsed > max(0.35, render_time + 0.25):
+        return min(elapsed, 0.1)
+    return min(elapsed, 1.0)
+
+
+def advance_scene(scene: Scene, dt: float) -> None:
+    """Chia khoảng thời gian dài thành các bước mô phỏng nhỏ, chỉ vẽ sau bước cuối."""
+    steps = max(1, math.ceil(dt / 0.1))
+    for _ in range(steps):
+        scene.update(dt / steps)
+
+
 class Stage:  # pragma: no cover - chỉ có trên Windows
     """Vẽ cảnh vào một Surface: nền tĩnh lưu đệm theo cảnh, chuyển cảnh hoà tan, khoét ô cho biểu tượng taskbar.
 
@@ -3292,7 +6592,7 @@ class Stage:  # pragma: no cover - chỉ có trên Windows
         layer = self.layers.pop(id(scene), None)
         if layer:
             layer.close()
-        self.sprites.clear()
+        self.sprites.drop_scene(id(scene))
 
     def layer(self, scene: Scene) -> Surface:
         if id(scene) not in self.layers:
@@ -3305,6 +6605,7 @@ class Stage:  # pragma: no cover - chỉ có trên Windows
 
     def paint_scene(self, target: Surface, scene: Scene, middle: Cutout | None, top: Cutout | None) -> None:
         canvas, k = target.canvas, target.height / 100
+        canvas.sprite_scene = id(scene)
         canvas.image(self.layer(scene))
         canvas.save()
         canvas.scale(k, k)
@@ -3324,7 +6625,7 @@ class Stage:  # pragma: no cover - chỉ có trên Windows
         """Một khung hình. `middle` khoét biểu tượng ứng dụng (con vật gần vẫn lướt qua trước), `top` cho khay và
         đồng hồ (luôn nằm trên mọi con vật)."""
         s, gp = self.surface, self.gp
-        self.current.update(dt)
+        advance_scene(self.current, dt)
         gp.GdipGraphicsClear(s.gfx, 0)
         if self.radius:
             frame = rounded_rect(0.5, 0.5, s.width - 1, s.height - 1, self.radius)
@@ -3334,7 +6635,7 @@ class Stage:  # pragma: no cover - chỉ có trên Windows
         s.canvas.clip(frame)
         self.paint_scene(s, self.current, middle, top)
         if self.previous:
-            self.previous.update(dt)
+            advance_scene(self.previous, dt)
             self.fade = min(1.0, self.fade + dt / FADE_SECONDS)
             if self.fade >= 1.0:
                 self.drop(self.previous)
@@ -3423,6 +6724,7 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
         from collections import OrderedDict
         self.cuts: OrderedDict = OrderedDict()  # ảnh của một cụm (bytes) -> kết quả cut_cluster, để khỏi tách lại
         self.scanned, self.checked, self.raised, self.last = -1e9, 0.0, 0.0, time.monotonic()
+        self.render_time = 0.0
         wndproc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
         self.proc = wndproc(self.on_message)
 
@@ -3602,8 +6904,9 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
 
     def tick(self) -> None:
         now = self.clock.monotonic()
-        dt, self.last = min(0.1, now - self.last), now
+        dt, self.last = animation_delta(now - self.last, self.render_time), now
         if not self.shown or self.stage is None:
+            self.render_time = 0.0
             return
         if now - self.checked > 1:
             self.checked = now
@@ -3612,6 +6915,7 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
                 self.paused = paused
                 self.u.ShowWindow(self.hwnd, 0 if paused else 4)
         if self.paused:
+            self.render_time = 0.0
             return
         if now - self.raised > 0.25:
             self.raised = now
@@ -3624,6 +6928,7 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
         blend = (ct.c_ubyte * 4)(0, 0, 255, 1)  # AC_SRC_OVER, alpha từng điểm ảnh
         self.u.UpdateLayeredWindow(self.hwnd, None, ct.byref((ct.c_long * 2)(x, y)), ct.byref((ct.c_long * 2)(width, height)),
                                    self.dc, ct.byref((ct.c_long * 2)(0, 0)), 0, blend, 2)
+        self.render_time = max(0.0, self.clock.monotonic() - now)
 
     def hide(self) -> None:
         if self.shown:
