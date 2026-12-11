@@ -4190,10 +4190,20 @@ class Ocean(Scene):
                    Linear(0, 0, 0, 100, ((0, (230, 250, 255, round(a))), (1, (230, 250, 255, 0)))))
         for _ in range(int(w / 260) + 1):
             x, r = rng.uniform(0, w), rng.uniform(5, 8)
-            c.oval(x, 90 - r * 0.4, r * 1.3, r, Radial(x - 2, 88 - r * 0.6, r * 1.6, r * 1.2, ((0, (226, 196, 120)), (1, (150, 120, 60)))))
-            for i in range(4):
-                c.stroke(blob([(x - r, 90 - i * 2), (x, 87 - i * 2.4 - r * 0.3), (x + r, 90 - i * 2)], closed=False),
-                         (120, 96, 50, 120), 0.8)
+            # Vỏ sò xòe từ bản lề sát cát, các gờ tỏa về mép cong.
+            y = 92
+            c.oval(x + r * 0.1, y + 0.8, r * 1.35, r * 0.28, (24, 36, 34, 85))
+            rim = [(x + math.cos(math.pi + math.pi * i / 12) * r * 1.2,
+                    y + math.sin(math.pi + math.pi * i / 12) * r * 1.12) for i in range(13)]
+            shell = [*rim, (x + r * 0.35, y + r * 0.12), (x - r * 0.35, y + r * 0.12)]
+            c.fill(blob(shell, tension=0.4), Radial(x - r * 0.3, y - r * 0.8, r * 1.6, r * 1.2,
+                                                   ((0, (240, 215, 153)), (0.6, (190, 158, 91)),
+                                                    (1, (111, 92, 55)))))
+            for i in range(1, 12):
+                edge = rim[i]
+                mid = (lerp(x, edge[0], 0.55), lerp(y, edge[1], 0.68))
+                c.stroke(blob([(x, y), mid, edge], closed=False), (105, 80, 45, 105), 0.55)
+            c.stroke(blob([rim[0], (x, y + r * 0.12), rim[-1]], closed=False), (245, 220, 166, 150), 0.6)
         for _ in range(int(w / 300) + 1):
             x, y, r = rng.uniform(0, w), rng.uniform(91, 96), rng.uniform(4, 7)
             angle = rng.uniform(0, TAU)
