@@ -71,6 +71,7 @@ Từ WSL, lệnh được chuyển cho `python.exe` của Windows (qua `wslpath 
 - `tests/test_widget.py`: màu, GHz, CPU/RAM, cấu hình và nạp module cảnh.
 - `tests/test_widget_nature.py`: lịch đổi cảnh, đo chỗ trống taskbar, hình học (Bézier, dải, động học chân), mô phỏng 60 giây mọi cảnh vẽ vào `Recorder` (lưu/khôi phục cân bằng, màu hợp lệ, khoá ảnh đệm băm được), hành vi từng loài, mọi loài thú × mọi dáng đi, mọi loài chim, và tách biểu tượng trên ảnh chụp tổng hợp (khoét lõi, mép mờ, bỏ ô sáng, chữ trắng thành xanh có quầng).
 - `tests/test_widget_install.py`: cài/gỡ, lối vào `python -m devqueue` và chuyển lệnh sang Windows.
+- `tests/test_nature_windows.py`: trên Windows, dùng GDI+ kiểm lỗ khoét lớp trên cùng qua cả sáu chuyển cảnh ở hai kích thước.
 - Độ phủ nhánh 100% của gói `devqueue` vẫn giữ; phần cần Windows thật (cửa sổ GDI+, registry, `ctypes`) đánh dấu `# pragma: no cover` và chỉ kiểm bằng tay.
 
 Chưa có: tooltip, sparkline.

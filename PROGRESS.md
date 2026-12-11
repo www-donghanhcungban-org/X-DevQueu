@@ -9,28 +9,27 @@
 ## Làm đẹp widget taskbar
 
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
+- Bờ biển có phản chiếu mặt trời lấp lánh; gộp vệt theo 8 mức sáng. Đo xen kẽ 1920×48 không mask: median trước 21,6–26,3 ms, sau 22,2–23,4 ms, p95 dao động 73–89/73–76 ms, chưa kết luận tốc độ; đã cài lại. Phản chiếu thay đổi theo thời gian; xem GDI+, gate 134 test (3 bỏ qua), coverage 100%, đã cài lại. Đo đơn 1920×48 không mask trước/sau median 24/26 ms, p95 50/87 ms; cần đo lại khi tải ổn định.
+- Đồng cỏ thêm hoa nhiều lớp có bóng, đã xem GDI+ và cài lại. Bỏ nhánh vẽ thú cũ không còn được gọi; coverage nhánh 100%, gate 133 test (3 bỏ qua Linux), test GDI+ Windows đạt; đã cài lại.
+- Rừng có đom đóm lập lòe, xem preview GDI+; gate 133 test (3 bỏ qua), đã cài lại. Đo đơn rừng 1920×48 không mask: trước/sau median 17,9/13,8 ms, p95 139/143 ms khi máy tải cao; cần đo lại.
+- Test Windows GDI+ mới kiểm lỗ khoét lớp trên trong sáu chuyển cảnh ở 900×48 và 1800×96; chạy Python Windows đạt, gate 132 test (3 bỏ qua trên Linux). Chưa thay thế kiểm tương tác taskbar thật.
+- Thêm sao biển có bóng và chuyển sắc trong nền biển tĩnh; xem preview GDI+, đã cài lại. Đo xen kẽ sứa trước/sau: median 37–38 ms, p95 102–106 ms khi máy tải cao; cần đo lại khi ổn định.
+- Sứa có xúc tu xếp quanh chuông theo chiều sâu, vẽ lớp trước/sau; đã xem bốn pha GDI+, kiểm vùng đệm 20 pha. Gate xanh 131 test (2 bỏ qua), đã cài lại; cần đo hiệu năng cảnh biển.
+- Bướm có thân, gân, đốm và râu phối cảnh, quay mượt theo hướng bay; xem GDI+ ba góc, hai nhịp, kiểm vùng đệm 13 góc. Gate xanh 130 test (2 bỏ qua), đã cài lại. Đo đơn thêm chi tiết đồng cỏ 1920×48 không mask: median 27,1/26,0 ms, p95 114/104 ms; máy tải cao, cần đo lại.
+- Đã cài và khởi động lại bản hiện tại, giữ config; checksum cảnh khớp, cửa sổ widget và thiên nhiên tồn tại, lớp thiên nhiên hiện tại 1536×48. Đã xem taskbar thảo nguyên thực tế ở 3840×120, biểu tượng và ô CPU/RAM hiện; chưa kiểm DPI khác.
+- Thu tiếp ảnh đệm ngang thú săn và lợn rừng: 7,58 xuống 7,30 MB ở 1920×48; p95 dao động, chưa chứng minh nhanh hơn. Kiểm nhiều tư thế, xem GDI+, gate 129 test (2 bỏ qua), đã cài lại.
+- Cáo, sói, gấu, lợn rừng, báo săn đã dùng 3D ở cả hai hướng; xem ảnh GDI+, kiểm giới hạn và cài lại. Sư tử đã có bờm 3D và dùng mô hình quay ở mọi hướng; xem GDI+, gate 129 test (2 bỏ qua), đã cài lại.
+- Voi, hươu cao cổ, cừu dùng 3D ở cả hai hướng ngang; gate xanh 128 test (2 bỏ qua), đã cài lại. Đo đơn thảo nguyên 1920×48, 180 khung không mask: trước 152/11,66/61 ms, 6,56 MB; sau 163/10,79/95 ms, 7,73 MB (đầu/median/p95, bộ đệm); cần đo lại và tối ưu các khung chậm.
+- Nhánh `feat/tiep-tuc-3d`: cua có mai 3D, chân theo chiều sâu, càng và xoay nhẹ. Cá ngựa 3D: đầu cùng camera và nối cổ, vạch theo hướng; đã xem ba góc GDI+, còn cách điệu. Dựng lệnh Recorder sau làm nóng: 0,11 ms/lần; chưa đo khung hình Windows. Gate xanh: 128 test, 2 bỏ qua. Đã xem GDI+ cảnh bờ biển và ba góc cua; còn cần kiểm trên taskbar Windows và tiếp tục các phần 3D bên dưới.
 - Đã chỉnh ô kính và thanh tải; thêm mô hình có phối cảnh cho nhiều loài, cây, rong, san hô và nấm. Thêm bọt biển, dừa và hoa rừng; đã cài và khởi động widget.
-- Cá heo và cá mập dùng mô hình 3D ở mọi hướng, với mõm cá heo, khe mang và chót vây cá mập; xem ảnh ba góc, kiểm giới hạn qua các pha bơi.
 - Cá đuối manta dùng thân và vây xoay cùng hệ chiếu ở cả hai hướng và góc trung gian; cánh chia hai đoạn, sắp xếp theo độ sâu. Xem ảnh GDI+ ba góc và hai pha vây, chưa đạt chất ảnh thật.
-- Gấu và lợn rừng có thân, đầu, bốn chân, đuôi và nanh/tai phù hợp loài khi quay; có lớp nền giảm đường hở ở các mặt thân, cổ và đầu của gấu, lợn rừng, cáo và sói. Đã xem ảnh GDI+ ba góc; hai tư thế nhìn ngang vẫn dùng cách vẽ cũ.
-- Sư tử và báo săn quay phối cảnh với đầu và đuôi riêng, đốm bám lưới và vệt mặt báo. Đã xem ảnh GDI+ ba góc và kiểm các dáng bước, chạy và cúi; hai tư thế nhìn ngang vẫn dùng hình cũ.
-- Hươu cao cổ quay với cổ ống thuôn theo trục, đầu, sừng, chân và hoa văn chiếu cùng góc; xem ảnh GDI+ ba góc và hai dáng, kiểm các dáng và giới hạn ảnh đệm. Hai tư thế nhìn ngang vẫn dùng hình cũ, hoa văn còn cách điệu.
-- Voi quay với thân, đầu, bốn chân, hai tai, ngà tùy chọn và vòi uốn dạng ống theo cùng camera. Đã xem ảnh GDI+ ba góc, hai dáng và kiểm giới hạn qua tư thế bước và cúi; hai tư thế nhìn ngang vẫn dùng hình cũ.
-- Cừu quay với thân, mặt tối, tai, chân và các cụm lông sáng tối theo góc nhìn; đã xem ảnh GDI+ ba góc và kiểm giới hạn qua các dáng. Hình vẫn cách điệu, hai tư thế nhìn ngang dùng hình cũ.
+- Sư tử và báo săn quay phối cảnh với đầu và đuôi riêng, đốm bám lưới và vệt mặt báo. Đã xem ảnh GDI+ ba góc và kiểm các dáng bước, chạy và cúi; hai hướng ngang đã chuyển sang 3D.
+- Hươu cao cổ quay với cổ ống thuôn theo trục, đầu, sừng, chân và hoa văn chiếu cùng góc; xem ảnh GDI+ ba góc và hai dáng, kiểm các dáng và giới hạn ảnh đệm. Hai hướng ngang đã chuyển sang 3D; hoa văn còn cách điệu.
+- Voi quay với thân, đầu, bốn chân, hai tai, ngà tùy chọn và vòi uốn dạng ống theo cùng camera. Đã xem ảnh GDI+ ba góc, hai dáng và kiểm giới hạn qua tư thế bước và cúi; hai hướng ngang đã chuyển sang 3D.
+- Cừu quay với thân, mặt tối, tai, chân và các cụm lông sáng tối theo góc nhìn; đã xem ảnh GDI+ ba góc và kiểm giới hạn qua các dáng. Hình vẫn cách điệu; hai hướng ngang đã dùng 3D.
 - Thỏ và sóc dùng một mô hình thân, cổ, tai, bốn chân và đuôi ở mọi góc; thêm mặt trong tai thỏ, dùng chung ảnh đệm cho các con cùng màu và tầng xa. Đã xem ảnh GDI+ ba góc và kiểm giới hạn khi nghỉ, nhảy; hình còn cách điệu.
-- Mây động được sắp các cụm theo chiều sâu, chiếu phối cảnh và thêm sáng/tối riêng; ảnh GDI+ vẫn mang nét minh họa, chưa chân thật như mây thật. Kiểm tra ảnh đệm theo màu sáng/tối và giới hạn trên nhiều cảnh.
-- Cá riêng lẻ dùng lưới 3D ở mọi góc, thêm vây ngực, vây bụng, đuôi theo loài và mõm cá đuôi gai vàng; đàn cá mòi dùng lưới ít mặt ở mọi góc. Đã xem ảnh ba góc và kiểm giới hạn suốt chu kỳ quẫy.
-- Chim bay dùng mô hình phối cảnh ở mọi hướng, có gốc cánh sát ngực, đuôi theo loài, chân cò, mỏ và các dấu màu chính. Đã xem đại bàng, bồ nông, cò ba góc; kiểm vị trí vai và giới hạn sprite qua các dáng.
-- Rùa biển dùng một mô hình ở mọi hướng, với đường ráp mai theo bề mặt cong; đã xem ba góc, hai pha vây và kiểm giới hạn sprite.
-- Chim dẽ và mòng biển đi bộ dùng cùng mô hình ở mọi hướng, có hai chân và ngón; đã xem ba góc và kiểm các tư thế chạy, mổ.
-- Ngựa, ngựa vằn, hươu và linh dương dùng mô hình phối cảnh ở mọi hướng; giữ bờm, sọc, gạc/sừng. Đã xem ảnh ba góc; các nét sọc chân gộp cho ảnh thử giống pixel trước đó.
 - Kiểm tra: gate xanh, 126 test đạt, 2 test Windows bị bỏ qua; coverage nhánh 100%; lint cục bộ thiếu ruff. Đã xem preview sáu cảnh và nhiều góc các loài, kiểm giới hạn sprite; Computer Use lỗi native pipe nên chưa quan sát trực tiếp trên taskbar.
-- Python Windows chạy riêng 83 test cảnh đều đạt. Chạy toàn bộ test bằng Python Windows trước đó có 11 lỗi ở bộ test dọn nhánh vì script shell trong bản sao thử nghiệm có CRLF; cùng bộ test chạy qua Bash trong gate thì đạt. Không sửa script dọn nhánh ngoài phạm vi thay đổi cảnh.
-- Hiệu năng: các phép đo đơn 3840×120 không mask; rừng sau tối ưu thỏ/sóc 198/15/45 ms, trời sau đổi mây 143/17/68 ms, biển sau đổi cá 402/45/94 ms (khung đầu/median/p95). Biển trước đổi cá 377/40/96 ms. Cần đo lại khi máy ổn định và kiểm mask/chuyển cảnh; lịch sử số đo khác có trong Git.
-- Thu vùng ảnh đệm thú móng guốc ở góc ngang: kiểm giới hạn qua các dáng và ảnh GDI+ kích thước taskbar giống pixel; một lượt đo 1920×48 không mask giảm bộ nhớ đệm từ 5,20 MB xuống 4,59 MB, thời gian chưa cải thiện rõ khi máy tải cao.
-- Đo trời trước/sau chuyển chim bay, tối ưu vùng đệm và chia sẻ ảnh: 171/17/77 ms và 159/26/74 ms cùng điều kiện; median tăng, p95 gần tương đương. Phép đo đơn không gồm mask.
-- Thu hẹp ảnh đệm chim ở hai góc ngang và gộp nét lông: ảnh thử GDI+ của đại bàng, bồ nông, cò không khác pixel; kiểm 16 pha, 5 mức liệng, 2 góc nhìn và 2 hướng. Một lượt đo trời trước/sau 154/26/90 ms và 183/22/62 ms (khung đầu/median/p95), không mask; kết quả phụ thuộc tải máy.
-- Còn mở: thú lớn vẫn dùng hình cũ ở hai hướng nhìn ngang; các loài khác vẫn quay bằng co ngang/lật, nhiều bộ phận và nền còn vector 2D, hình còn cách điệu. Cần tiếp tục chuyển đổi, tăng độ chân thật, xem preview kích thước taskbar thật và kiểm widget ở các mức DPI, nền và cảnh khác nhau.
+- Còn mở: các loài đã chuyển vẫn còn cách điệu; các loài khác vẫn quay bằng co ngang/lật, nhiều bộ phận và nền còn vector 2D, hình còn cách điệu. Cần tiếp tục chuyển đổi, tăng độ chân thật, xem preview kích thước taskbar thật và kiểm widget ở các mức DPI, nền và cảnh khác nhau.
 
 Mục tiêu: repo chỉ giữ widget taskbar Windows (theo yêu cầu "xoá hết, chỉ giữ lại widget").
 

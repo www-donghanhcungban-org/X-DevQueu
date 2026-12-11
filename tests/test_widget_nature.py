@@ -436,6 +436,25 @@ class CreatureBehaviourTest(unittest.TestCase):
         self.assertLess(jelly.drift, 0)
         self.assertLessEqual(jelly.x, scene.w + 19)
 
+    def test_jelly_tentacles_fit_sprite_during_pulse(self):
+        jelly = nature.Jelly(self.scene("ocean"), 0.5, 30)
+        for step in range(20):
+            canvas = nature.Recorder()
+            jelly.paint(canvas, step * math.tau / 20)
+            self.assertEqual(canvas.depth, 0)
+            for op in canvas.ops:
+                if op[0] not in ("fill", "stroke"):
+                    continue
+                margin = op[3] / 2 if op[0] == "stroke" else 0
+                for cmd in op[1]:
+                    if cmd[0] == "E":
+                        _, x, y, rx, ry = cmd
+                        points = ((x - rx, y - ry), (x + rx, y + ry))
+                    else:
+                        points = zip(cmd[1::2], cmd[2::2])
+                    for x, y in points:
+                        self.assertTrue(-46 + margin < x < 46 - margin and -36 + margin < y < 112 - margin)
+
     def test_hopper_rests_between_hops(self):
         scene = self.scene("forest")
         rabbit = nature.Hopper(scene, 0.0, 15, 90, 20, ((150, 120, 92), (230, 220, 206), (40, 30, 30)))
@@ -491,6 +510,56 @@ class CreatureBehaviourTest(unittest.TestCase):
         fly.x, fly.vx = -11, -5
         fly.update(0.01, scene)
         self.assertGreater(fly.x, scene.w)
+
+    def test_butterfly_turns_and_wings_fit_sprite(self):
+        fly = nature.Butterfly(self.scene("meadow"), 0, 20, 40, 60)
+        for face in (-1, 0, 1):
+            fly.face = face
+            canvas = Sprites()
+            fly.draw(canvas)
+            self.assertEqual(canvas.sprites[0][1][-1], round((1 - face) * 6))
+        for turn in range(13):
+            for phase in (0, math.pi / 2, math.pi, 3 * math.pi / 2):
+                canvas = nature.Recorder()
+                fly.paint(canvas, phase, turn * math.pi / 12)
+                self.assertEqual(canvas.depth, 0)
+                for op in canvas.ops:
+                    if op[0] not in ("fill", "stroke"):
+                        continue
+                    margin = op[3] / 2 if op[0] == "stroke" else 0
+                    for cmd in op[1]:
+                        for x, y in zip(cmd[1::2], cmd[2::2]):
+                            self.assertTrue(-90 + margin < x < 90 - margin and -90 + margin < y < 35 - margin)
+
+    def test_shore_reflections_follow_sun_and_change_over_time(self):
+        shore = self.scene("shore")
+        rng = random.Random(shore.seed + 1)
+        self.assertEqual(shore.sun_x, rng.uniform(shore.w * 0.2, shore.w * 0.8))
+        shore.clouds, shore.sparkles = [], []
+        shore.reflections = [(0, 50, 0), (0.5, 52, 0)]
+        first, second = nature.Recorder(), nature.Recorder()
+        shore.t = 0
+        shore.behind(first)
+        shore.t = math.pi / 3
+        shore.behind(second)
+        reflections = [op for op in second.ops if op[0] == "fill" and op[1][0][0] == "E"]
+        self.assertEqual(len(reflections), 1)
+        self.assertEqual(len(reflections[0][1]), 2)
+        self.assertAlmostEqual(reflections[0][1][0][1], shore.sun_x)
+        self.assertNotEqual(first.ops, second.ops)
+
+    def test_forest_fireflies_blink_without_changing_positions(self):
+        forest = self.scene("forest")
+        forest.shafts = []
+        forest.fireflies = [(100, 50, 0, 1)]
+        dark, bright = nature.Recorder(), nature.Recorder()
+        forest.t = 0
+        forest.behind(dark)
+        forest.t = math.pi / 2
+        forest.behind(bright)
+        self.assertEqual(dark.ops, [])
+        self.assertEqual(len([op for op in bright.ops if op[0] == "fill"]), 2)
+        self.assertEqual(forest.fireflies, [(100, 50, 0, 1)])
 
     def test_particles_recycle(self):
         ocean = self.scene("ocean")
@@ -669,6 +738,44 @@ class RigTest(unittest.TestCase):
 
 
 class BeastTest(unittest.TestCase):
+    def test_seahorse_turns_fit_sprite(self):
+        for turn in range(13):
+            for phase in (0, math.pi / 2):
+                c = nature.Recorder()
+                nature.draw_seahorse(c, phase, (236, 170, 60), turn * math.pi / 12)
+                self.assertEqual(c.depth, 0)
+                for op in c.ops:
+                    if op[0] not in ("fill", "stroke"):
+                        continue
+                    for cmd in op[1]:
+                        if cmd[0] == "E":
+                            _, x, y, rx, ry = cmd
+                            points = ((x - rx, y - ry), (x + rx, y + ry))
+                        else:
+                            points = zip(cmd[1::2], cmd[2::2])
+                        for x, y in points:
+                            self.assertTrue(-36 < x < 36 and -65 < y < 35, (turn, phase, x, y))
+
+    def test_crab_depth_and_sprite_bounds(self):
+        self.assertNotEqual(nature.crab_shell(0), nature.crab_shell(math.pi / 9))
+        for step in (0, 0.25, 0.5, 0.75):
+            for wave in (0, 1):
+                for yaw in (-math.pi / 9, 0, math.pi / 9):
+                    c = nature.Recorder()
+                    nature.draw_crab(c, step, wave, yaw)
+                    self.assertEqual(c.depth, 0)
+                    for op in c.ops:
+                        if op[0] not in ("fill", "stroke"):
+                            continue
+                        for cmd in op[1]:
+                            if cmd[0] == "E":
+                                _, x, y, rx, ry = cmd
+                                points = ((x - rx, y - ry), (x + rx, y + ry))
+                            else:
+                                points = zip(cmd[1::2], cmd[2::2])
+                            for x, y in points:
+                                self.assertTrue(-70 < x < 70 and -90 < y < 12, (step, wave, yaw, x, y))
+
     def test_hoppers_turn_with_limbs_and_fit_sprite(self):
         scene = nature.make_scene("forest", 1000, 3)
         colors = ((166, 130, 96), (234, 220, 200), (28, 22, 18))
@@ -704,14 +811,15 @@ class BeastTest(unittest.TestCase):
     def test_elephant_turn_preserves_trunk_tusks_and_fits_sprite(self):
         scene = nature.make_scene("savanna", 1000, 3)
         animal = nature.Beast(scene, "elephant", 0, 40, 95)
-        animal.face = 0
-        captured = Sprites()
-        animal.draw(captured)
-        self.assertEqual(captured.sprites[0][1][-1], 6)
+        for face in (-1, 0, 1):
+            animal.face = face
+            captured = Sprites()
+            animal.draw(captured)
+            self.assertEqual(captured.sprites[0][1][-1], round((1 - face) * 6))
         sp = animal.sp
         for gait in sp["speeds"]:
             for phase, graze in ((0, 0), (0.25, 0.5), (0.5, 1), (0.75, 0)):
-                for yaw in (math.pi / 12, math.pi / 2, 11 * math.pi / 12):
+                for yaw in (0, math.pi / 12, math.pi / 2, 11 * math.pi / 12, math.pi):
                     with self.subTest(gait=gait, phase=phase, graze=graze, yaw=yaw):
                         pose = nature.beast_pose(sp, gait, phase, graze)
                         c = nature.Recorder()
@@ -720,7 +828,7 @@ class BeastTest(unittest.TestCase):
                         nature.draw_turning_elephant(no_tusks, sp, pose, {"tusks": False}, yaw)
                         self.assertGreater(len(c.ops), len(no_tusks.ops))
                         self.assertEqual(c.depth, 0)
-                        left, top, right, bottom = nature.turning_beast_bounds(sp)
+                        left, top, right, bottom = nature.turning_beast_bounds(sp, round(yaw * 12 / math.pi))
                         for op in c.ops:
                             if op[0] not in ("fill", "stroke"):
                                 continue
@@ -764,7 +872,7 @@ class BeastTest(unittest.TestCase):
         scene = nature.make_scene("meadow", 1000, 3)
         for kind in ("horse", "zebra", "deer", "gazelle", "giraffe", "sheep"):
             animal = nature.Beast(scene, kind, 0, 40, 95)
-            faces = (-1, 0, 1) if kind in ("horse", "zebra", "deer", "gazelle") else (0,)
+            faces = (-1, 0, 1)
             for face in faces:
                 animal.face = face
                 c = Sprites()
@@ -826,19 +934,20 @@ class BeastTest(unittest.TestCase):
         scene = nature.make_scene("forest", 1000, 3)
         for kind in ("fox", "wolf", "bear", "boar", "lion", "cheetah"):
             animal = nature.Beast(scene, kind, 0, 40, 95)
-            animal.face = 0
-            captured = Sprites()
-            animal.draw(captured)
-            self.assertEqual(captured.sprites[0][1][-1], 6)
+            for face in (-1, 0, 1):
+                animal.face = face
+                captured = Sprites()
+                animal.draw(captured)
+                self.assertEqual(captured.sprites[0][1][-1], round((1 - face) * 6))
             sp = animal.sp
             for gait in sp["speeds"]:
                 for phase, graze in ((0, 0), (0.25, 0.5), (0.5, 1), (0.75, 0)):
-                    for yaw in (math.pi / 12, math.pi / 2, 11 * math.pi / 12):
+                    for yaw in (0, math.pi / 12, math.pi / 2, 11 * math.pi / 12, math.pi):
                         with self.subTest(kind=kind, gait=gait, phase=phase, graze=graze, yaw=yaw):
                             c = nature.Recorder()
                             nature.draw_turning_stocky(c, sp, nature.beast_pose(sp, gait, phase, graze), None, yaw)
                             self.assertEqual(c.depth, 0)
-                            left, top, right, bottom = nature.turning_beast_bounds(sp)
+                            left, top, right, bottom = nature.turning_beast_bounds(sp, round(yaw * 12 / math.pi))
                             for op in c.ops:
                                 if op[0] not in ("fill", "stroke"):
                                     continue
@@ -853,6 +962,16 @@ class BeastTest(unittest.TestCase):
                                         self.assertLess(x, right)
                                         self.assertGreater(y, top)
                                         self.assertLess(y, bottom)
+
+    def test_lion_mane_follows_turn_and_coat_color(self):
+        sp = nature.BEASTS["lion"]
+        pose = nature.beast_pose(sp, "walk", 0.25, 0.5)
+        for yaw in (0, math.pi / 2, math.pi):
+            dark, light = nature.Recorder(), nature.Recorder()
+            nature.draw_turning_stocky(dark, sp, pose, {"mane": (40, 25, 15)}, yaw)
+            nature.draw_turning_stocky(light, sp, pose, {"mane": (170, 120, 70)}, yaw)
+            self.assertNotEqual(dark.ops, light.ops)
+            self.assertEqual(dark.depth, 0)
 
     def setUp(self):
         self.scene = nature.make_scene("meadow", 1000, 3)

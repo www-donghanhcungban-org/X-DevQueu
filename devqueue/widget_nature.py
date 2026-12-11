@@ -1055,10 +1055,16 @@ class Jelly(Creature):
     def paint(self, c, phase):
         pulse = 0.5 + 0.5 * math.sin(phase)
         bw, bh = 30 * (1 + 0.14 * pulse), 26 * (1 - 0.12 * pulse)
-        for i in range(7):
-            x0 = lerp(-bw * 0.85, bw * 0.85, i / 6)
-            pts = [(x0 + 5 * math.sin(phase - j * 0.7 + i) * j / 6, 3 + j * 15) for j in range(7)]
-            c.stroke(blob(pts, closed=False), fade(self.color, 80), 1.3)
+        def tentacle(i):
+            angle = TAU * i / 10
+            x0, z0 = bw * 0.76 * math.cos(angle), bw * 0.50 * math.sin(angle)
+            pts = [fish_project((x0 + 5 * math.sin(phase - j * 0.7 + i) * j / 6,
+                                 3 + j * 15, z0 + 3 * math.sin(phase * 0.7 + j * 0.4 + i) * j / 6))
+                   for j in range(7)]
+            c.stroke(blob(pts, closed=False), fade(self.color, 100 if z0 >= 0 else 65), 1.3)
+
+        for i in range(6, 10):
+            tentacle(i)
         for i in (-1, 0, 1):
             pts = [(i * 8 + 7 * math.sin(phase - j * 0.8 + i) * j / 4, 2 + j * 11) for j in range(5)]
             c.fill(ribbon(pts, [6, 7, 6, 4, 1.5]), fade(shade(self.color, -0.1), 120))
@@ -1072,6 +1078,8 @@ class Jelly(Creature):
             c.oval(lerp(-bw * 0.45, bw * 0.45, i / 3), -bh * 0.35, bw * 0.13, bh * 0.16, fade(shade(self.color, -0.35), 90))
         c.stroke(blob([(-bw * 0.8, -bh * 0.6), (0, -bh * 0.98), (bw * 0.8, -bh * 0.6)], closed=False),
                  (255, 255, 255, 110), 1.6)
+        for i in range(6):
+            tentacle(i)
 
 
 # ---------------------------------------------------------------- cá heo, cá mập, cá đuối, cá ngựa
@@ -1159,28 +1167,65 @@ def draw_turning_swimmer(c: Canvas, kind: str, phase: float, yaw: float) -> None
                 c.stroke(blob([fish_project(fish_turn_point(p, yaw)) for p in mouth], closed=False), (40, 46, 52, 170), 0.8)
 
 
-def draw_seahorse(c: Canvas, phase: float, color: tuple) -> None:
-    """Cá ngựa đứng thẳng (gốc ở bụng), mõm ống, đuôi cuộn; vây lưng rung rất nhanh."""
+def draw_seahorse(c: Canvas, phase: float, color: tuple, yaw: float = 0.0) -> None:
+    """Cá ngựa có thân và mõm dạng ống, cùng quay với vây và mắt."""
     dark = shade(color, -0.35)
-    spine = [(4, -38), (8, -28), (9, -16), (6, -4), (0, 6), (-2, 15), (2, 22), (8, 24), (10, 18), (6, 15)]
+    spine = ((4, -42, 0), (8, -28, 0), (9, -16, 0), (6, -4, 0), (0, 6, 0),
+             (-2, 15, 0), (2, 22, 0), (8, 24, 0), (10, 18, 0), (6, 15, 0))
     widths = (10, 14, 16, 15, 11, 8, 6, 4.5, 3.4, 1.6)
-    c.fill(ribbon(spine, widths), Linear(-6, 0, 14, 0, ((0, dark), (0.6, color),
-                                                                                         (1, shade(color, 0.3)))))
-    for face, light in tube_mesh(tuple(spine), widths):
-        c.fill(face, shade(color, light - 1))
-    for i in range(1, 8):
-        x, y = spine[i]
-        c.stroke(poly([(x - 6 + i * 0.5, y - 1), (x + 6 - i * 0.6, y + 1)], False), fade(dark, 140), 0.7)
+
+    def point(x, y, z=0):
+        return bird_camera(x, -y, z, yaw, 7)[:2]
+
+    def tube(points, sizes, tint):
+        mesh = turning_trunk_mesh(points, sizes, yaw)
+        c.fill(tuple(cmd for part, _ in mesh for cmd in part), shade(tint, -0.25))
+        for part, light in mesh:
+            c.fill(part, shade(tint, light - 0.35))
+
     flutter = 0.6 + 0.4 * math.sin(phase * 3)
-    c.fill(blob([(-2, -18), (-2 - 7 * flutter, -14), (-2 - 8 * flutter, -6), (-1, -4)]), fade(shade(color, 0.4), 170))
-    c.fill(ribbon([(6, -44), (16, -45), (25, -44)], [6, 3.6, 3.4]), color)
-    head = ellipse(5, -44, 7, 6.5)
-    c.fill(head, Linear(5, -50, 5, -38, ((0, shade(color, 0.2)), (1, color))))
-    paint_volume(c, head, color, 6.5, 0, x=5, y=-44, width=14 / 84)
+    c.fill(blob([point(-2, -18), point(-2 - 7 * flutter, -14, -2),
+                 point(-2 - 8 * flutter, -6, -2), point(-1, -4)]), fade(shade(color, 0.4), 170))
+    tube(spine, widths, color)
+    tube(((6, -44, 0), (16, -45, 0), (25, -44, 0)), (6, 4, 3.4), color)
+    for part, light in seahorse_head(yaw):
+        c.fill(part, shade(color, light - 1))
     for dx in (-2, 1, 4):
-        c.fill(poly([(dx, -49), (dx + 1, -54), (dx + 2, -49)]), dark)
-    eye(c, 7, -45, 1.4)
-    c.fill(blob([(9, -36), (5, -32), (8, -30)]), fade(shade(color, 0.4), 170))
+        c.fill(poly([point(dx, -49), point(dx + 1, -54), point(dx + 2, -49)]), dark)
+    for side in (-1, 1):
+        if side * math.cos(yaw) >= -0.15:
+            x, y = point(7, -45, side * 5.5)
+            eye(c, x, y, 1.4)
+    side = 1 if math.cos(yaw) >= 0 else -1
+    for i in range(1, 8):
+        x, y, _ = spine[i]
+        radius = widths[i] * 0.5
+        c.stroke(poly([point(x - radius * 0.55, y - 1, side * radius * 0.7),
+                       point(x + radius * 0.55, y + 1, side * radius * 0.7)], False), fade(dark, 140), 0.7)
+
+
+@lru_cache(maxsize=16)
+def seahorse_head(yaw: float) -> tuple:
+    """Đầu elipsoid dùng cùng camera với thân để không hở cổ khi đổi góc."""
+    rings, sides = 12, 16
+    rows = []
+    for i in range(rings + 1):
+        t = math.pi * i / rings
+        profile = max(0.01, math.sin(t))
+        rows.append([bird_camera(5 - 7 * math.cos(t), 44 - 6.5 * profile * math.sin(TAU * j / sides),
+                                 6 * profile * math.cos(TAU * j / sides), yaw, 7)
+                     for j in range(sides)])
+    groups = {}
+    for i in range(rings):
+        for j in range(sides):
+            points = (rows[i][j], rows[i + 1][j], rows[i + 1][(j + 1) % sides], rows[i][(j + 1) % sides])
+            area = ((points[1][0] - points[0][0]) * (points[3][1] - points[0][1]) -
+                    (points[1][1] - points[0][1]) * (points[3][0] - points[0][0]))
+            if area >= 0:
+                continue
+            light = round((0.78 - 0.2 * math.sin(TAU * (j + 0.5) / sides)) * 8) / 8
+            groups.setdefault(light, []).extend(poly([p[:2] for p in points]))
+    return tuple((tuple(shape), light) for light, shape in groups.items())
 
 
 @lru_cache(maxsize=288)
@@ -1314,8 +1359,10 @@ class Seahorse(Creature):
 
     def draw(self, c):
         q = quant(self.t * 9, 8)
-        c.sprite(self, q, lambda k: draw_seahorse(k, q * TAU / 8, self.color), (-16, -58, 30, 28), self.x, self.y,
-                 self.size, self.face, 6 * math.sin(self.t * 0.4 + self.seed))
+        turn = round((1 - self.face) * 6 + 2 * math.sin(self.t * 0.3 + self.seed))
+        turn = max(0, min(12, turn))
+        c.sprite(self, (q, turn), lambda k: draw_seahorse(k, q * TAU / 8, self.color, turn * math.pi / 12),
+                 (-36, -65, 36, 35), self.x, self.y, self.size, 1.0, 6 * math.sin(self.t * 0.4 + self.seed))
 
 
 # ---------------------------------------------------------------- chim bay
@@ -1849,12 +1896,14 @@ class Butterfly(Creature):
         self.x, self.y = rng.uniform(0, scene.w), rng.uniform(ylo, yhi)
         self.vx, self.vy = rng.uniform(-14, 14), 0.0
         self.phase, self.t, self.rng = rng.uniform(0, TAU), rng.uniform(0, 50), rng
+        self.face = 1.0 if self.vx >= 0 else -1.0
         self.color, self.edge = rng.choice(self.KINDS)
 
     def update(self, dt, scene):
         self.t += dt
         self.phase += dt * 28
         self.vx = clamp(self.vx + self.rng.uniform(-30, 30) * dt, -18, 18)
+        self.face += clamp((1.0 if self.vx >= 0 else -1.0) - self.face, -dt * 3, dt * 3)
         self.vy = clamp(self.vy + self.rng.uniform(-60, 60) * dt, -14, 14)
         if not self.ylo < self.y < self.yhi:
             self.vy = -abs(self.vy) if self.y > self.yhi else abs(self.vy)
@@ -1867,21 +1916,45 @@ class Butterfly(Creature):
 
     def draw(self, c):
         q = quant(self.phase, 10)
-        c.sprite(self, q, lambda k: self.paint(k, q * TAU / 10), (-50, -80, 65, 20), self.x, self.y,
-                 self.size, 1.0 if self.vx >= 0 else -1.0)
+        turn = round((1 - clamp(self.face, -1, 1)) * 6)
+        c.sprite(self, (q, turn), lambda k: self.paint(k, q * TAU / 10, turn * math.pi / 12),
+                 (-90, -90, 90, 35), self.x, self.y, self.size)
 
-    def paint(self, c, phase):
-        for far in (True, False):
-            side = -1 if far else 1
+    def paint(self, c, phase, yaw=0.0):
+        def project(x, y, z=0):
+            return bird_camera(x, -y, z, yaw, 10)[:2]
+
+        def wing(points, angle, side, closed=True):
+            return blob([project(x, y * math.cos(angle), -y * math.sin(angle) * side) for x, y in points], closed=closed)
+
+        def draw_wing(side, far):
             angle = 0.72 + 0.68 * math.cos(phase)
             color = shade(self.color, -0.3) if far else self.color
-            ox = 6 if far else 0
-            fore = butterfly_wing(((ox, 0), (ox + 10, -26), (ox + 34, -46), (ox + 18, -54), (ox - 6, -36), (ox - 4, -8)), angle, side)
-            hind = butterfly_wing(((ox - 2, 0), (ox - 12, -18), (ox - 30, -30), (ox - 26, -14), (ox - 12, -2)), angle, side)
-            for wing in (hind, fore):
-                c.fill(wing, Linear(ox, 0, ox, -50, ((0, shade(color, -0.2)), (0.6, color), (1, self.edge))))
-                c.stroke(wing, self.edge, 3.0)
-        c.fill(ribbon([(28, -2), (10, 0), (-24, 2)], [9, 10, 5]), (40, 30, 20))
+            fore = wing(((0, 0), (10, -26), (34, -46), (18, -54), (-6, -36), (-4, -8)), angle, side)
+            hind = wing(((-2, 0), (-12, -18), (-30, -30), (-26, -14), (-12, -2)), angle, side)
+            for shape in (hind, fore):
+                c.fill(shape, Linear(0, 0, 0, -50, ((0, shade(color, -0.2)), (0.6, color), (1, self.edge))))
+                c.stroke(shape, self.edge, 3.0)
+            # Gân và đốm nằm trong mặt cánh, cùng gập và quay với phần cánh bên dưới.
+            for tip in ((8, -34), (19, -39), (-18, -19)):
+                c.stroke(wing(((0, -2), (tip[0] * 0.5, tip[1] * 0.55), tip), angle, side, closed=False),
+                         fade(self.edge, 150 if far else 190), 0.8)
+            for x, y, radius in ((14, -36, 2.3), (20, -40, 1.8), (-18, -19, 1.7)):
+                spot = tuple((x + radius * math.cos(TAU * i / 8), y + radius * math.sin(TAU * i / 8))
+                             for i in range(8))
+                c.fill(wing(spot, angle, side), fade(shade(color, 0.75), 180 if far else 230))
+
+        far = -1 if math.cos(yaw) >= 0 else 1
+        draw_wing(far, True)
+        body = ((-24, 2, 0), (10, 0, 0), (28, -2, 0))
+        mesh = turning_trunk_mesh(body, (5, 10, 9), yaw)
+        c.fill(tuple(cmd for shape, _ in mesh for cmd in shape), (40, 30, 20))
+        for shape, light in mesh:
+            c.fill(shape, shade((40, 30, 20), light - 0.25))
+        draw_wing(-far, False)
+        for side in (-1, 1):
+            antenna = [project(*p) for p in ((25, -3, side * 2), (30, -9, side * 5), (34, -10, side * 8))]
+            c.stroke(blob(antenna, closed=False), (40, 30, 20), 0.9)
 
 
 # ---------------------------------------------------------------- thú bốn chân: khung xương và dáng đi
@@ -2423,6 +2496,14 @@ def turning_beast_bounds(sp: dict, turn: int | None = None) -> tuple:
     if turn in (0, 12) and sp["kind"] in ("horse", "zebra", "deer", "gazelle"):
         reach = max(abs(left), abs(right)) * 1.25 + 10
         return (-reach, top * 1.05 - 10, reach, max(20, bottom + 10))
+    if turn in (0, 12) and sp["kind"] in ("elephant", "giraffe", "sheep"):
+        # Hươu cao cổ có cổ và đuôi vươn xa hơn khi cúi; giữ chiều ngang dự phòng như góc quay.
+        if sp["kind"] != "giraffe":
+            reach = max(abs(left), abs(right)) * 1.05 + 5
+        return (-reach, top - 10, reach, max(20, bottom + 10))
+    if turn in (0, 12) and sp["kind"] in ("fox", "wolf", "bear", "boar", "lion", "cheetah"):
+        reach = max(abs(left), abs(right)) * 1.15 + 10
+        return (-reach, top - 10, reach, max(20, bottom + 10))
     return (-reach, top * 1.3 - 20, reach, max(30, bottom + 20))
 
 
@@ -2784,6 +2865,18 @@ def draw_turning_stocky(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw:
     def head_point(p):
         dx, dy = rot((p[0] * hd["scale"], p[1] * hd["scale"]), head_angle)
         return poll[0] + dx, poll[1] + dy
+
+    if kind == "lion":
+        # Bờm ôm gáy và ngực, xoay cùng đầu; mép lượn gợi từng lọn lông.
+        mane = tuple(head_point(p) for p in ((-12, -8), (-11, -16), (-6, -19), (0, -18), (5, -15),
+                                             (9, -11), (10, -5), (8, 5), (6, 12), (2, 16),
+                                             (-4, 18), (-7, 15), (-12, 14), (-14, 8), (-16, 4),
+                                             (-15, -2)))
+        mane_mesh = turning_beast_mesh(mane, yaw, "")
+        mane_color = col.get("mane", shade(col["back"], -0.4))
+        c.fill(tuple(cmd for shape, _, _ in mane_mesh for cmd in shape), mane_color)
+        for shape, band, _ in mane_mesh:
+            c.fill(shape, shade(mane_color, (band - 0.5) * 0.35))
 
     outlines = {
         "bear": ((0, -6), (8, -8), (15, -7), (20, -4), (27, -2), (28, 3), (23, 7), (16, 8), (8, 12), (0, 10), (-3, 3)),
@@ -3314,23 +3407,17 @@ class Beast(Mover):
         gait, q, prev, blend, graze = key = self.frame()
         steps = GAITS[gait]["steps"]
         turn = round((1 - clamp(self.face, -1, 1)) * 6)
-        if self.sp["kind"] in ("horse", "zebra", "deer", "gazelle") or 0 < turn < 12:
-            c.sprite(self.look, (*key, turn), lambda k: self.paint(k, gait, prev, q / steps, blend, graze,
-                                                                   turn * math.pi / 12),
-                     turning_beast_bounds(self.sp, turn), self.x, self.y, self.size)
-        else:
-            c.sprite(self.look, key, lambda k: self.paint(k, gait, prev, q / steps, blend, graze),
-                     self.sp["bounds"], self.x, self.y, self.size, self.face)
+        c.sprite(self.look, (*key, turn), lambda k: self.paint(k, gait, prev, q / steps, blend, graze,
+                                                               turn * math.pi / 12),
+                 turning_beast_bounds(self.sp, turn), self.x, self.y, self.size)
 
     def paint(self, c: Canvas, gait: str, prev: str, phase: float, blend: float, graze: float,
-              yaw: float | None = None) -> None:
+              yaw: float) -> None:
         shadow(c, 0, 0, 50)  # bóng đổ nằm sẵn trong ảnh đệm: khỏi tô dải màu toả tròn mỗi khung hình
         pose = beast_pose(self.sp, gait, phase, graze)
         if blend < 1:
             pose = mix_pose(beast_pose(self.sp, prev, phase, graze), pose, blend)
-        if yaw is None:
-            draw_beast(c, self.sp, pose, self.coat)
-        elif self.sp["kind"] == "elephant":
+        if self.sp["kind"] == "elephant":
             draw_turning_elephant(c, self.sp, pose, self.coat, yaw)
         elif self.sp["kind"] in ("fox", "wolf", "bear", "boar", "lion", "cheetah"):
             draw_turning_stocky(c, self.sp, pose, self.coat, yaw)
@@ -3550,32 +3637,63 @@ class Wader(Mover):
                  (-72, -self.sp["leg"] - 48, 72, 14), self.x, self.y, self.size)
 
 
-def draw_crab(c: Canvas, step: float, wave: float) -> None:
-    """Cua nhìn trước mặt (gốc ở mặt đất): tám chân bước so le, hai càng giơ."""
+@lru_cache(maxsize=16)
+def crab_shell(yaw: float) -> tuple:
+    return turning_ellipsoid((0, -19, 0), (28, 12, 19), yaw)
+
+
+def draw_crab(c: Canvas, step: float, wave: float, yaw: float = 0.0) -> None:
+    """Cua đi ngang: mai, chân và càng cùng quay trong không gian."""
     shell, dark = (214, 78, 38), (150, 44, 20)
+    def project(point):
+        p = fish_turn_point(point, yaw)
+        return fish_project(p), p[2]
+
+    limbs = []
     for s in (-1, 1):
         for i in range(4):
             lift = max(0.0, math.sin((step + i * 0.25 + (s > 0) * 0.5) * TAU)) * 6
-            hip = (s * (14 + i * 3), -14 + i * 1.5)
-            knee = (s * (30 + i * 5), -24 + i * 3 - lift)
-            foot = (s * (38 + i * 6), -lift * 0.3)
-            c.stroke(poly([hip, knee, foot], False), shade(dark, -0.1 * i), 3.2)
-            for face, light in tube_mesh((hip, knee, foot), (3.2, 3.0, 1.5)):
-                c.fill(face, shade(dark, light - 1 - 0.1 * i))
+            z = (i - 1.5) * 8
+            points = [project(p) for p in ((s * 19, -17, z), (s * (31 + i * 2), -23 - lift, z * 1.35),
+                                           (s * (40 + i * 3), -lift * 0.3, z * 1.6))]
+            limbs.append((sum(p[1] for p in points) / 3, [p[0] for p in points], i))
+
+    def leg(item):
+        _, points, i = item
+        color = shade(dark, -0.06 * i)
+        c.stroke(poly(points, False), color, 3.2)
+        for face, light in tube_mesh(tuple(points), (3.2, 3.0, 1.5)):
+            c.fill(face, shade(color, light - 1))
+
+    limbs.sort(key=lambda item: item[0])
+    for item in limbs:
+        if item[0] < 0:
+            leg(item)
+    mesh = crab_shell(yaw)
+    c.fill(tuple(cmd for face, _, _ in mesh for cmd in face), dark)
+    for face, light, _ in mesh:
+        c.fill(face, shade(shell, light - 1))
+    for item in limbs:
+        if item[0] >= 0:
+            leg(item)
+    for s in (-1, 1):
         claw = wave if s > 0 else 0.3 * wave
-        arm = [(s * 16, -20), (s * 30, -30 - 8 * claw), (s * 30, -42 - 10 * claw)]
+        arm = [project(p)[0] for p in ((s * 16, -20, 13), (s * 30, -30 - 8 * claw, 22),
+                                        (s * 30, -42 - 10 * claw, 24))]
         c.stroke(poly(arm, False), dark, 5)
         for face, light in tube_mesh(tuple(arm), (5, 5, 4)):
             c.fill(face, shade(shell, light - 1))
         cx, cy = arm[-1]
         c.oval(cx, cy - 6, 8, 9, Radial(cx - 2, cy - 9, 9, 10, ((0, shade(shell, 0.25)), (1, shell))))
-        c.stroke(poly([(cx - s * 2, cy - 14), (cx + s * 6, cy - 22 - 4 * claw)], False), shell, 4)
-    body = blob([(-28, -14), (-22, -28), (0, -32), (22, -28), (28, -14), (14, -8), (-14, -8)])
-    c.fill(body, Radial(0, -26, 34, 22, ((0, shade(shell, 0.3)), (0.6, shell), (1, dark))))
-    paint_volume(c, body, shell, 12, 0, y=-20, width=0.68)
+        c.fill(blob([(cx - s * 5, cy - 10), (cx - s * 7, cy - 18), (cx - s * 5, cy - 24),
+                     (cx - s * 1, cy - 14), (cx + s * 2, cy - 12)]), shade(shell, -0.08))
+        c.fill(blob([(cx + s * 1, cy - 12), (cx + s * 6, cy - 22 - 4 * claw),
+                     (cx + s * 8, cy - 22 - 4 * claw), (cx + s * 7, cy - 9)]), shell)
     for s in (-1, 1):
-        c.stroke(poly([(s * 6, -30), (s * 8, -40)], False), dark, 2.2)
-        c.oval(s * 8, -41, 2.6, 2.6, (20, 14, 12))
+        base, tip = (project(p)[0] for p in ((s * 6, -29, 12), (s * 8, -40, 14)))
+        c.stroke(poly([base, tip], False), dark, 2.2)
+        c.oval(tip[0], tip[1], 2.6, 2.6, (20, 14, 12))
+        c.oval(tip[0] - 0.7, tip[1] - 0.8, 0.7, 0.7, (255, 237, 214))
 
 
 class Crab(Mover):
@@ -3600,7 +3718,9 @@ class Crab(Mover):
     def draw(self, c):
         shadow(c, self.x, self.y, self.size * 0.45)
         q, wave = quant(self.step, 12, 1.0), round(self.wave * 4) / 4
-        c.sprite(self, (q, wave), lambda k: draw_crab(k, q / 12, wave), (-50, -72, 50, 6), self.x, self.y, self.size)
+        turn = round(math.sin(self.t * 0.7 + self.seed) * 2)
+        c.sprite(self, (q, wave, turn), lambda k: draw_crab(k, q / 12, wave, turn * math.pi / 18),
+                 (-70, -90, 70, 12), self.x, self.y, self.size)
 
 
 # ---------------------------------------------------------------- cảnh
@@ -3789,6 +3909,18 @@ class Ocean(Scene):
             for i in range(4):
                 c.stroke(blob([(x - r, 90 - i * 2), (x, 87 - i * 2.4 - r * 0.3), (x + r, 90 - i * 2)], closed=False),
                          (120, 96, 50, 120), 0.8)
+        for _ in range(int(w / 300) + 1):
+            x, y, r = rng.uniform(0, w), rng.uniform(91, 96), rng.uniform(4, 7)
+            angle = rng.uniform(0, TAU)
+            color = rng.choice(((214, 112, 74), (224, 155, 95), (188, 113, 140)))
+            vertices = [(x + r * (1 if i % 2 == 0 else 0.43) * math.cos(angle + i * math.pi / 5),
+                         y + r * 0.42 * (1 if i % 2 == 0 else 0.43) * math.sin(angle + i * math.pi / 5))
+                        for i in range(10)]
+            c.oval(x + 0.8, y + 1, r * 0.95, r * 0.35, (30, 40, 35, 70))
+            c.fill(blob(vertices, tension=0.45), Radial(x - r * 0.2, y - r * 0.12, r * 1.1, r * 0.55,
+                                                       ((0, shade(color, 0.35)), (0.65, color),
+                                                        (1, shade(color, -0.32)))))
+            c.oval(x - r * 0.15, y - r * 0.1, r * 0.12, r * 0.07, fade(shade(color, 0.65), 180))
 
     def coral(self, c, x, y, h, color, rng, depth):
         c.save()
@@ -3864,6 +3996,9 @@ class Ocean(Scene):
                 self.draw_kelp(c, kelp)
         for x, y, r, ph in self.bubbles:
             x += math.sin(ph) * 1.5
+            c.oval(x, y, r, r, Radial(x - r * 0.35, y - r * 0.4, r * 1.4, r * 1.4,
+                                      ((0, (245, 255, 255, 70)), (0.6, (115, 205, 240, 18)),
+                                       (1, (205, 238, 255, 85)))))
             c.stroke(ellipse(x, y, r, r), (220, 244, 255, 150), 0.5)
             c.oval(x - r * 0.35, y - r * 0.35, r * 0.3, r * 0.3, (255, 255, 255, 200))
 
@@ -3875,6 +4010,10 @@ class Shore(Scene):
 
     def build(self):
         rng, n, w = self.rng, self.count, self.w
+        self.sun_x = random.Random(self.seed + 1).uniform(w * 0.2, w * 0.8)
+        light_rng = random.Random(self.seed + 2)
+        self.reflections = [(light_rng.uniform(-1, 1), light_rng.uniform(44, 61), light_rng.uniform(0, TAU))
+                            for _ in range(int(w / 180) + 3)]
         self.clouds = [Cloud(self, rng, rng.uniform(10, 26), rng.uniform(6, 10), rng.uniform(1.5, 3), 220) for _ in range(n + 2)]
         self.sparkles = [(rng.uniform(0, w), rng.uniform(44, 58), rng.uniform(0, TAU)) for _ in range(int(w / 25))]
         for _ in range(n + 1):
@@ -3949,6 +4088,14 @@ class Shore(Scene):
         for i in range(2):
             y = 48 + i * 7 + (t * 1.5 + i * 3) % 7
             c.stroke(poly([(-2, y), (self.w + 2, y)], False), (190, 225, 235, 60), 0.6)
+        glints = [[] for _ in range(9)]
+        for offset, y, phase in self.reflections:
+            shimmer = max(0.0, math.sin(t * 1.5 + phase)) ** 2
+            x = self.sun_x + offset * (5 + (y - 42) * 2.8)
+            glints[round(shimmer * 8)].append((x, y, 1.4 + (y - 42) * 0.12, 0.25 + (y - 42) * 0.015))
+        for level, spots in enumerate(glints[1:], 1):
+            if spots:
+                c.fill(ellipses(spots), (255, 237, 184, level * 20))
         run = 0.5 - 0.5 * math.cos(t * TAU / 9)
         front = [(x, 62 + run * (8 + 3 * math.sin(x * 0.01 + t * 0.2)) + math.sin(x * 0.06 + t) * 0.8)
                  for x in range(-60, int(self.w) + 120, 60)]
@@ -3984,6 +4131,8 @@ class Forest(Scene):
             z = rng.uniform(near, far)
             self.creatures.append(Beast(self, kind, z, size, lerp(97, 84, z)))
         self.creatures.append(Flyer(self, "owl", rng.uniform(0.2, 0.5), 24, rng.uniform(22, 40), 30, soar=1.5))
+        self.fireflies = [(rng.uniform(0, w), rng.uniform(35, 82), rng.uniform(0, TAU), rng.uniform(0.6, 1.2))
+                          for _ in range(int(w / 220) + 1)]
 
     def backdrop(self, c):
         rng, w = random.Random(self.seed + 1), self.w
@@ -4065,6 +4214,14 @@ class Forest(Scene):
             a = 30 + 20 * math.sin(self.t * 0.2 + ph)
             c.fill(poly([(x, -2), (x + width, -2), (x + width * 1.6 + 20, 100), (x + width * 0.4 + 20, 100)]),
                    Linear(0, 0, 0, 100, ((0, (255, 250, 210, round(a))), (1, (255, 250, 210, 0)))))
+        for x, y, ph, speed in self.fireflies:
+            glow = max(0.0, math.sin(self.t * speed + ph)) ** 2
+            if glow > 0.08:
+                x += 2.5 * math.sin(self.t * 0.35 + ph)
+                y += 1.8 * math.cos(self.t * 0.45 + ph)
+                c.oval(x, y, 3.5, 3.5, Radial(x, y, 3.5, 3.5,
+                                             ((0, (255, 245, 160, round(95 * glow))), (1, (255, 235, 120, 0)))))
+                c.oval(x, y, 0.8, 0.8, (255, 251, 192, round(220 * glow)))
 
     def front(self, c):
         for x, y, ph, color in self.leaves:
@@ -4165,6 +4322,21 @@ class Meadow(Scene):
         for _ in range(int(w / 3)):
             x, y = rng.uniform(0, w), rng.uniform(80, 101)
             c.oval(x, y, 0.7, 0.7, rng.choice(((250, 250, 250), (250, 220, 60), (230, 90, 120), (170, 120, 230))))
+        for _ in range(int(w / 100) + 1):
+            x, y = rng.uniform(0, w), rng.uniform(88, 98)
+            height, radius = rng.uniform(4, 7), rng.uniform(1.6, 2.4)
+            color = rng.choice(((255, 244, 235), (246, 186, 202), (214, 190, 240), (255, 225, 131)))
+            c.oval(x + 0.5, y, radius * 1.3, radius * 0.3, (32, 70, 30, 70))
+            c.stroke(blob([(x, y), (x + 0.7, y - height * 0.6), (x + 0.3, y - height)], closed=False),
+                     (58, 112, 45), 0.8)
+            center = (x + 0.3, y - height)
+            for i in range(5):
+                a = TAU * i / 5
+                px, py = center[0] + math.cos(a) * radius * 0.7, center[1] + math.sin(a) * radius * 0.45
+                c.oval(px, py, radius * 0.55, radius * 0.35,
+                       Radial(px - radius * 0.15, py - radius * 0.1, radius, radius * 0.6,
+                              ((0, shade(color, 0.35)), (1, shade(color, -0.15)))))
+            c.oval(*center, radius * 0.3, radius * 0.25, (230, 164, 48))
 
     def tick(self, dt):
         for cloud in self.clouds:
