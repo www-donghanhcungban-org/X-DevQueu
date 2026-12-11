@@ -4038,15 +4038,19 @@ def draw_turning_wader(c: Canvas, sp: dict, step: float, peck: float, moving: fl
         swing = math.sin((step + i) * TAU) * moving
         foot = (swing * leg * 0.45, -max(0.0, math.cos((step + i) * TAU)) * leg * 0.25 * moving)
         knee, foot = ik(hip, foot, leg * 0.55, leg * 0.55, forward=False)
-        points = [project(point, side * 4) for point in (hip, knee, foot)]
+        spine = tuple((point[0], point[1], side * 4) for point in (hip, knee, foot))
+        projected = [project(point, side * 4) for point in (hip, knee, foot)]
         toes = [project((foot[0] + dx, foot[1] + dy), side * 4 + dz)[:2]
                 for dx, dy, dz in ((5, 0, -2), (7, 0, 0), (5, 0, 2))]
-        legs.append((points[0][2], side, [point[:2] for point in points], toes))
-    for _, side, points, toes in sorted(legs, key=lambda item: item[0]):
+        legs.append((projected[0][2], side, spine, projected[-1], toes))
+    for _, side, spine, foot, toes in sorted(legs, key=lambda item: item[0]):
         color = shade(sp["legs"], -0.25) if side * math.cos(yaw) < -0.1 else sp["legs"]
-        for face, light in tube_mesh(tuple(points), (3.2, 2.7, 1.8)):
-            c.fill(face, shade(color, light - 1))
-        c.stroke(tuple(cmd for toe in toes for cmd in poly((points[-1], toe), False)), color, 1.3)
+        mesh = turning_trunk_mesh(spine, (3.2, 2.7, 1.8), yaw)
+        c.fill(tuple(cmd for face, _ in mesh for cmd in face), color)
+        for face, light in mesh:
+            c.fill(face, shade(color, (0.45 - light) * 0.25))
+        width = 1.3 * 450 / (450 - foot[2])
+        c.stroke(tuple(cmd for toe in toes for cmd in poly((foot[:2], toe), False)), color, width)
 
     body_points = ((30, -12), (14, -22), (-14, -20), (-40, -10), (-54, -4), (-36, 4), (-6, 8), (22, 4))
     body = tuple(transform(point) for point in body_points)

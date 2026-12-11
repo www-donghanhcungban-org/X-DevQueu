@@ -1600,7 +1600,9 @@ class BirdAndSeaTest(unittest.TestCase):
                             c = nature.Recorder()
                             nature.draw_turning_wader(c, sp, step, peck, 1, yaw)
                             self.assertEqual(c.depth, 0)
-                            self.assertEqual(sum(op[0] == "stroke" and op[3] == 1.3 for op in c.ops), 2)
+                            toes = [op for op in c.ops if op[0] == "stroke" and 0.9 < op[3] < 1.7
+                                    and sum(cmd[0] == "M" for cmd in op[1]) == 3]
+                            self.assertEqual(len(toes), 2)
                             for op in c.ops:
                                 if op[0] not in ("fill", "stroke"):
                                     continue
@@ -1612,6 +1614,22 @@ class BirdAndSeaTest(unittest.TestCase):
                                         points = zip(cmd[1::2], cmd[2::2])
                                     for x, y in points:
                                         self.assertTrue(left < x < right and top < y < bottom)
+
+    def test_wader_legs_keep_depth_before_projection(self):
+        for kind, sp in nature.WADERS.items():
+            for yaw in (0, math.pi / 2, math.pi):
+                with self.subTest(kind=kind, yaw=yaw), \
+                        patch.object(nature, "turning_trunk_mesh", wraps=nature.turning_trunk_mesh) as mesh:
+                    canvas = nature.Recorder()
+                    nature.draw_turning_wader(canvas, sp, 0.25, 0, 1, yaw)
+                    self.assertEqual(mesh.call_count, 2)
+                    self.assertEqual({call.args[0][0][2] for call in mesh.call_args_list}, {-4, 4})
+                    self.assertTrue(all(call.args[2] == yaw for call in mesh.call_args_list))
+                    toes = [op for op in canvas.ops if op[0] == "stroke" and 0.9 < op[3] < 1.7
+                            and sum(cmd[0] == "M" for cmd in op[1]) == 3]
+                    self.assertEqual(len(toes), 2)
+                    if yaw in (0, math.pi):
+                        self.assertNotEqual(toes[0][3], toes[1][3])
 
     def test_turning_birds_keep_thickness_and_fit_sprite(self):
         sp = nature.BIRDS["eagle"]
