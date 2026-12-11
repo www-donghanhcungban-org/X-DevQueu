@@ -29,7 +29,7 @@ Cả taskbar thành một cảnh thiên nhiên tràn viền: cá bơi, chim bay,
 - Sao biển nằm trên đáy cát có mặt nổi năm tay, cạnh dày và ánh sáng thay đổi theo hướng.
 - Cua có cuống mắt dạng ống và nhãn cầu có thể tích; hai mắt đổi lớp với mai theo chiều sâu khi xoay.
 - Dương xỉ nền rừng có các tàu lá cong với hai hàng lá chét chiếu theo chiều sâu; hình nằm trong lớp nền tĩnh được lưu đệm.
-- Cá riêng lẻ dùng cùng lưới 3D ở mọi góc; phần sau thân uốn theo nhịp, đuôi nối theo tiếp tuyến với hai mặt và sống nổi, hoa văn và vây bám theo thân. Vây lưng và vây bụng có hai mặt với sống nổi, quay và uốn cùng thân. Đàn cá mòi cũng uốn trong phối cảnh với số mặt phù hợp kích thước nhỏ.
+- Cá riêng lẻ dùng cùng lưới 3D ở mọi góc; phần sau thân uốn theo nhịp, đuôi nối theo tiếp tuyến với hai mặt và sống nổi, hoa văn và vây bám theo thân. Vây lưng, vây bụng và vây ngực có hai mặt với sống nổi, quay và uốn cùng thân. Đàn cá mòi cũng uốn trong phối cảnh với số mặt phù hợp kích thước nhỏ.
 - Cá đuối manta dùng cùng mô hình thân và vây cho toàn bộ góc quay; vây chia hai đoạn vỗ lệch nhịp và được sắp theo độ sâu.
 - Gấu, lợn rừng, cáo và sói dùng thân, đầu, đuôi và bốn chân phối cảnh ở mọi hướng; gấu có tai tròn, lợn rừng có nanh.
 - Sư tử và báo săn dùng mô hình phối cảnh ở mọi hướng; sư tử có bờm, báo có đốm bám mặt lưới và vệt mặt.

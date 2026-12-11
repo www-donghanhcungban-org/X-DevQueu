@@ -513,6 +513,11 @@ class ShapesTest(unittest.TestCase):
                                  for cmd in shape)
                     self.assertLess(fills.index(far), fills.index(body))
                     self.assertLess(fills.index(body), fills.index(near))
+                    far_points, near_points = nature.fish_pectoral_fin_points(depth, phase, yaw)
+                    for shape, _ in nature.aquatic_flipper_mesh(far_points, yaw):
+                        self.assertLess(fills.index(shape), fills.index(body))
+                    for shape, _ in nature.aquatic_flipper_mesh(near_points, yaw):
+                        self.assertGreater(fills.index(shape), fills.index(body))
         self.assertNotEqual(nature.fish_pectoral_fins(depth, 0, math.pi / 2),
                             nature.fish_pectoral_fins(depth, math.pi / 2, math.pi / 2))
 

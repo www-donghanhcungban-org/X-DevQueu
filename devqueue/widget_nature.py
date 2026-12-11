@@ -908,8 +908,8 @@ def turning_fish_tail_mesh(kind: str, depth: float, phase: float, yaw: float) ->
     return tuple(merge_mesh_faces(faces))
 
 
-def fish_pectoral_fins(depth: float, phase: float, yaw: float) -> tuple:
-    """Hai vây ngực đã chiếu, theo thứ tự phía xa rồi phía gần camera."""
+def fish_pectoral_fin_points(depth: float, phase: float, yaw: float) -> tuple:
+    """Hai vây ngực đã uốn, theo thứ tự phía xa rồi phía gần camera."""
     offset, slope = fish_bend(24, phase)
     center = fish_turn_point((24, depth * 0.2, offset), yaw)
     normal = fish_turn_point((-slope, 0, 1), yaw)
@@ -919,8 +919,17 @@ def fish_pectoral_fins(depth: float, phase: float, yaw: float) -> tuple:
         z = side * depth * 0.4
         points = ((24, depth * 0.2, z), (10, depth * 0.05, z * 1.5),
                   (3, depth * 0.3, z * (1.8 + 0.3 * math.sin(phase))), (14, depth * 0.46, z * 1.4))
-        fins.append(blob([fish_project(fish_turn_point(fish_deform(point, phase), yaw)) for point in points]))
+        fins.append(tuple(fish_deform(point, phase) for point in points))
     return tuple(fins)
+
+
+def fish_pectoral_outline(points: tuple, yaw: float) -> tuple:
+    return blob([fish_project(fish_turn_point(point, yaw)) for point in points])
+
+
+def fish_pectoral_fins(depth: float, phase: float, yaw: float) -> tuple:
+    """Biên cong chiếu của hai vây ngực, phía xa trước phía gần."""
+    return tuple(fish_pectoral_outline(fin, yaw) for fin in fish_pectoral_fin_points(depth, phase, yaw))
 
 
 @lru_cache(maxsize=512)
@@ -988,14 +997,21 @@ def draw_turning_fish(c: Canvas, sp: dict, phase: float, yaw: float, detail: boo
             color = sp["fin"] if dorsal else shade(sp["fin"], -0.12)
             for shape, light in fish_median_fin_mesh(d, phase, yaw, dorsal):
                 c.fill(shape, shade(color, light - 1))
-        far_fin, near_fin = fish_pectoral_fins(d, phase, yaw)
-        c.fill(far_fin, fade(sp["fin"], 190))
+        fin_points = fish_pectoral_fin_points(d, phase, yaw)
+        far_fin, near_fin = (fish_pectoral_outline(points, yaw) for points in fin_points)
+
+        def pectoral(shape, points):
+            c.fill(shape, fade(sp["fin"], 190))
+            for face, light in aquatic_flipper_mesh(points, yaw):
+                c.fill(face, fade(shade(sp["fin"], light - 1), 110))
+
+        pectoral(far_fin, fin_points[0])
     mesh = turning_fish_mesh(d, yaw, pattern, 16, 12, phase) if detail else turning_fish_mesh(d, yaw, "", 8, 8, phase)
     c.fill(tuple(cmd for shape, _, _ in mesh for cmd in shape), sp["mid"])
     for shape, light, material in mesh:
         c.fill(shape, shade(colors[material], light - 1))
     if detail:
-        c.fill(near_fin, fade(sp["fin"], 190))
+        pectoral(near_fin, fin_points[1])
         if sp.get("snout"):
             c.fill(projected(((41, -d * 0.12, -d * 0.06), (54, d * 0.08, 0),
                               (41, d * 0.2, d * 0.06))), sp["mid"])
