@@ -2504,6 +2504,48 @@ def beast_sections(body: tuple, count: int = 20) -> tuple:
     return tuple(sections)
 
 
+def merge_quad_strips(shape: tuple) -> tuple:
+    """Gộp các mặt tứ giác liên tiếp chung cạnh trong một nhóm vật liệu."""
+    commands, top, bottom = [], [], []
+
+    def flush():
+        if top:
+            commands.extend(poly(top[:1] + bottom + top[:0:-1]))
+
+    for i in range(0, len(shape), 5):
+        p0, p1, p2, p3 = (cmd[1:] for cmd in shape[i:i + 4])
+        if top and top[-1] == p0 and bottom[-1] == p1:
+            top.append(p3)
+            bottom.append(p2)
+        else:
+            flush()
+            top, bottom = [p0, p3], [p1, p2]
+    flush()
+    return tuple(commands)
+
+
+@lru_cache(maxsize=16)
+def giraffe_spots(rings: int, sides: int, columns: int, rows: int) -> tuple:
+    """Các mảng lông liên tục trên mặt trụ, lặp kín quanh chu vi."""
+    result = []
+    for i in range(rings):
+        line = []
+        u = (i + 0.5) * columns / rings
+        for j in range(sides):
+            v = (j + 0.5) * rows / sides
+            distances = []
+            for x in range(math.floor(u) - 1, math.floor(u) + 2):
+                for y in range(math.floor(v) - 1, math.floor(v) + 2):
+                    seed = ((x * 73856093) ^ ((y % rows) * 19349663)) & 0xFFFFFFFF
+                    dx = u - x - 0.5 - (((seed >> 3) & 255) / 255 - 0.5) * 0.7
+                    dy = v - y - 0.5 - (((seed >> 11) & 255) / 255 - 0.5) * 0.7
+                    distances.append(dx * dx + dy * dy)
+            closest = sorted(distances)
+            line.append(closest[1] - closest[0] > 0.22)
+        result.append(tuple(line))
+    return tuple(result)
+
+
 @lru_cache(maxsize=256)
 def turning_beast_mesh(body: tuple, yaw: float, pattern: str, count: int = 20, sides: int = 16) -> tuple:
     """Lưới thân theo dáng riêng của loài, hoa văn gắn theo toạ độ mặt thân."""
@@ -2525,6 +2567,7 @@ def turning_beast_mesh(body: tuple, yaw: float, pattern: str, count: int = 20, s
         mid, radius = (top + bottom) / 2, max(0.1, (bottom - top) / 2)
         rows.append([camera(x, -(mid - radius * sine), radius * 0.65 * cosine) for sine, cosine in angles])
     groups = {}
+    spots = giraffe_spots(count, sides, 6, 6) if pattern == "giraffe" else ()
     for i in range(len(rows) - 1):
         x = (sections[i][0] + sections[i + 1][0]) / 2
         for j in range(sides):
@@ -2538,7 +2581,7 @@ def turning_beast_mesh(body: tuple, yaw: float, pattern: str, count: int = 20, s
             if pattern == "zebra":
                 mark = int((x + 80 + 4 * latitude) / 5) % 2 == 0
             elif pattern == "giraffe":
-                mark = (i * 29 + j * 31 + (i // 3) * (j // 2) * 7) % 13 < 8
+                mark = spots[i][j]
             elif pattern == "cheetah":
                 mark = (i * 37 + j * 101 + i * j * 13) % 11 < 3
                 if mark:
@@ -2560,7 +2603,8 @@ def turning_beast_mesh(body: tuple, yaw: float, pattern: str, count: int = 20, s
             else:
                 mark = False
             groups.setdefault((band, mark), []).extend(poly([(p[0], p[1]) for p in points]))
-    return tuple((tuple(shape), band, mark) for (band, mark), shape in groups.items())
+    return tuple((merge_quad_strips(tuple(shape)) if pattern == "giraffe" else tuple(shape), band, mark)
+                 for (band, mark), shape in groups.items())
 
 
 def beast_coat_color(col: dict, band: float) -> tuple:
@@ -2613,7 +2657,7 @@ def turning_giraffe_neck(root: tuple, poll: tuple, yaw: float) -> tuple:
     dx, dy = poll[0] - root[0], poll[1] - root[1]
     length = math.hypot(dx, dy) or 1
     nx, ny = -dy / length, dx / length
-    rings, sides = 16, 12
+    rings, sides = 24, 20
     rows = []
     for i in range(rings + 1):
         t = i / rings
@@ -2624,6 +2668,7 @@ def turning_giraffe_neck(root: tuple, poll: tuple, yaw: float) -> tuple:
                                  width * 0.42 * math.cos(TAU * j / sides), yaw, 7)
                      for j in range(sides)])
     groups = {}
+    spots = giraffe_spots(rings, sides, 7, 6)
     for i in range(rings):
         for j in range(sides):
             points = (rows[i][j], rows[i + 1][j], rows[i + 1][(j + 1) % sides], rows[i][(j + 1) % sides])
@@ -2632,9 +2677,9 @@ def turning_giraffe_neck(root: tuple, poll: tuple, yaw: float) -> tuple:
             if area >= 0:
                 continue
             band = round((1 - math.sin(TAU * (j + 0.5) / sides)) * 4) / 8
-            mark = (i * 17 + j * 19 + (i // 3) * (j // 2) * 5) % 13 < 8
+            mark = spots[i][j]
             groups.setdefault((band, mark), []).extend(poly([(p[0], p[1]) for p in points]))
-    return tuple((tuple(shape), band, mark) for (band, mark), shape in groups.items())
+    return tuple((merge_quad_strips(tuple(shape)), band, mark) for (band, mark), shape in groups.items())
 
 
 def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw: float) -> None:
@@ -2683,6 +2728,8 @@ def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
     mark_color = col.get("rump", (236, 222, 196)) if pattern == "rump" else col.get("marks", (24, 20, 18))
     compact = sp["kind"] in ("horse", "zebra", "deer", "gazelle")
     rings, sides = ((32, 16) if pattern == "zebra" else (12, 10)) if compact else (20, 16)
+    if pattern == "giraffe":
+        rings, sides = 32, 20
     body_mesh = turning_beast_mesh(body, yaw, pattern, rings, sides)
     c.fill(tuple(cmd for shape, _, _ in body_mesh for cmd in shape), col["side"])
     for shape, band, mark in body_mesh:
@@ -3820,25 +3867,8 @@ def crab_shell(yaw: float) -> tuple:
 @lru_cache(maxsize=128)
 def crab_palm(center: tuple, yaw: float) -> tuple:
     """Gộp các tứ giác kề nhau cùng ánh sáng để giảm số đoạn đường GDI+."""
-    merged = []
-    for shape, light, seam in turning_ellipsoid(center, (8, 9, 6), yaw):
-        commands, top, bottom = [], [], []
-
-        def flush():
-            if top:
-                commands.extend(poly(top[:1] + bottom + top[:0:-1]))
-
-        for i in range(0, len(shape), 5):
-            p0, p1, p2, p3 = (cmd[1:] for cmd in shape[i:i + 4])
-            if top and top[-1] == p0 and bottom[-1] == p1:
-                top.append(p3)
-                bottom.append(p2)
-            else:
-                flush()
-                top, bottom = [p0, p3], [p1, p2]
-        flush()
-        merged.append((tuple(commands), light, seam))
-    return tuple(merged)
+    return tuple((merge_quad_strips(shape), light, seam)
+                 for shape, light, seam in turning_ellipsoid(center, (8, 9, 6), yaw))
 
 
 @lru_cache(maxsize=128)

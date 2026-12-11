@@ -3,12 +3,53 @@ import ctypes
 import math
 import sys
 import unittest
+from contextlib import nullcontext
+from unittest.mock import patch
 
 from devqueue import widget_nature as nature
 
 
 @unittest.skipUnless(sys.platform == "win32", "cần GDI+ của Windows")
 class TransitionMaskTest(unittest.TestCase):
+    def test_giraffe_merged_faces_match_original_pixels(self):
+        class GpInput(ctypes.Structure):
+            _fields_ = [("version", ctypes.c_uint32), ("callback", ctypes.c_void_p),
+                        ("no_thread", ctypes.c_int), ("no_codecs", ctypes.c_int)]
+
+        gp = nature.gdiplus()
+        token = ctypes.c_size_t()
+        self.assertEqual(gp.GdiplusStartup(ctypes.byref(token), ctypes.byref(GpInput(1, None, 0, 0)), None), 0)
+        try:
+            for scale in (0.48, 1.2):
+                for turn in (0, 3, 6, 9, 12):
+                    for phase, graze in ((0.25, 0), (0.75, 1)):
+                        with self.subTest(scale=scale, turn=turn, phase=phase, graze=graze):
+                            width, height = round(300 * scale) + 8, round(300 * scale) + 8
+                            outputs = []
+                            for merged in (False, True):
+                                nature.turning_beast_mesh.cache_clear()
+                                nature.turning_giraffe_neck.cache_clear()
+                                pixels = ctypes.create_string_buffer(width * height * 4)
+                                surface = nature.Surface(gp, width, height, pixels)
+                                try:
+                                    c = surface.canvas
+                                    c.fill(nature.rect(0, 0, width, height), (194, 191, 143))
+                                    c.translate(width / 2, height - 20 * scale)
+                                    c.scale(scale, scale)
+                                    sp = nature.BEASTS["giraffe"]
+                                    context = nullcontext() if merged else patch.object(nature, "merge_quad_strips", lambda x: x)
+                                    with context:
+                                        nature.draw_turning_ungulate(c, sp, nature.beast_pose(sp, "pace", phase, graze),
+                                                                     None, turn * math.pi / 12)
+                                    outputs.append(bytes(pixels))
+                                finally:
+                                    surface.close()
+                            self.assertEqual(outputs[0], outputs[1])
+        finally:
+            nature.turning_beast_mesh.cache_clear()
+            nature.turning_giraffe_neck.cache_clear()
+            gp.GdiplusShutdown(token.value)
+
     def test_crab_palm_merged_faces_match_original_pixels(self):
         class GpInput(ctypes.Structure):
             _fields_ = [("version", ctypes.c_uint32), ("callback", ctypes.c_void_p),

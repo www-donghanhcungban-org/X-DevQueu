@@ -87,6 +87,19 @@ class TaskbarSpaceTest(unittest.TestCase):
 
 
 class ShapesTest(unittest.TestCase):
+    def test_giraffe_spots_form_connected_patches_around_the_body(self):
+        for rings, sides, columns, rows in ((32, 20, 6, 6), (24, 20, 7, 6)):
+            with self.subTest(rings=rings, sides=sides):
+                spots = nature.giraffe_spots(rings, sides, columns, rows)
+                self.assertEqual(spots, nature.giraffe_spots(rings, sides, columns, rows))
+                marked = [(i, j) for i in range(rings) for j in range(sides) if spots[i][j]]
+                self.assertGreater(len(marked), rings * sides * 0.45)
+                self.assertLess(len(marked), rings * sides * 0.8)
+                connected = sum(any(0 <= ni < rings and spots[ni][nj % sides]
+                                    for ni, nj in ((i - 1, j), (i + 1, j), (i, j - 1), (i, j + 1)))
+                                for i, j in marked)
+                self.assertGreater(connected, len(marked) * 0.95)
+
     def test_elephant_trunk_wrinkles_follow_the_turn(self):
         trunk = ((0, 0, 0), (2, 12, 0), (4, 24, 1), (3, 36, 2), (5, 46, 3), (9, 50, 4))
         widths = (13, 11, 9, 7, 5.5, 4.5)

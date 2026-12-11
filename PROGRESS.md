@@ -17,11 +17,11 @@
 - Lá rơi lật 3D, có hai mặt và gân; xem GDI+, kiểm 24 pha, cài lại. Rừng 3840×120 mask median/p95 19,13/43,15–18,74/40,58 ms. Gate 142 test (4 bỏ qua), Windows đạt. Gộp cỏ không cải thiện ổn định, đã bỏ.
 - Núi tuyết thảo nguyên có sườn sáng/tối; xem GDI+, cài lại. Nền 3840×120 median 119,7/116,9 ms; gate 142 test (4 bỏ qua), Windows đạt.
 - Voi có ngà 3D được vòi che, nếp vòi theo mặt và tai chuyển sáng; xem GDI+, kiểm vùng đệm, cài lại. Thảo nguyên p95 92,86–113,51 ms khi máy tải; gate 145 test (4 bỏ qua), Windows 2 test đạt.
-- Mỏ mòng biển và choắt có bốn mặt, quay và cúi cùng đầu; xem GDI+ bốn góc, kiểm biên, cài lại. Bờ biển 3840×120 mask, median/p95 28,06/56,03–28,28/59,02 ms (60 khung). Gate 146 test (4 bỏ qua), Windows 2 test đạt.
-- Cánh hai loài chim bờ biển có chiều sâu, chuyển sáng và lông bám cánh; xem GDI+ bốn góc, kiểm biên, cài lại. Bờ biển 3840×120 mask, median/p95 28,34/61,36–28,19/58,58 ms (60 khung). Gate 147 test (4 bỏ qua), Windows 2 test đạt.
+- Mỏ và cánh mòng biển, choắt có chiều sâu, quay và cúi cùng đầu; xem GDI+, kiểm biên, cài lại. Bờ biển 3840×120 mask median trước/sau 28,06/28,28 và 28,34/28,19 ms; gate 147 test (4 bỏ qua), Windows đạt.
 - Càng cua có lòng và ngón 3D, xoay cùng mai, sắp lớp theo độ sâu; mở rộng sprite, kiểm 300 tư thế. Gộp mặt kề đồng màu: 100 ảnh GDI+ giống pixel ở bốn tỷ lệ; vẽ riêng median 13,41 xuống 11,85 ms (100 mẫu, máy tải), cài lại. Hai lượt toàn cảnh dao động. Gate 150 test (5 bỏ qua), Windows 3 test đạt.
 - Đuôi sáu loài ăn cỏ quay, lắc 3D; lưới vằn ngựa vằn mịn hơn. Xem GDI+ bốn góc, kiểm tư thế, cài lại. Thảo nguyên 3840×120 mask median trước/sau 8,88/9,40 và 8,78/9,57 ms (60 khung/lượt). Gate 151 test (5 bỏ qua), coverage 100%, Windows 3 test đạt.
-- PR #32 nháp, CI xanh ở commit `98490db`; kiểm lại CI khi cập nhật.
+- Hoa văn hươu cao cổ thành các mảng liên tục trên thân và cổ; gộp mặt kề cùng màu. Xem GDI+ nhiều góc; 52 ảnh gộp/trước gộp trùng pixel, cài lại. Thảo nguyên 3840×120 mask median 9,67/9,49 và 10,08/9,45 ms; p95 26,09/26,92 và 26,02/28,02 ms. Gate 153 test (6 bỏ qua), coverage 100%, Windows 4 test đạt.
+- PR #32 nháp, CI xanh ở commit `35b63ff`; kiểm lại CI khi cập nhật.
 
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
 - Đệm chia theo cảnh, xóa cảnh cũ sau hòa tan. Kiểm Windows sáu chuyển cảnh, mask, giới hạn đệm; gate 135 test (3 bỏ qua). Sau hòa tan 3840×120 từ 95–144 xuống 3–4 ms; cần kiểm tương tác thật.
