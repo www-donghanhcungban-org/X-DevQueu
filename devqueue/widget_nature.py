@@ -761,33 +761,58 @@ def fish_project(point: tuple) -> tuple[float, float]:
     return x * k, y * k
 
 
-@lru_cache(maxsize=256)
-def turning_fish_mesh(depth: float, yaw: float, pattern: str, rings: int = 16, sides: int = 12) -> tuple:
+def fish_bend(x: float, phase: float) -> tuple:
+    """Độ lệch ngang và tiếp tuyến của sống cá, tăng dần về cuống đuôi."""
+    amount = max(0.0, (34 - x) / 73)
+    angle = phase - 2 * amount
+    offset = 6 * amount * amount * math.sin(angle)
+    slope = 6 / 73 * (-2 * amount * math.sin(angle) + 2 * amount * amount * math.cos(angle))
+    return offset, slope
+
+
+def fish_deform(point: tuple, phase: float) -> tuple:
+    x, y, z = point
+    return x, y, z + fish_bend(x, phase)[0]
+
+
+@lru_cache(maxsize=512)
+def turning_fish_mesh(depth: float, yaw: float, pattern: str, rings: int = 16, sides: int = 12,
+                      phase: float = 0.0) -> tuple:
     """Lưới kín hai mặt của cá khi quay đầu; loại mặt khuất theo pháp tuyến sau khi quay."""
-    rows = []
+    rows, projected = [], []
+    yaw_cos, yaw_sin = math.cos(yaw), math.sin(yaw)
+    angles = tuple((math.sin(TAU * j / sides), math.cos(TAU * j / sides)) for j in range(sides))
     for i in range(rings + 1):
         x = -39 + 84 * i / rings
         profile = max(0.02, math.sin(math.pi * i / rings) ** 0.65)
-        rows.append([fish_turn_point((x, depth * profile * math.sin(TAU * j / sides),
-                                     depth * 0.55 * profile * math.cos(TAU * j / sides)), yaw)
-                     for j in range(sides)])
+        offset, _ = fish_bend(x, phase)
+        row = []
+        for sine, cosine in angles:
+            z = offset + depth * 0.55 * profile * cosine
+            row.append((x * yaw_cos - z * yaw_sin, depth * profile * sine, x * yaw_sin + z * yaw_cos))
+        rows.append(row)
+        projected.append([fish_project(point) for point in row])
     groups = {}
+    latitudes = tuple(math.sin(TAU * (j + 0.5) / sides) for j in range(sides))
     for i in range(rings):
         x = -39 + 84 * (i + 0.5) / rings
+        clown_distance = min(abs(x - center) for center in (-27, 4, 33)) if pattern == "clown" else 0
         for j in range(sides):
-            p = (rows[i][j], rows[i + 1][j], rows[i + 1][(j + 1) % sides], rows[i][(j + 1) % sides])
-            a = tuple(p[1][k] - p[0][k] for k in range(3))
-            b = tuple(p[3][k] - p[0][k] for k in range(3))
-            normal = (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
-            cx, cy, cz = (sum(q[k] for q in p) / 4 for k in range(3))
-            if normal[0] * -cx + normal[1] * -cy + normal[2] * (220 - cz) <= 0:
+            next_j = (j + 1) % sides
+            p0, p1, p2, p3 = rows[i][j], rows[i + 1][j], rows[i + 1][next_j], rows[i][next_j]
+            ax, ay, az = p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]
+            bx, by, bz = p3[0] - p0[0], p3[1] - p0[1], p3[2] - p0[2]
+            nx, ny, nz = ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
+            cx = (p0[0] + p1[0] + p2[0] + p3[0]) / 4
+            cy = (p0[1] + p1[1] + p2[1] + p3[1]) / 4
+            cz = (p0[2] + p1[2] + p2[2] + p3[2]) / 4
+            if nx * -cx + ny * -cy + nz * (220 - cz) <= 0:
                 continue
-            n = math.sqrt(sum(v * v for v in normal)) or 1
-            light = round(clamp(0.7 + (-0.3 * normal[0] - 0.6 * normal[1] + 0.8 * normal[2]) / n * 0.25, 0.35, 1.1) * 8) / 8
-            latitude = math.sin(TAU * (j + 0.5) / sides)
+            n = math.sqrt(nx * nx + ny * ny + nz * nz) or 1
+            light = round(clamp(0.7 + (-0.3 * nx - 0.6 * ny + 0.8 * nz) / n * 0.25, 0.35, 1.1) * 8) / 8
+            latitude = latitudes[j]
             if pattern == "clown":
-                distance = min(abs(x - center) for center in (-27, 4, 33))
-                material = "white" if distance < 4 else "edge" if distance < 6 else "body"
+                material = "white" if clown_distance < 4 else "edge" if clown_distance < 6 else "body"
             elif pattern == "tang":
                 material = "mark" if -0.82 < latitude < -0.1 and -32 < x < 32 else "body"
             elif pattern == "spine":
@@ -797,8 +822,24 @@ def turning_fish_mesh(depth: float, yaw: float, pattern: str, rings: int = 16, s
             else:
                 material = "body"
             key = (material, light)
-            groups.setdefault(key, []).extend(poly([fish_project(q) for q in p]))
+            groups.setdefault(key, []).extend(poly((projected[i][j], projected[i + 1][j],
+                                                    projected[i + 1][next_j], projected[i][next_j])))
     return tuple((tuple(shape), light, material) for (material, light), shape in groups.items())
+
+
+@lru_cache(maxsize=768)
+def turning_fish_tail(kind: str, depth: float, phase: float) -> tuple:
+    """Vây đuôi quay theo tiếp tuyến của thân tại cuống."""
+    offset, slope = fish_bend(-34, phase)
+    ca = 1 / math.sqrt(1 + slope * slope)
+    sa = slope * ca
+    if kind == "round":
+        points = ((0, -3), (-15, -depth * 0.7), (-23, -depth * 0.4), (-25, 0),
+                  (-23, depth * 0.4), (-15, depth * 0.7), (0, 3))
+    else:
+        cut = -14 if kind == "lunate" else -16
+        points = ((0, -3), (-22, -depth * 0.85), (cut, 0), (-22, depth * 0.85), (0, 3))
+    return tuple((-34 + dx * ca, y, offset + dx * sa) for dx, y in points)
 
 
 def draw_turning_fish(c: Canvas, sp: dict, phase: float, yaw: float, detail: bool = True) -> None:
@@ -806,25 +847,19 @@ def draw_turning_fish(c: Canvas, sp: dict, phase: float, yaw: float, detail: boo
     d, pattern = sp["depth"] * 50, sp.get("pattern", "")
     colors = {"body": sp["mid"], "white": (250, 250, 248), "edge": sp.get("edge", (20, 12, 8)),
               "mark": {"spine": (250, 250, 240), "emperor": (255, 212, 70)}.get(pattern, (6, 8, 22))}
-    tail_sway = 8 * math.sin(phase)
     def projected(points):
-        return blob([fish_project(fish_turn_point(point, yaw)) for point in points])
-    if sp["tail"] == "round":
-        tail = ((-34, -3, 0), (-49, -d * 0.7, tail_sway), (-57, -d * 0.4, tail_sway),
-                (-59, 0, tail_sway), (-57, d * 0.4, tail_sway), (-49, d * 0.7, tail_sway), (-34, 3, 0))
-    else:
-        cut = -48 if sp["tail"] == "lunate" else -50
-        tail = ((-34, -3, 0), (-56, -d * 0.85, tail_sway), (cut, 0, tail_sway),
-                (-56, d * 0.85, tail_sway), (-34, 3, 0))
-    c.fill(projected(tail), sp.get("tail_color", sp["fin"]))
+        return blob([fish_project(fish_turn_point(fish_deform(point, phase), yaw)) for point in points])
+    tail = turning_fish_tail(sp["tail"], d, phase)
+    c.fill(blob([fish_project(fish_turn_point(point, yaw)) for point in tail]), sp.get("tail_color", sp["fin"]))
     if detail:
         # Tia vây bám vào cuống và theo nhịp quẫy trong cùng hệ chiếu 3D.
         for endpoint in (tail[1], tail[-2]):
-            ray = [fish_project(fish_turn_point(point, yaw)) for point in ((-34, 0, 0), endpoint)]
+            root = (-34, 0, fish_bend(-34, phase)[0])
+            ray = [fish_project(fish_turn_point(point, yaw)) for point in (root, endpoint)]
             c.stroke(poly(ray, False), fade(shade(sp.get("tail_color", sp["fin"]), -0.45), 130), 0.65)
         c.fill(projected(((-30, -d * 0.6, 0), (-14, -d * 1.25, 0), (8, -d * 1.3, 0), (20, -d * 0.75, 0))), sp["fin"])
         c.fill(projected(((-31, d * 0.42, 0), (-17, d * 1.16, 0), (-4, d * 0.8, 0))), shade(sp["fin"], -0.12))
-    mesh = turning_fish_mesh(d, yaw, pattern, 16, 12) if detail else turning_fish_mesh(d, yaw, "", 8, 8)
+    mesh = turning_fish_mesh(d, yaw, pattern, 16, 12, phase) if detail else turning_fish_mesh(d, yaw, "", 8, 8, phase)
     c.fill(tuple(cmd for shape, _, _ in mesh for cmd in shape), sp["mid"])
     for shape, light, material in mesh:
         c.fill(shape, shade(colors[material], light - 1))
@@ -833,7 +868,7 @@ def draw_turning_fish(c: Canvas, sp: dict, phase: float, yaw: float, detail: boo
             c.fill(projected(((41, -d * 0.12, -d * 0.06), (54, d * 0.08, 0),
                               (41, d * 0.2, d * 0.06))), sp["mid"])
         for side in (-1, 1):
-            eye3 = fish_turn_point((34, -d * 0.23, side * d * 0.2), yaw)
+            eye3 = fish_turn_point(fish_deform((34, -d * 0.23, side * d * 0.2), phase), yaw)
             normal = fish_turn_point((0.65, -0.2, side * 0.75), yaw)
             if normal[0] * -eye3[0] + normal[1] * -eye3[1] + normal[2] * (220 - eye3[2]) > 0:
                 # Đường mang nằm trên mặt elipsoid, không trượt khi cá quay.
@@ -843,7 +878,7 @@ def draw_turning_fish(c: Canvas, sp: dict, phase: float, yaw: float, detail: boo
                     xx = 23 + 3 * (yy / d) ** 2
                     profile = max(0.02, math.sin(math.pi * clamp((xx + 39) / 84)) ** 0.65)
                     zz = side * d * 0.55 * profile * math.sqrt(max(0, 1 - (yy / (d * profile)) ** 2))
-                    gill.append(fish_project(fish_turn_point((xx, yy, zz), yaw)))
+                    gill.append(fish_project(fish_turn_point(fish_deform((xx, yy, zz), phase), yaw)))
                 c.stroke(blob(gill, closed=False), fade(shade(sp["mid"], -0.55), 120), 0.7)
                 eye(c, *fish_project(eye3), max(2.4, d * 0.15), iris=(210, 190, 120))
                 fin_z = side * d * 0.4
@@ -853,11 +888,11 @@ def draw_turning_fish(c: Canvas, sp: dict, phase: float, yaw: float, detail: boo
                 if pattern == "spots":
                     for x in (18, 9, 0, -9):
                         profile = max(0.02, math.sin(math.pi * clamp((x + 39) / 84)) ** 0.65)
-                        spot = fish_turn_point((x, -0.36 * d, side * d * 0.48 * profile), yaw)
+                        spot = fish_turn_point(fish_deform((x, -0.36 * d, side * d * 0.48 * profile), phase), yaw)
                         c.oval(*fish_project(spot), 1.6, 1.6, (20, 40, 60, 180))
     else:
         side = 1 if math.cos(yaw) >= 0 else -1
-        position = fish_turn_point((34, -d * 0.23, side * d * 0.2), yaw)
+        position = fish_turn_point(fish_deform((34, -d * 0.23, side * d * 0.2), phase), yaw)
         c.oval(*fish_project(position), 1.4, 1.4, (25, 30, 34))
 
 

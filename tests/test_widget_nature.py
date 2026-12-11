@@ -325,10 +325,31 @@ class ShapesTest(unittest.TestCase):
             return max(xs) - min(xs)
         self.assertGreater(width(math.pi / 2), width(0) * 0.2)
         self.assertLess(width(math.pi / 2), width(0) * 0.5)
-        self.assertAlmostEqual(width(0), width(math.pi), places=5)
+        # Sống uốn theo chiều sâu nên phối cảnh hai phía có thể lệch nhẹ.
+        self.assertLess(abs(width(0) - width(math.pi)), width(0) * 0.04)
         for pattern in ("clown", "tang", "spine", "emperor", ""):
             for yaw in (math.pi / 4, math.pi / 2, 3 * math.pi / 4):
                 self.assertTrue(nature.turning_fish_mesh(23, yaw, pattern))
+
+    def test_fish_body_bends_and_tail_follows_its_tangent(self):
+        self.assertEqual(nature.fish_bend(34, 1), (0, 0))
+        for phase in (0, math.pi / 2, math.pi, 3 * math.pi / 2):
+            with self.subTest(phase=phase):
+                offset, slope = nature.fish_bend(-34, phase)
+                before = nature.fish_bend(-34 - 0.001, phase)[0]
+                after = nature.fish_bend(-34 + 0.001, phase)[0]
+                self.assertAlmostEqual(slope, (after - before) / 0.002, places=7)
+                for kind in ("round", "fork", "lunate"):
+                    tail = nature.turning_fish_tail(kind, 23, phase)
+                    root = tuple((tail[0][i] + tail[-1][i]) / 2 for i in range(3))
+                    self.assertAlmostEqual(root[0], -34)
+                    self.assertAlmostEqual(root[2], offset)
+                    self.assertAlmostEqual((tail[1][2] - root[2]) / (tail[1][0] - root[0]), slope)
+        for pattern in ("clown", "tang", "spine", "emperor", ""):
+            a = nature.turning_fish_mesh(23, math.pi / 3, pattern, 16, 12, math.pi / 2)
+            b = nature.turning_fish_mesh(23, math.pi / 3, pattern, 16, 12, 3 * math.pi / 2)
+            self.assertNotEqual(a, b)
+            self.assertIn("body", {material for _, _, material in a})
 
     def test_turning_fish_fins_and_snout_fit_sprite(self):
         scene = nature.make_scene("ocean", 1000, 3)
