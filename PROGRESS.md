@@ -12,7 +12,7 @@
 - Gốc hải quỳ có phản sáng mềm; xem GDI+ 12 pha. Cần kiểm cảnh thực và DPI.
 - Lá rong có hai mặt và sống nổi quay theo dòng; xem GDI+ bốn pha, kiểm giới hạn sprite trong gate. Gate 181 test (6 bỏ qua), đã cài và chạy lại; cần xem trong cảnh thực ở các DPI.
 - Ống bọt biển có thân thuôn gồm các mặt chiếu sáng, xem GDI+ phóng lớn ba chiều cao; gate 181 test (6 bỏ qua), đã cài và chạy lại. Cần xem trong cảnh thực và kiểm các DPI.
-- Đã fetch và cập nhật `main` local tới `origin/main`; nhánh 3D đã chứa commit này. Giữ các thay đổi chưa commit về đốm báo và mắt chim; thêm kiểm tra mắt bị che/cắt khi quay. Gate 181 test (6 bỏ qua), `git diff --check` đạt; 135 test thiên nhiên trên Windows đạt. Đã cài và chạy lại widget; xem ảnh GDI+ hai loài chim, hai tư thế và năm góc, cùng báo ở năm góc. Cần kiểm widget thực tế ở các DPI và tiếp tục chuyển các chi tiết 2D sang 3D trước khi kết luận hoàn tất.
+- Đã cập nhật `main` local; nhánh 3D chứa thay đổi đốm báo, mắt chim và kiểm tra che/cắt mắt. Gate 181 test (6 bỏ qua), `git diff --check` đạt; 135 test thiên nhiên trên Windows đạt. Đã cài và chạy lại widget; xem ảnh GDI+ hai loài chim, hai tư thế và năm góc, cùng báo ở năm góc. Cần kiểm DPI và tiếp tục chuyển chi tiết 2D sang 3D.
 - Voi có ngà, vòi và mắt 3D; mắt còn thấy chính diện. Xem GDI+ 5 góc; gate 198 test, Windows 1 test đạt. Sprite median trước 26,26–26,50, sau 26,51–27,29 ms; tải dao động.
 - Mỏ và cánh mòng biển, choắt có chiều sâu, quay cùng đầu; xem GDI+, kiểm biên, cài lại. Gate 147 test (4 bỏ qua), Windows đạt.
 - Càng cua có lòng và ngón 3D, kiểm 300 tư thế; 100 ảnh GDI+ giống pixel sau gộp mặt kề, cài lại.
@@ -38,12 +38,12 @@
 - Hải quỳ có 14 xúc tu ống 3D, xếp lớp và lắc theo dòng; xem GDI+ 12 pha, cài lại. Gate 177 test, Windows 135 test đạt.
 - Hải quỳ cùng màu chia sẻ ảnh đệm theo cảnh; 48 khung GDI+ giống pixel, 6 hải quỳ/2 màu: 66 → 22 ảnh đệm. Thời gian 4K dao động lớn, chưa kết luận tốc độ. Gate 178 test (6 bỏ qua), coverage 100%, Windows 136 test đạt; cài lại.
 - Hai cánh chim bờ biển có sống nổi, lông theo chiếu 3D và đổi lớp; xem GDI+ 2 loài × 5 góc × 2 tư thế. Bờ biển 1920×48: median 22,87–25,19 → 19,88–29,60 ms, p95 84,08–90,76 → 75,03–89,68 ms (90 khung/lượt; dao động). Gate 179 test (6 bỏ qua), coverage 100%, Windows 137 test đạt; cài lại.
-- PR #32 nháp.
+- Nhánh phụ cây keo có mặt 3D; xem cảnh GDI+, gate 199 test (6 bỏ qua), Windows 4 test đạt; đã cài lại. PR #32 nháp.
 
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
 - Đệm chia theo cảnh, xóa cảnh cũ sau hòa tan; kiểm Windows sáu chuyển cảnh và giới hạn đệm. Gate 135 test (3 bỏ qua); cần kiểm tương tác thật.
-- Taskbar 3840×120 hiện biểu tượng, CPU/RAM; DevqNature layered, transparent, no-activate. Chưa thử click hay DPI khác.
+- Taskbar 3840×120 hiện biểu tượng, CPU/RAM; DevqNature trong suốt, không lấy focus. Chưa thử click hay DPI khác.
 - Thú rừng có mũi 3D, mắt bám mặt đầu; xem GDI+ 6 loài × 5 góc. Gate 194 test, 2 test Windows đạt. Sprite median trước 24,03–24,21, sau 25,09–25,19 ms; cảnh rừng dao động. Đệm lát đầu không nhanh hơn, đã bỏ; 78 ảnh trùng pixel.
-- Còn mở: thay đổi đốm báo ban đầu chưa commit; các loài còn cách điệu, nhiều bộ phận và nền còn vector 2D. Cần tiếp tục chuyển đổi, tăng độ chân thật và kiểm widget ở các DPI, nền và cảnh khác nhau.
+- Còn mở: các loài còn cách điệu, nhiều bộ phận và nền còn vector 2D. Cần tiếp tục chuyển đổi, tăng độ chân thật và kiểm widget ở các DPI, nền và cảnh khác nhau.
 
 Repo hiện chỉ giữ widget taskbar Windows. Bản `devq` cũ đã cài trên máy chưa gỡ; cần người xác nhận trước khi gỡ.

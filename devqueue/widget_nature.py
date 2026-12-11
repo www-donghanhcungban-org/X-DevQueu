@@ -5712,6 +5712,9 @@ class Savanna(Scene):
         c.fill(ribbon([(x + 1.5 * k, ground - 16 * k), (x + 8 * k, top + 2 * k)], [1.6 * k, 0.9 * k]), trunk)
         c.save()
         c.translate(x, ground)
+        # Nhánh xa được tô trước thân để chỗ phân nhánh vẫn liền khối.
+        for face, light in tube_mesh(((1.5 * k, -16 * k), (8 * k, -32 * k)), (1.6 * k, 0.9 * k)):
+            c.fill(face, shade(trunk, light - 1))
         for face, light in tube_mesh(((0, 0), (1.5 * k, -16 * k), (-6 * k, -31 * k)), (2.6 * k, 1.8 * k, k)):
             c.fill(face, shade(trunk, light - 1))
         c.restore()
