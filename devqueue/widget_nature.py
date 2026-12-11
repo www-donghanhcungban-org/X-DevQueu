@@ -4520,6 +4520,7 @@ class Forest(Scene):
         rng, w = random.Random(self.seed + 1), self.w
         c.fill(rect(-1, -1, w + 2, 102), Linear(0, 0, 0, 100, ((0, (196, 222, 196)), (0.5, (146, 182, 148)), (1, (90, 120, 80)))))
         # Nhìn từ mặt đất: tán lá khép kín ở mép trên, thân cây lộ ra, càng xa càng mờ trong sương.
+        roots = []
         layers = (((168, 196, 170), (150, 182, 150), 2.5, 22, 30), ((128, 160, 124), (96, 136, 90), 4.5, 34, 22),
                   ((84, 70, 52), (52, 92, 50), 8, 58, 14))
         for trunk_tone, leaf_tone, trunk_w, gap, canopy in layers:
@@ -4533,6 +4534,7 @@ class Forest(Scene):
                        Linear(x - tw, 0, x + tw, 0, ((0, shade(trunk_tone, -0.25)), (0.65, shade(trunk_tone, 0.12)),
                                                      (1, shade(trunk_tone, -0.1)))))
                 if trunk_w > 6:
+                    roots.append((x + lean * 0.9, tw, trunk_tone))
                     c.save()
                     c.translate(x, 0)
                     for side, base_y in ((-1, 30 + 4 * math.sin(x * 0.09)), (1, 38 + 4 * math.cos(x * 0.07))):
@@ -4561,6 +4563,18 @@ class Forest(Scene):
             c.fill(ellipses(bushes), Linear(0, 74, 0, 90, ((0, shade(leaf_tone, 0.1)), (1, shade(leaf_tone, -0.2)))))
         ground = [(x, 82 + 2 * math.sin(x * 0.02) + rng.uniform(-1, 1)) for x in range(-30, int(w) + 60, 30)]
         c.fill(area(ground, 102), Linear(0, 80, 0, 100, ((0, (88, 104, 56)), (0.4, (100, 86, 52)), (1, (74, 58, 36)))))
+        for x, tw, tone in roots:
+            # Đặt rễ theo đường đất thay vì một cao độ cố định.
+            index = max(0, min(len(ground) - 2, int((x + 30) / 30)))
+            left, right = ground[index], ground[index + 1]
+            y = lerp(left[1], right[1], clamp((x - left[0]) / (right[0] - left[0]), 0, 1))
+            c.oval(x, y + 2, tw * 1.45, 1.6, (42, 47, 29, 90))
+            c.fill(blob([(x - tw * 0.48, y - 2), (x + tw * 0.48, y - 2),
+                         (x + tw * 0.75, y + 1), (x + tw * 1.3, y + 3),
+                         (x + tw * 0.2, y + 2), (x - tw * 0.25, y + 2),
+                         (x - tw * 1.35, y + 3), (x - tw * 0.75, y + 1)]),
+                   Linear(x - tw, y, x + tw, y, ((0, shade(tone, -0.3)), (0.55, shade(tone, 0.1)),
+                                                  (1, shade(tone, -0.2)))))
         for _ in range(int(w / 5)):
             x, y = rng.uniform(0, w), rng.uniform(84, 101)
             c.stroke(poly([(x, y), (x + rng.uniform(-2, 2), y - rng.uniform(2, 6))], False),
