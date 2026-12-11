@@ -1173,6 +1173,29 @@ def turtle_fin_color(depth: float, shell_depth: float) -> tuple:
     return mix((90, 84, 52), (151, 143, 91), clamp(0.5 + (depth - shell_depth) / 30))
 
 
+@lru_cache(maxsize=128)
+def turtle_eye_mark(side: int, yaw: float, radius: float, center: tuple = (57, -3)) -> tuple:
+    """Mảng mắt theo mặt đầu elipsoid, cắt phần quay khỏi camera."""
+    camera = (220 * math.sin(yaw), 0, 220 * math.cos(yaw))
+    vertices = []
+    for i in range(16):
+        angle = TAU * i / 16
+        x, y = center[0] + radius * math.cos(angle), center[1] + radius * math.sin(angle)
+        z = side * 7 * math.sqrt(max(0, 1 - ((x - 48) / 17) ** 2 - ((y + 2) / 7) ** 2))
+        point = (x, y, z)
+        normal = ((x - 48) / 289, (y + 2) / 49, z / 49)
+        visibility = sum(normal[k] * (camera[k] - point[k]) for k in range(3))
+        vertices.append((point, visibility))
+    clipped = []
+    for (a, av), (b, bv) in zip(vertices[-1:] + vertices[:-1], vertices):
+        if (av >= 0) != (bv >= 0):
+            t = av / (av - bv)
+            clipped.append(tuple(lerp(a[k], b[k], t) for k in range(3)))
+        if bv >= 0:
+            clipped.append(b)
+    return poly([fish_project(fish_turn_point(point, yaw)) for point in clipped]) if len(clipped) >= 3 else ()
+
+
 def draw_turning_turtle(c: Canvas, phase: float, yaw: float) -> None:
     """Rùa quay với mai, đầu và bốn vây bơi cùng hệ chiếu phối cảnh."""
     beat = math.sin(phase)
@@ -1222,10 +1245,11 @@ def draw_turning_turtle(c: Canvas, phase: float, yaw: float) -> None:
     for shape, light, _ in head:
         c.fill(shape, shade((151, 143, 91), light - 1))
     for side in (-1, 1):
-        position = fish_turn_point((53, -3, side * 5.5), yaw)
-        normal = fish_turn_point((0.3, -0.1, side * 0.9), yaw)
-        if normal[0] * -position[0] + normal[1] * -position[1] + normal[2] * (220 - position[2]) > 0:
-            eye(c, *fish_project(position), 1.8)
+        for radius, center, color in ((1.8, (57, -3), (25, 18, 12)), (0.99, (57, -3), (5, 5, 8)),
+                                      (0.54, (57.63, -3.63), (255, 255, 255, 230))):
+            mark = turtle_eye_mark(side, yaw, radius, center)
+            if mark:
+                c.fill(mark, color)
     for depth, points in fins:
         if depth >= shell_depth:
             fin(points, depth)

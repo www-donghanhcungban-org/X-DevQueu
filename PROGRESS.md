@@ -23,7 +23,7 @@
 - Chân thỏ, sóc thành ống 3D; đuôi sóc cong và lắc theo chiều sâu. Xem GDI+, cài lại.
 - Vây và gai cá ngựa quay 3D, mõm xếp theo chiều sâu, mắt bám và được cắt theo mặt đầu; xem GDI+ 5 góc, 4 pha. Gate 187 test (6 bỏ qua), Windows 141 test đạt.
 - Sao biển có mặt nổi, gờ năm tay và cạnh dày; xem GDI+ nhiều góc, preview biển 1920×48, cài lại. Dựng nền median 221–225 → 235–240 ms (6 mẫu/lượt).
-- Vây rùa có hai mặt, sống nổi, xếp trước/sau mai và chuyển màu liên tục theo chiều sâu; xem GDI+ 5 góc × 4 pha. Gate 184 test (6 bỏ qua).
+- Vây rùa xếp lớp theo chiều sâu; mắt bám mặt đầu, cắt khi khuất và nhìn rõ hơn chính diện. Xem GDI+ 5 góc × 4 pha; gate 188 test (6 bỏ qua).
 - Chân mòng biển, chim dẽ đi bộ là ống 3D, ngón đổi kích thước theo chiều sâu; xem GDI+ 5 góc, hai tư thế, cài lại. Gate bản PR 169 test (6 bỏ qua), coverage 100%, Windows 127 test đạt. Bờ biển 1920×48 median 11,81–12,23 → 11,02–11,57 ms, p95 34,07–34,35 → 34,19–35,50 ms; lượt khác dao động lớn.
 - Vây ngực cá heo, cá mập có hai mặt, nghiêng theo nhịp, xếp lớp theo chiều sâu; xem GDI+ 5 góc, cài lại. Gate bản PR 170 test (6 bỏ qua), coverage 100%, Windows 128 test đạt. Biển 1920×48 median 12,87–13,36 → 12,20–12,72 ms, p95 32,30–34,32 → 31,37–37,59 ms.
 - Đuôi cá heo, cá mập có hai mặt, xoay theo tiếp tuyến sống thân; xem GDI+ 5 góc, hai pha, cài lại. Gate bản PR 171 test (6 bỏ qua), coverage 100%, Windows 129 test đạt. Biển 1920×48 median 9,99–11,33 → 10,13–11,11 ms, p95 28,82–28,87 → 26,23–29,07 ms.

@@ -1796,6 +1796,20 @@ class BirdAndSeaTest(unittest.TestCase):
                             for x, y in points:
                                 self.assertTrue(-100 < x < 100 and -70 < y < 70)
 
+    def test_turtle_eye_follows_head_and_clips_when_hidden(self):
+        self.assertTrue(nature.turtle_eye_mark(1, 0, 1.8))
+        self.assertFalse(nature.turtle_eye_mark(-1, 0, 1.8))
+        self.assertTrue(nature.turtle_eye_mark(-1, math.pi, 1.8))
+        self.assertFalse(nature.turtle_eye_mark(1, math.pi, 1.8))
+        partial = nature.turtle_eye_mark(-1, 43 * math.pi / 100, 1.8)
+        self.assertGreater(len(partial), 3)
+        self.assertLess(len(partial), 17)
+        self.assertTrue(all(math.isfinite(value) for cmd in partial for value in cmd[1:]))
+        front = nature.turtle_eye_mark(1, math.pi / 2, 1.8)
+        points = [cmd[1:] for cmd in front if cmd[0] in ("M", "L")]
+        area = abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1]))) / 2
+        self.assertGreater(area, 3)
+
     def test_turtle_flippers_are_layered_by_depth(self):
         original_flipper = nature.aquatic_flipper_mesh
         original_shell = nature.turning_ellipsoid
