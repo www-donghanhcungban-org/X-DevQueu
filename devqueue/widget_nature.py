@@ -842,6 +842,21 @@ def turning_fish_tail(kind: str, depth: float, phase: float) -> tuple:
     return tuple((-34 + dx * ca, y, offset + dx * sa) for dx, y in points)
 
 
+def fish_pectoral_fins(depth: float, phase: float, yaw: float) -> tuple:
+    """Hai vây ngực đã chiếu, theo thứ tự phía xa rồi phía gần camera."""
+    offset, slope = fish_bend(24, phase)
+    center = fish_turn_point((24, depth * 0.2, offset), yaw)
+    normal = fish_turn_point((-slope, 0, 1), yaw)
+    near = 1 if normal[0] * -center[0] + normal[2] * (220 - center[2]) >= 0 else -1
+    fins = []
+    for side in (-near, near):
+        z = side * depth * 0.4
+        points = ((24, depth * 0.2, z), (10, depth * 0.05, z * 1.5),
+                  (3, depth * 0.3, z * (1.8 + 0.3 * math.sin(phase))), (14, depth * 0.46, z * 1.4))
+        fins.append(blob([fish_project(fish_turn_point(fish_deform(point, phase), yaw)) for point in points]))
+    return tuple(fins)
+
+
 def draw_turning_fish(c: Canvas, sp: dict, phase: float, yaw: float, detail: bool = True) -> None:
     """Vẽ cá lúc quay bằng cùng camera cho thân, vây và mắt hai bên."""
     d, pattern = sp["depth"] * 50, sp.get("pattern", "")
@@ -859,11 +874,14 @@ def draw_turning_fish(c: Canvas, sp: dict, phase: float, yaw: float, detail: boo
             c.stroke(poly(ray, False), fade(shade(sp.get("tail_color", sp["fin"]), -0.45), 130), 0.65)
         c.fill(projected(((-30, -d * 0.6, 0), (-14, -d * 1.25, 0), (8, -d * 1.3, 0), (20, -d * 0.75, 0))), sp["fin"])
         c.fill(projected(((-31, d * 0.42, 0), (-17, d * 1.16, 0), (-4, d * 0.8, 0))), shade(sp["fin"], -0.12))
+        far_fin, near_fin = fish_pectoral_fins(d, phase, yaw)
+        c.fill(far_fin, fade(sp["fin"], 190))
     mesh = turning_fish_mesh(d, yaw, pattern, 16, 12, phase) if detail else turning_fish_mesh(d, yaw, "", 8, 8, phase)
     c.fill(tuple(cmd for shape, _, _ in mesh for cmd in shape), sp["mid"])
     for shape, light, material in mesh:
         c.fill(shape, shade(colors[material], light - 1))
     if detail:
+        c.fill(near_fin, fade(sp["fin"], 190))
         if sp.get("snout"):
             c.fill(projected(((41, -d * 0.12, -d * 0.06), (54, d * 0.08, 0),
                               (41, d * 0.2, d * 0.06))), sp["mid"])
@@ -881,10 +899,6 @@ def draw_turning_fish(c: Canvas, sp: dict, phase: float, yaw: float, detail: boo
                     gill.append(fish_project(fish_turn_point(fish_deform((xx, yy, zz), phase), yaw)))
                 c.stroke(blob(gill, closed=False), fade(shade(sp["mid"], -0.55), 120), 0.7)
                 eye(c, *fish_project(eye3), max(2.4, d * 0.15), iris=(210, 190, 120))
-                fin_z = side * d * 0.4
-                fin = ((24, d * 0.2, fin_z), (10, d * 0.05, fin_z * 1.5),
-                       (3, d * 0.3, fin_z * (1.8 + 0.3 * math.sin(phase))), (14, d * 0.46, fin_z * 1.4))
-                c.fill(projected(fin), fade(sp["fin"], 190))
                 if pattern == "spots":
                     for x in (18, 9, 0, -9):
                         profile = max(0.02, math.sin(math.pi * clamp((x + 39) / 84)) ** 0.65)

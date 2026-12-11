@@ -37,6 +37,7 @@
 - Đuôi cá heo, cá mập có hai mặt, xoay theo tiếp tuyến sống thân; xem GDI+ 5 góc, hai pha, cài lại. Gate bản PR 171 test (6 bỏ qua), coverage 100%, Windows 129 test đạt. Biển 1920×48 median 9,99–11,33 → 10,13–11,11 ms, p95 28,82–28,87 → 26,23–29,07 ms.
 - Cá nhỏ và cá mòi uốn thân 3D; đuôi nối tiếp tuyến, vây và hoa văn theo thân. Xem GDI+ 5 góc, hai pha, cài lại. Gate bản PR 172 test (6 bỏ qua), coverage 100%, Windows 130 test đạt. Lưới tối ưu 200 mẫu trùng chính xác, 208 phép dựng median 158–179 → 70–75 ms; đệm 512 lưới khoảng 16 MiB. Biển 3840×120 không mask: median 14,82–16,14 → 16,43–17,10 ms, p95 29,95–31,62 → 32,19–38,96 ms (60 khung/lượt).
 - Đo biển 3840×120 DPI 240 với hai lớp mask từ taskbar thật, 4 lượt/bản × 90 khung: median trước 14,38–16,98, sau 14,15–19,44 ms; p95 trước 31,47–46,96, sau 32,50–48,87 ms. Sáu chuyển cảnh giữ trong suốt 13 điểm khay (234 phép kiểm). DevqNature đúng khung, có cờ xuyên chuột/không kích hoạt; 15 điểm dò không trúng lớp phủ. Chưa bấm thật hoặc thử DPI khác.
+- Vây ngực cá có hai phía, vây xa bị thân che và vây gần nổi trên thân; xem GDI+ 5 góc, 2 pha, cài lại. Gate 173 test (6 bỏ qua), coverage 100%, Windows 131 test đạt.
 - PR #32 nháp.
 
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
@@ -44,9 +45,7 @@
 - Phép chiếu thú tối ưu, 208 lưới giống chính xác; gate 135 test.
 - Tối ưu dựng cỏ: 32 pha GDI+ giống pixel; gate 135 test (3 bỏ qua).
 - Thu đệm cỏ: 32 pha giống pixel, giảm 14,56 xuống 13,15 MB. Gate 135 test (3 bỏ qua).
-- Trời có tia nắng; gate 135 test, coverage 100%.
 - Đồng bộ `origin/main`, giữ Actual Frequency; gate 135 test và Windows đạt. PR #32 nhắm main.
-- Vây manta, mai rùa và cây xa chuyển sáng; biển có vệt sáng động, đồng cỏ có hoa.
 - Thêm sao biển ở nền biển; đã cài lại.
 - Taskbar 3840×120 hiện biểu tượng, CPU/RAM; DevqNature layered, transparent, no-activate. Chưa thử click hay DPI khác.
 - Cáo, sói, gấu, lợn rừng, báo và sư tử đã dùng 3D cả hai hướng; xem GDI+, kiểm giới hạn, cài lại.

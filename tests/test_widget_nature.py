@@ -351,6 +351,24 @@ class ShapesTest(unittest.TestCase):
             self.assertNotEqual(a, b)
             self.assertIn("body", {material for _, _, material in a})
 
+    def test_pectoral_fins_are_paired_and_occluded_by_body(self):
+        sp = nature.FISH["clown"]
+        depth = sp["depth"] * 50
+        for phase in (0, math.pi / 2, math.pi, 3 * math.pi / 2):
+            for yaw in (0, math.pi / 4, math.pi / 2, 3 * math.pi / 4, math.pi):
+                with self.subTest(phase=phase, yaw=yaw):
+                    far, near = nature.fish_pectoral_fins(depth, phase, yaw)
+                    self.assertNotEqual(far, near)
+                    c = nature.Recorder()
+                    nature.draw_turning_fish(c, sp, phase, yaw)
+                    fills = [op[1] for op in c.ops if op[0] == "fill"]
+                    body = tuple(cmd for shape, _, _ in nature.turning_fish_mesh(depth, yaw, "clown", 16, 12, phase)
+                                 for cmd in shape)
+                    self.assertLess(fills.index(far), fills.index(body))
+                    self.assertLess(fills.index(body), fills.index(near))
+        self.assertNotEqual(nature.fish_pectoral_fins(depth, 0, math.pi / 2),
+                            nature.fish_pectoral_fins(depth, math.pi / 2, math.pi / 2))
+
     def test_turning_fish_fins_and_snout_fit_sprite(self):
         scene = nature.make_scene("ocean", 1000, 3)
         for kind, sp in nature.FISH.items():
