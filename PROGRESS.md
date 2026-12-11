@@ -21,7 +21,7 @@
 - Càng cua có lòng và ngón 3D, xoay cùng mai, sắp lớp theo độ sâu; mở rộng sprite, kiểm 300 tư thế. Gộp mặt kề đồng màu: 100 ảnh GDI+ giống pixel ở bốn tỷ lệ; vẽ riêng median 13,41 xuống 11,85 ms (100 mẫu, máy tải), cài lại. Hai lượt toàn cảnh dao động. Gate 150 test (5 bỏ qua), Windows 3 test đạt.
 - Đuôi sáu loài ăn cỏ quay, lắc 3D; lưới vằn ngựa vằn mịn hơn. Xem GDI+ bốn góc, kiểm tư thế, cài lại. Thảo nguyên 3840×120 mask median trước/sau 8,88/9,40 và 8,78/9,57 ms (60 khung/lượt). Gate 151 test (5 bỏ qua), coverage 100%, Windows 3 test đạt.
 - Hoa văn hươu cao cổ thành các mảng liên tục trên thân và cổ; gộp mặt kề cùng màu. Xem GDI+ nhiều góc; 52 ảnh gộp/trước gộp trùng pixel, cài lại. Thảo nguyên 3840×120 mask median 9,67/9,49 và 10,08/9,45 ms; p95 26,09/26,92 và 26,02/28,02 ms. Gate 153 test (6 bỏ qua), coverage 100%, Windows 4 test đạt.
-- PR #32 nháp, CI xanh ở commit `35b63ff`; kiểm lại CI khi cập nhật.
+- Núi đồng cỏ có sườn sáng tối dưới tuyết; xem GDI+ 900×120, cài lại. Gate 153 test (6 bỏ qua), Windows 4 test đạt, coverage 100%. PR #32 nháp; kiểm CI khi cập nhật.
 
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
 - Đệm chia theo cảnh, xóa cảnh cũ sau hòa tan. Kiểm Windows sáu chuyển cảnh, mask, giới hạn đệm; gate 135 test (3 bỏ qua). Sau hòa tan 3840×120 từ 95–144 xuống 3–4 ms; cần kiểm tương tác thật.
@@ -42,7 +42,7 @@
 - Bướm có thân, gân, đốm và râu phối cảnh; xem GDI+, kiểm 13 góc. Gate 130 test (2 bỏ qua); cần đo lại hiệu năng đồng cỏ.
 - Đã xem taskbar thực 3840×120: biểu tượng và ô CPU/RAM hiện. Cửa sổ DevqNature đang hiện có cờ layered, transparent, no-activate; chưa thử click hay DPI khác.
 - Cáo, sói, gấu, lợn rừng, báo săn đã dùng 3D ở cả hai hướng; xem ảnh GDI+, kiểm giới hạn và cài lại. Sư tử đã có bờm 3D và dùng mô hình quay ở mọi hướng; xem GDI+, gate 129 test (2 bỏ qua), đã cài lại.
-- Cua và cá ngựa có 3D, đã xem GDI+ nhiều góc và cài lại; vẫn còn cách điệu. Gate 128 test (2 bỏ qua); cần tiếp tục kiểm taskbar và các phần 3D khác.
+- Cua và cá ngựa có 3D, đã xem GDI+ nhiều góc và cài lại; vẫn còn cách điệu.
 - Đã chỉnh ô kính và thanh tải; thêm mô hình có phối cảnh cho nhiều loài, cây, rong, san hô và nấm. Thêm bọt biển, dừa và hoa rừng; đã cài và khởi động widget.
 - Còn mở: các loài đã chuyển vẫn còn cách điệu; nhiều bộ phận và nền còn vector 2D. Cần tiếp tục chuyển đổi, tăng độ chân thật, xem preview kích thước taskbar thật và kiểm widget ở các mức DPI, nền và cảnh khác nhau.
 

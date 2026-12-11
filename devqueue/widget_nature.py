@@ -4672,6 +4672,13 @@ class Meadow(Scene):
         c.fill(rect(-1, -1, w + 2, 102), Linear(0, 0, 0, 70, ((0, (70, 140, 214)), (0.7, (160, 204, 238)), (1, (226, 238, 244)))))
         peaks = [(x, 52 - rng.uniform(0, 26) ** 1.0) for x in range(-60, int(w) + 120, 60)]
         c.fill(area(peaks, 102), Linear(0, 26, 0, 60, ((0, (150, 170, 196)), (1, (120, 146, 170)))))
+        # Mỗi đoạn sống núi có hai mặt nghiêng gặp nhau ở chân núi.
+        # Màu mờ giữ cảm giác xa và để tuyết phủ liên tục lên cả hai mặt.
+        for (x0, y0), (x1, y1) in zip(peaks, peaks[1:]):
+            ridge = (lerp(x0, x1, 0.56), 69)
+            c.fill(poly([(x0, y0), (x1, y1), ridge]), (87, 111, 145, 42))
+            c.fill(poly([(x0, y0), ridge, (x0, 69)]), (220, 231, 239, 38))
+            c.fill(poly([(x1, y1), (x1, 69), ridge]), (77, 105, 137, 30))
         c.save()
         c.clip(area(peaks, 102))
         c.fill(rect(-1, -1, w + 2, 41), Linear(0, 26, 0, 40, ((0, (250, 252, 255, 230)), (1, (240, 246, 252, 0)))))
