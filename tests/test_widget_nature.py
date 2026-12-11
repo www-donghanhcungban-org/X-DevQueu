@@ -1278,6 +1278,41 @@ class BeastTest(unittest.TestCase):
             depth = sum(nature.fish_turn_point(point, yaw)[2] for point in spine) / len(spine)
             self.assertEqual(after_shell, depth >= 0)
 
+    def test_hopper_eye_visibility_follows_head(self):
+        original = nature.wader_eye_mark
+        colors = ((166, 130, 96), (234, 220, 200), (28, 22, 18))
+        for squirrel in (False, True):
+            for yaw, expected in ((0, [False, True]), (math.pi / 2, [True, True]), (math.pi, [True, False])):
+                visible = []
+
+                def mark(head, center, side, angle, radius):
+                    result = original(head, center, side, angle, radius)
+                    if radius == 2.2:
+                        visible.append(bool(result))
+                    return result
+
+                with self.subTest(squirrel=squirrel, yaw=yaw), patch.object(nature, "wader_eye_mark", side_effect=mark):
+                    nature.draw_turning_hopper(nature.Recorder(), 0.5, 0.3, 0, 0.2, colors, squirrel, yaw)
+                    self.assertEqual(visible, expected)
+
+    def test_hopper_nose_remains_volumetric_when_turning(self):
+        original = nature.turning_beast_mesh
+        colors = ((166, 130, 96), (234, 220, 200), (28, 22, 18))
+        for squirrel in (False, True):
+            for yaw in (0, math.pi / 2, math.pi):
+                noses = []
+
+                def mesh(*args, **kwargs):
+                    result = original(*args, **kwargs)
+                    if args[3:] == (4, 6):
+                        noses.append(result)
+                    return result
+
+                with self.subTest(squirrel=squirrel, yaw=yaw), patch.object(nature, "turning_beast_mesh", side_effect=mesh):
+                    nature.draw_turning_hopper(nature.Recorder(), 0.5, 0.3, 0, 0.2, colors, squirrel, yaw)
+                    self.assertEqual(len(noses), 1)
+                    self.assertTrue(noses[0])
+
     def test_hoppers_turn_with_limbs_and_fit_sprite(self):
         scene = nature.make_scene("forest", 1000, 3)
         colors = ((166, 130, 96), (234, 220, 200), (28, 22, 18))

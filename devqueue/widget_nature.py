@@ -4334,12 +4334,18 @@ def draw_turning_hopper(c: Canvas, crouch: float, stretch: float, ear: float, wa
                                                          (0, -length * 0.82, 6), (2, -length * 0.5, 8), (2, -4, 7))]
             c.fill(blob(inner), fade((220, 160, 160), 160))
     volume(head, fur)
+    head_surface = tuple(transform(p) for p in head)
     for side in (-1, 1):
-        if side * math.cos(yaw) >= -0.15:
-            p = project((hx + 3, hy - 3), side * 6)
-            eye(c, p[0], p[1], 2.2)
-    nose = project((hx + 13, hy + 1))
-    c.oval(nose[0], nose[1], 1.6, 1.3, dark)
+        for center, radius, ink in ((transform((hx + 5, hy - 3)), 2.2, (25, 18, 12)),
+                                    (transform((hx + 5, hy - 3)), 1.21, (5, 5, 8)),
+                                    (transform((hx + 5.77, hy - 3.77)), 0.66, (255, 255, 255, 230))):
+            mark = wader_eye_mark(head_surface, center, side, yaw, radius)
+            if mark:
+                c.fill(mark, ink)
+    nose = tuple(transform((hx + 13 + 1.6 * math.cos(TAU * i / 12),
+                            hy + 1 + 1.3 * math.sin(TAU * i / 12))) for i in range(12))
+    for shape, band, _ in turning_beast_mesh(nose, yaw, "", 4, 6):
+        c.fill(shape, shade(dark, (band - 0.5) * 0.25))
     for leg in legs[2:]:
         limb(leg, fur)
 
