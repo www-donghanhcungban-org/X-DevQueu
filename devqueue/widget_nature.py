@@ -2564,7 +2564,8 @@ def giraffe_spots(rings: int, sides: int, columns: int, rows: int) -> tuple:
 
 
 @lru_cache(maxsize=256)
-def turning_beast_mesh(body: tuple, yaw: float, pattern: str, count: int = 20, sides: int = 16) -> tuple:
+def turning_beast_mesh(body: tuple, yaw: float, pattern: str, count: int = 20, sides: int = 16,
+                       sway_depth: float = 0.0) -> tuple:
     """Lưới thân theo dáng riêng của loài, hoa văn gắn theo toạ độ mặt thân."""
     sections, view = beast_sections(body, count), 7.0
     cy, sy = math.cos(yaw), math.sin(yaw)
@@ -2580,9 +2581,11 @@ def turning_beast_mesh(body: tuple, yaw: float, pattern: str, count: int = 20, s
         return screen_x * factor, vertical * factor, distance
 
     rows = []
+    left, right = min(p[0] for p in body), max(p[0] for p in body)
     for x, top, bottom in sections:
         mid, radius = (top + bottom) / 2, max(0.1, (bottom - top) / 2)
-        rows.append([camera(x, -(mid - radius * sine), radius * 0.65 * cosine) for sine, cosine in angles])
+        depth = sway_depth * (right - x) / (right - left or 1)
+        rows.append([camera(x, -(mid - radius * sine), depth + radius * 0.65 * cosine) for sine, cosine in angles])
     groups = {}
     spots = giraffe_spots(count, sides, 6, 6) if pattern == "giraffe" else ()
     for i in range(len(rows) - 1):
@@ -3049,7 +3052,7 @@ def draw_turning_stocky(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw:
         tail_points = chain(root, angles, [11] * 5)
         widths = (6, 12, 16, 16, 13, 6) if kind == "fox" else (6, 11, 13, 12, 9, 4)
         tail_body = ribbon_outline(tail_points, widths)
-        for shape, band, mark in turning_beast_mesh(tail_body, yaw, "tail_tip"):
+        for shape, band, mark in turning_beast_mesh(tail_body, yaw, "tail_tip", sway_depth=5 * sway * (0.3 + 0.7 * speed)):
             c.fill(shape, ((250, 248, 240) if kind == "fox" else (40, 36, 34))
                    if mark else mix(col["back"], col["side"], band))
     elif kind in ("lion", "cheetah"):
@@ -3079,8 +3082,11 @@ def draw_turning_stocky(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw:
         for shape, light in turning_trunk_mesh(tip, widths, yaw):
             c.fill(shape, shade(tip_color, (0.45 - light) * 0.25))
     elif kind == "boar":
-        tail = [project((root[0] + dx, root[1] + dy))[:2] for dx, dy in ((0, 0), (-8, 4), (-12, 11), (-15, 8))]
-        c.stroke(blob(tail, closed=False), col["back"], 2.0)
+        sway = 2 * math.sin(TAU * pose["phase"]) * pose["speed"]
+        tail = tuple((root[0] + dx, root[1] + dy, sway * part) for dx, dy, part in
+                     ((0, 0, 0), (-8, 4, 0.4), (-12, 11, 0.7), (-15, 8, 1)))
+        for shape, light in turning_trunk_mesh(tail, (2.5, 2.2, 1.8, 0.8), yaw):
+            c.fill(shape, shade(col["back"], (0.45 - light) * 0.25))
     else:
         tail = tuple((root[0] + dx, root[1] + dy) for dx, dy in ((2, -2), (-5, -3), (-9, 0), (-6, 5), (2, 4)))
         for shape, band, _ in turning_beast_mesh(tail, yaw, ""):

@@ -1054,6 +1054,22 @@ class BeastTest(unittest.TestCase):
         self.assertNotEqual(side_view[0], side_view[1])
         self.assertEqual(front_view[0], front_view[1])
 
+    def test_forest_tails_swing_in_depth(self):
+        for kind in ("fox", "wolf", "boar"):
+            depths = []
+            sp = nature.BEASTS[kind]
+            for phase in (0.25, 0.75):
+                with self.subTest(kind=kind, phase=phase), \
+                        patch.object(nature, "turning_beast_mesh", wraps=nature.turning_beast_mesh) as body, \
+                        patch.object(nature, "turning_trunk_mesh", wraps=nature.turning_trunk_mesh) as tube:
+                    nature.draw_turning_stocky(nature.Recorder(), sp, nature.beast_pose(sp, "walk", phase), None, math.pi / 3)
+                    if kind == "boar":
+                        depths.append(tube.call_args_list[0].args[0][-1][2])
+                    else:
+                        depths.append(body.call_args_list[0].kwargs["sway_depth"])
+            self.assertGreater(depths[0], 0)
+            self.assertLess(depths[1], 0)
+
     def test_predator_tail_swings_in_depth(self):
         for kind in ("lion", "cheetah"):
             depths = []
