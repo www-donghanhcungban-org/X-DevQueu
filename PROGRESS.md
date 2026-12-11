@@ -9,6 +9,7 @@
 ## Làm đẹp widget taskbar
 
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
+- Ảnh đệm chia theo cảnh, chỉ xóa cảnh cũ sau hòa tan. Kiểm Windows cả sáu chuyển cảnh, đổi liên tiếp, mask và giới hạn đệm; gate 135 test (3 bỏ qua). Đo hai lượt 3840×120 có mask tổng hợp, khung sau hòa tan từ 95–144 xuống 3–4 ms, năm khung giống pixel; cần kiểm tương tác taskbar thật. Đã cài lại.
 - Đảo xa ở bờ biển có chuyển sáng và sườn núi có chiều sâu; xem GDI+, gate 135 test (3 bỏ qua), đã cài lại. Vây cá: đo xen kẽ biển 1920×48 không mask median trước/sau 9,0–9,2/9,2–11,7 ms; p95 27–29/24–30 ms.
 - Vây ngực cá heo và cá mập có chuyển sáng theo góc quay; xem GDI+ ba góc, kiểm 13 góc và các pha. Gate 135 test (3 bỏ qua), coverage 100%, đã cài lại; cần đo hiệu năng toàn cảnh.
 - Tối ưu phép chiếu lưới thú: 208 lưới giống chính xác; đo riêng median 81–84 xuống 60–61 ms, toàn cảnh thảo nguyên 3840×120 có mask trung vị 14–16 ms, p95 dao động 58–68 ms. Gate 135 test (3 bỏ qua), coverage 100%, đã cài lại.
@@ -20,7 +21,6 @@
 - Biển thêm vệt sáng chuyển động, gộp theo độ sáng; xem GDI+, đã cài lại. Gate 135 test (3 bỏ qua), coverage 100%; đo xen kẽ 1920×48 khi máy tải: median trước/sau 34–35/33–34 ms, p95 91–93/94–98 ms; cần đo lại.
 - Mai rùa có đốm bám bề mặt và ẩn theo góc; vây có chuyển sáng và đường gân; xem GDI+ ba góc, hai nhịp, kiểm giới hạn. Gate 134 test (3 bỏ qua), coverage 100%, đã cài lại; cần đo hiệu năng khi máy ổn định.
 - Đồng cỏ thêm hoa nhiều lớp và cây xa có chuyển sáng, đã xem GDI+ và cài lại. Bỏ nhánh vẽ thú cũ không còn được gọi; coverage nhánh 100%, gate 133 test (3 bỏ qua Linux), test GDI+ Windows đạt; đã cài lại.
-- Rừng có đom đóm lập lòe, xem preview GDI+; gate 133 test (3 bỏ qua), đã cài lại. Đo đơn rừng 1920×48 không mask: trước/sau median 17,9/13,8 ms, p95 139/143 ms khi máy tải cao; cần đo lại.
 - Test Windows GDI+ kiểm thứ tự thú gần/xa, lỗ khoét và màu biểu tượng trong sáu chuyển cảnh ở 900×48 và 1800×96; chạy Python Windows đạt, gate 132 test (3 bỏ qua trên Linux). Chưa thay thế kiểm tương tác taskbar thật.
 - Thêm sao biển có bóng và chuyển sắc trong nền biển tĩnh; xem preview GDI+, đã cài lại. Đo xen kẽ sứa trước/sau: median 37–38 ms, p95 102–106 ms khi máy tải cao; cần đo lại khi ổn định.
 - Sứa có xúc tu xếp quanh chuông theo chiều sâu, vẽ lớp trước/sau; đã xem bốn pha GDI+, kiểm vùng đệm 20 pha. Gate xanh 131 test (2 bỏ qua), đã cài lại; cần đo hiệu năng cảnh biển.
@@ -29,7 +29,6 @@
 - Cáo, sói, gấu, lợn rừng, báo săn đã dùng 3D ở cả hai hướng; xem ảnh GDI+, kiểm giới hạn và cài lại. Sư tử đã có bờm 3D và dùng mô hình quay ở mọi hướng; xem GDI+, gate 129 test (2 bỏ qua), đã cài lại.
 - Nhánh `feat/tiep-tuc-3d`: cua có mai 3D với đốm sáng, chân theo chiều sâu, càng và xoay nhẹ; đã xem ba góc và cài lại. Cá ngựa 3D: đầu cùng camera và nối cổ, vạch theo hướng; đã xem ba góc GDI+, còn cách điệu. Dựng lệnh Recorder sau làm nóng: 0,11 ms/lần; chưa đo khung hình Windows. Gate xanh: 128 test, 2 bỏ qua. Đã xem GDI+ cảnh bờ biển và ba góc cua; còn cần kiểm trên taskbar Windows và tiếp tục các phần 3D bên dưới.
 - Đã chỉnh ô kính và thanh tải; thêm mô hình có phối cảnh cho nhiều loài, cây, rong, san hô và nấm. Thêm bọt biển, dừa và hoa rừng; đã cài và khởi động widget.
-- Thỏ và sóc dùng một mô hình thân, cổ, tai, bốn chân và đuôi ở mọi góc; thêm mặt trong tai thỏ, dùng chung ảnh đệm cho các con cùng màu và tầng xa. Đã xem ảnh GDI+ ba góc và kiểm giới hạn khi nghỉ, nhảy; hình còn cách điệu.
 - Còn mở: các loài đã chuyển vẫn còn cách điệu; các loài khác vẫn quay bằng co ngang/lật, nhiều bộ phận và nền còn vector 2D, hình còn cách điệu. Cần tiếp tục chuyển đổi, tăng độ chân thật, xem preview kích thước taskbar thật và kiểm widget ở các mức DPI, nền và cảnh khác nhau.
 
 Mục tiêu: repo chỉ giữ widget taskbar Windows (theo yêu cầu "xoá hết, chỉ giữ lại widget").

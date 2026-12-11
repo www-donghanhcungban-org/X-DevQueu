@@ -30,6 +30,7 @@ class TransitionMaskTest(unittest.TestCase):
                         stage.show(nature.SCENES[0], 7, animate=False)
                         stage.frame(0.05, top=top)
                         for index, scene in enumerate(nature.SCENES[1:] + nature.SCENES[:1]):
+                            old_scene = id(stage.current)
                             stage.show(scene, index + 8, animate=True)
                             for dt in (0.05, 1.0, 1.5):
                                 stage.frame(dt, top=top)
@@ -39,6 +40,21 @@ class TransitionMaskTest(unittest.TestCase):
                                 self.assertEqual(gp.GdipBitmapGetPixel(surface.bitmap, 24, 8, ctypes.byref(pixel)), 0)
                                 self.assertEqual(pixel.value, 0xFFC82814, (scene, dt, hex(pixel.value)))
                             self.assertIsNone(stage.previous)
+                            namespaces = {key[0] for key in stage.sprites.items}
+                            self.assertNotIn(old_scene, namespaces)
+                            self.assertIn(id(stage.current), namespaces)
+                            self.assertEqual(stage.sprites.bytes, sum(image.width * image.height * 4
+                                                                      for image in stage.sprites.items.values()))
+                            self.assertLessEqual(stage.sprites.bytes, stage.sprites.budget)
+                        stage.show("shore", 100, animate=True)
+                        stage.frame(0.05, top=top)
+                        discarded = id(stage.previous)
+                        retained = id(stage.current)
+                        stage.show("forest", 101, animate=True)  # đổi tiếp khi hoà tan chưa xong
+                        self.assertNotIn(discarded, {key[0] for key in stage.sprites.items})
+                        self.assertIn(retained, {key[0] for key in stage.sprites.items})
+                        stage.show("sky", 102, animate=False)
+                        self.assertEqual(stage.sprites.bytes, 0)
                     finally:
                         top.close()
                         stage.close()

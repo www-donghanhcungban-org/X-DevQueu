@@ -4620,8 +4620,7 @@ class Surface:  # pragma: no cover - chỉ có trên Windows
 
 
 class SpriteCache:  # pragma: no cover - chỉ có trên Windows
-    """Ảnh đệm của từng tư thế con vật (LRU), giới hạn theo dung lượng điểm ảnh. Xoá sạch khi đổi cảnh hay đổi
-    cỡ để id cũ không bị dùng nhầm."""
+    """Ảnh đệm tư thế theo cảnh (LRU), giới hạn theo dung lượng điểm ảnh."""
 
     def __init__(self, budget: int = 48 << 20):
         from collections import OrderedDict
@@ -4647,12 +4646,19 @@ class SpriteCache:  # pragma: no cover - chỉ có trên Windows
         self.items.clear()
         self.bytes = 0
 
+    def drop_scene(self, namespace):
+        for key in [key for key in self.items if key[0] == namespace]:
+            image = self.items.pop(key)
+            self.bytes -= image.width * image.height * 4
+            image.close()
+
 
 class GdipCanvas(Canvas):  # pragma: no cover - chỉ có trên Windows
     def __init__(self, gp, gfx):
         import ctypes
         self.ctypes, self.gp, self.g, self.states = ctypes, gp, gfx, []
         self.sprites: SpriteCache | None = None  # có thì con vật vẽ qua ảnh đệm
+        self.sprite_scene = None  # phân biệt ảnh đệm của hai cảnh khi hoà tan
         self.unit = 1.0  # điểm ảnh thiết bị trên một đơn vị cảnh
 
     def sprite(self, owner, key, painter, bounds, x, y, size=100.0, face=1.0, angle=0.0):
@@ -4665,7 +4671,7 @@ class GdipCanvas(Canvas):  # pragma: no cover - chỉ có trên Windows
         x0, y0, x1, y1 = bounds
         fast = not angle and abs(abs(face) - 1) < 1e-3
         mirror = fast and face < 0
-        full = (id(owner), key, self.fog, round(k, 3), mirror)
+        full = (self.sprite_scene, id(owner), key, self.fog, round(k, 3), mirror)
         image = self.sprites.get(full)
         if image is None:
             image = Surface(self.gp, max(1, math.ceil((x1 - x0) * k) + 2), max(1, math.ceil((y1 - y0) * k) + 2))
@@ -4920,7 +4926,7 @@ class Stage:  # pragma: no cover - chỉ có trên Windows
         layer = self.layers.pop(id(scene), None)
         if layer:
             layer.close()
-        self.sprites.clear()
+        self.sprites.drop_scene(id(scene))
 
     def layer(self, scene: Scene) -> Surface:
         if id(scene) not in self.layers:
@@ -4933,6 +4939,7 @@ class Stage:  # pragma: no cover - chỉ có trên Windows
 
     def paint_scene(self, target: Surface, scene: Scene, middle: Cutout | None, top: Cutout | None) -> None:
         canvas, k = target.canvas, target.height / 100
+        canvas.sprite_scene = id(scene)
         canvas.image(self.layer(scene))
         canvas.save()
         canvas.scale(k, k)
