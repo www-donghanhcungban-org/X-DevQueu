@@ -277,6 +277,21 @@ class ShapesTest(unittest.TestCase):
         self.assertTrue(all(math.isfinite(value) for shape, _ in mesh for cmd in shape for value in cmd[1:]))
         self.assertEqual(nature.coral_mesh(24, random.Random(7), 0), [])
 
+    def test_scallop_shell_has_ridges_and_changes_with_rotation(self):
+        geometries = []
+        for yaw in (-0.48, 0, 0.48):
+            outline, faces, ribs = nature.scallop_shell_mesh(yaw)
+            self.assertTrue(outline)
+            self.assertGreater(len(faces), 1)
+            self.assertEqual(len(ribs), 8)
+            self.assertGreater(len({light for _, light in faces}), 1)
+            for shape in (outline, *(shape for shape, _ in faces), *ribs):
+                for cmd in shape:
+                    self.assertTrue(all(math.isfinite(value) and abs(value) < 2 for value in cmd[1:]))
+            geometries.append((outline, faces, ribs))
+        self.assertNotEqual(geometries[0], geometries[1])
+        self.assertNotEqual(geometries[1], geometries[2])
+
     def test_starfish_mesh_has_five_raised_arms_and_visible_edges(self):
         for angle in (0, math.pi / 10, math.pi / 3):
             with self.subTest(angle=angle):

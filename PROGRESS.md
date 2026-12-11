@@ -39,16 +39,14 @@
 - Đo biển 3840×120 DPI 240 với hai lớp mask từ taskbar thật, 4 lượt/bản × 90 khung: median trước 14,38–16,98, sau 14,15–19,44 ms; p95 trước 31,47–46,96, sau 32,50–48,87 ms. Sáu chuyển cảnh giữ trong suốt 13 điểm khay (234 phép kiểm). DevqNature đúng khung, có cờ xuyên chuột/không kích hoạt; 15 điểm dò không trúng lớp phủ. Chưa bấm thật hoặc thử DPI khác.
 - Vây ngực cá có hai phía, vây xa bị thân che và vây gần nổi trên thân; xem GDI+ 5 góc, 2 pha, cài lại. Gate 173 test (6 bỏ qua), coverage 100%, Windows 131 test đạt.
 - Xúc tu và thùy sứa lặp liên tục; bốn cấu trúc trong chuông đặt theo chiều sâu dưới lưới trong suốt. Xem GDI+ 20 pha, cài lại. Gate 174 test (6 bỏ qua), coverage 100%, Windows 132 test đạt.
+- Vỏ sò nền biển có mặt lồi, gờ 3D và nhiều góc đặt; xem GDI+ 5 góc, cài lại. Dựng nền 1920×48: median 150,53–152,28 → 126,54–131,97 ms (6 mẫu/lượt; dao động). Gate 175 test (6 bỏ qua), coverage 100%, Windows 133 test đạt.
 - PR #32 nháp.
 
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
 - Đệm chia theo cảnh, xóa cảnh cũ sau hòa tan; kiểm Windows sáu chuyển cảnh và giới hạn đệm. Gate 135 test (3 bỏ qua); cần kiểm tương tác thật.
-- Phép chiếu thú tối ưu, 208 lưới giống chính xác; gate 135 test.
-- Đồng bộ `origin/main`, giữ Actual Frequency; gate 135 test và Windows đạt. PR #32 nhắm main.
 - Thêm sao biển ở nền biển; đã cài lại.
 - Taskbar 3840×120 hiện biểu tượng, CPU/RAM; DevqNature layered, transparent, no-activate. Chưa thử click hay DPI khác.
 - Cáo, sói, gấu, lợn rừng, báo và sư tử đã dùng 3D cả hai hướng; xem GDI+, kiểm giới hạn, cài lại.
-- Đã thêm phối cảnh cho nhiều loài, cây, rong, san hô và nấm; cài và chạy widget.
 - Còn mở: thay đổi đốm báo ban đầu chưa commit; các loài còn cách điệu, nhiều bộ phận và nền còn vector 2D. Cần tiếp tục chuyển đổi, tăng độ chân thật và kiểm widget ở các DPI, nền và cảnh khác nhau.
 
 Mục tiêu: repo chỉ giữ widget taskbar Windows (theo yêu cầu "xoá hết, chỉ giữ lại widget").

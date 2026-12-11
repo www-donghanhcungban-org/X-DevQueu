@@ -4514,6 +4514,43 @@ class Scene:
             c.fog = None
 
 
+@lru_cache(maxsize=9)
+def scallop_shell_mesh(yaw: float) -> tuple:
+    """Mặt vỏ sò lồi, gờ tỏa từ bản lề; camera nhìn hơi từ trên xuống."""
+    sectors, rings = 16, 4
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    rows = []
+    for i in range(rings + 1):
+        radius = i / rings
+        row = []
+        for j in range(sectors + 1):
+            angle = -math.pi / 2 + math.pi * j / sectors
+            x, y = 1.2 * radius * math.sin(angle), -1.12 * radius * math.cos(angle)
+            z = 0.38 * math.sin(math.pi * radius * 0.85) * (0.75 + 0.25 * math.cos(12 * angle))
+            row.append((x * cy - z * sy, y + 0.25 * z, x * sy + z * cy))
+        rows.append(row)
+
+    def project(point):
+        x, y, z = point
+        scale = 6 / (6 - z)
+        return x * scale, y * scale
+
+    groups = {}
+    for i in range(rings):
+        for j in range(sectors):
+            a, b, d, e = rows[i][j], rows[i + 1][j], rows[i + 1][j + 1], rows[i][j + 1]
+            ux, uy, uz = (b[k] - a[k] for k in range(3))
+            vx, vy, vz = (d[k] - a[k] for k in range(3))
+            nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+            length = math.sqrt(nx * nx + ny * ny + nz * nz) or 1
+            light = round(clamp(0.8 + (-0.35 * nx - 0.4 * ny + 0.8 * nz) / length * 0.25, 0.45, 1.1) * 8) / 8
+            groups.setdefault(light, []).extend(poly([project(p) for p in (a, b, d, e)]))
+    rim = tuple(project(p) for p in rows[-1])
+    outline = poly((project(rows[0][0]), *rim))
+    ribs = tuple(poly([project(rows[i][j]) for i in range(rings + 1)], False) for j in range(1, sectors, 2))
+    return outline, tuple((tuple(shape), light) for light, shape in groups.items()), ribs
+
+
 class Ocean(Scene):
     name = "ocean"
     haze = (24, 104, 150)
@@ -4591,20 +4628,21 @@ class Ocean(Scene):
                    Linear(0, 0, 0, 100, ((0, (230, 250, 255, round(a))), (1, (230, 250, 255, 0)))))
         for _ in range(int(w / 260) + 1):
             x, r = rng.uniform(0, w), rng.uniform(5, 8)
-            # Vỏ sò xòe từ bản lề sát cát, các gờ tỏa về mép cong.
+            # Vỏ sò lồi, có các gờ nổi hướng tâm; nằm trong nền đệm tĩnh.
             y = 92
             c.oval(x + r * 0.1, y + 0.8, r * 1.35, r * 0.28, (24, 36, 34, 85))
-            rim = [(x + math.cos(math.pi + math.pi * i / 12) * r * 1.2,
-                    y + math.sin(math.pi + math.pi * i / 12) * r * 1.12) for i in range(13)]
-            shell = [*rim, (x + r * 0.35, y + r * 0.12), (x - r * 0.35, y + r * 0.12)]
-            c.fill(blob(shell, tension=0.4), Radial(x - r * 0.3, y - r * 0.8, r * 1.6, r * 1.2,
-                                                   ((0, (240, 215, 153)), (0.6, (190, 158, 91)),
-                                                    (1, (111, 92, 55)))))
-            for i in range(1, 12):
-                edge = rim[i]
-                mid = (lerp(x, edge[0], 0.55), lerp(y, edge[1], 0.68))
-                c.stroke(blob([(x, y), mid, edge], closed=False), (105, 80, 45, 105), 0.55)
-            c.stroke(blob([rim[0], (x, y + r * 0.12), rim[-1]], closed=False), (245, 220, 166, 150), 0.6)
+            yaw = round(math.sin(x) * 4) * 0.12
+            outline, faces, ribs = scallop_shell_mesh(yaw)
+            c.save()
+            c.translate(x, y)
+            c.scale(r, r)
+            c.fill(outline, (190, 158, 91))
+            for shape, light in faces:
+                c.fill(shape, shade((190, 158, 91), light - 1))
+            for rib in ribs:
+                c.stroke(rib, (105, 80, 45, 110), 0.06)
+            c.stroke(outline, (245, 220, 166, 150), 0.06)
+            c.restore()
         for _ in range(int(w / 300) + 1):
             x, y, r = rng.uniform(0, w), rng.uniform(91, 96), rng.uniform(4, 7)
             angle = rng.uniform(0, TAU)
