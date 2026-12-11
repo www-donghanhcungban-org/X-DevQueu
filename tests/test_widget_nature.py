@@ -1466,6 +1466,23 @@ class BeastTest(unittest.TestCase):
             self.assertGreater(depths[0], 0)
             self.assertLess(depths[1], 0)
 
+    def test_stocky_eyes_follow_head_visibility(self):
+        original = nature.wader_eye_mark
+        for kind in ("fox", "wolf", "bear", "boar", "lion", "cheetah"):
+            sp = nature.BEASTS[kind]
+            for yaw, expected in ((0, [False, True]), (math.pi / 2, [True, True]), (math.pi, [True, False])):
+                visible = []
+
+                def mark(head, center, side, angle, radius):
+                    result = original(head, center, side, angle, radius)
+                    if abs(radius - 1.3 * sp["head"]["scale"]) < 1e-6:
+                        visible.append(bool(result))
+                    return result
+
+                with self.subTest(kind=kind, yaw=yaw), patch.object(nature, "wader_eye_mark", side_effect=mark):
+                    nature.draw_turning_stocky(nature.Recorder(), sp, nature.beast_pose(sp, "walk", 0.25), None, yaw)
+                    self.assertEqual(visible, expected)
+
     def test_stocky_ears_straddle_head_for_both_facing_directions(self):
         ear_color = (1, 2, 3)
         for kind in ("fox", "wolf", "bear", "boar", "lion", "cheetah"):

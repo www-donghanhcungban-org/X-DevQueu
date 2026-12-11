@@ -3716,14 +3716,17 @@ def draw_turning_stocky(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw:
     for shape, band, _ in turning_beast_mesh(nose, yaw, "", 4, 6):
         c.fill(shape, shade((24, 18, 16), (band - 0.5) * 0.25))
     for side in (-1, 1):
-        if side * math.cos(yaw) >= -0.15:
-            point = project(head_point((12, -1)), side * 3 * hd["scale"])
-            eye(c, point[0], point[1], 1.3 * hd["scale"], col.get("iris", (196, 140, 40)))
+        for center, radius, ink in ((head_point((14, -1)), 1.3, col.get("iris", (196, 140, 40))),
+                                    (head_point((14, -1)), 0.715, (5, 5, 8)),
+                                    (head_point((14.455, -1.455)), 0.39, (255, 255, 255, 230))):
+            mark = wader_eye_mark(head, center, side, yaw, radius * hd["scale"])
+            if mark:
+                c.fill(mark, ink)
         if kind == "boar" and side * math.cos(yaw) >= -0.15:
             tusk = [project(head_point(p), side * 3 * hd["scale"])[:2] for p in ((22, 7), (25, 9), (27, 3))]
             c.stroke(blob(tusk, closed=False), (224, 210, 175), 2.0 * hd["scale"])
         if kind == "cheetah" and side * math.cos(yaw) >= -0.15:
-            tear = [project(head_point(p), side * 3 * hd["scale"])[:2] for p in ((12, 0), (15, 3), (18, 5))]
+            tear = [project(head_point(p), side * 3 * hd["scale"])[:2] for p in ((14, 0), (16, 3), (19, 5))]
             c.stroke(blob(tear, closed=False), col["marks"], hd["scale"])
     draw_ear(-far)
     for _, leg in legs[2:]:

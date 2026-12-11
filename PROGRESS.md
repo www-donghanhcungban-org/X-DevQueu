@@ -43,7 +43,7 @@
 - Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
 - Đệm chia theo cảnh, xóa cảnh cũ sau hòa tan; kiểm Windows sáu chuyển cảnh và giới hạn đệm. Gate 135 test (3 bỏ qua); cần kiểm tương tác thật.
 - Taskbar 3840×120 hiện biểu tượng, CPU/RAM; DevqNature layered, transparent, no-activate. Chưa thử click hay DPI khác.
-- Thú rừng có mũi dựng cùng đầu 3D; xem GDI+ 6 loài × 5 góc. Lưới 4×6 so với 6×8: median 24,39–24,63 và 24,57–24,86 ms, tải dao động. Gate 193 test (6 bỏ qua).
+- Thú rừng có mũi 3D, mắt bám mặt đầu; xem GDI+ 6 loài × 5 góc. Gate 194 test, 2 test Windows đạt. Sprite median trước 24,03–24,21, sau 25,09–25,19 ms; cảnh rừng dao động. Đệm lát đầu không nhanh hơn, đã bỏ; 78 ảnh trùng pixel.
 - Còn mở: thay đổi đốm báo ban đầu chưa commit; các loài còn cách điệu, nhiều bộ phận và nền còn vector 2D. Cần tiếp tục chuyển đổi, tăng độ chân thật và kiểm widget ở các DPI, nền và cảnh khác nhau.
 
 Repo hiện chỉ giữ widget taskbar Windows. Bản `devq` cũ đã cài trên máy chưa gỡ; cần người xác nhận trước khi gỡ.
