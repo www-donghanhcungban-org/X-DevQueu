@@ -2794,6 +2794,24 @@ def zebra_leg_stripes(points: tuple, widths: tuple, yaw: float) -> tuple:
     return tuple(commands)
 
 
+def turning_hoof_mesh(fet: tuple, toe: tuple, size: float, yaw: float) -> tuple:
+    """Móng dạng nêm có bề rộng, quay và chiếu cùng bàn chân."""
+    angle = math.atan2(toe[0] - fet[0], toe[1] - fet[1])
+    skew = angle - math.radians(118)
+    front = (toe[0] - math.sin(angle) * size, toe[1] - math.cos(angle) * size)
+    heel = (toe[0] + math.sin(skew) * size * 1.05, toe[1] + math.cos(skew) * size * 1.05)
+    back = (heel[0] - math.sin(angle) * size * 0.5, heel[1] - math.cos(angle) * size * 0.5)
+    profile = (front, toe[:2], heel, back)
+    rows = [tuple(bird_camera(x, -y, toe[2] + side * size * 0.45, yaw, 7) for x, y in profile)
+            for side in (-1, 1)]
+    faces = [(rows[0], -0.12), (tuple(reversed(rows[1])), 0.06)]
+    for i, light in enumerate((0.12, -0.16, -0.22, -0.04)):
+        j = (i + 1) % len(profile)
+        faces.append(((rows[0][i], rows[0][j], rows[1][j], rows[1][i]), light))
+    return tuple((poly([p[:2] for p in face]), light) for face, light in
+                 sorted(faces, key=lambda item: sum(p[2] for p in item[0]) / len(item[0])))
+
+
 def draw_leg(c: Canvas, sp: dict, col: dict, end: str, far: bool, pivot, knee, fet, toe, phi,
              perspective: tuple = (1, 1, 1, 1), rig: tuple | None = None) -> None:
     leg = sp[end]
@@ -2816,7 +2834,7 @@ def draw_leg(c: Canvas, sp: dict, col: dict, end: str, far: bool, pivot, knee, f
             c.fill(face, shade(lower, light - 1))
     else:
         points, yaw = rig
-        for face, light in turning_trunk_mesh(points, (leg["w"][0], leg["w"][1], leg["w"][3]), yaw):
+        for face, light in turning_trunk_mesh(points[:3], (leg["w"][0], leg["w"][1], leg["w"][3]), yaw):
             c.fill(face, shade(lower, (0.45 - light) * 0.3 - 0.12))
     if not far:  # mép trước bắt sáng: chân tròn trịa
         c.fill(ribbon([(x + w * 0.2, y) for (x, y), w in zip((pivot, knee, fet), (w0, w1, w3))], [w0 * 0.3, w1 * 0.3, w3 * 0.25]),
@@ -2835,10 +2853,13 @@ def draw_leg(c: Canvas, sp: dict, col: dict, end: str, far: bool, pivot, knee, f
                     stripes.extend(poly([(m[0] - nx, m[1] - ny + 1), (m[0] + nx, m[1] + ny - 1)], False))
             stripes = tuple(stripes)
         else:
-            stripes = zebra_leg_stripes(points, (leg["w"][0], leg["w"][1], leg["w"][3]), yaw)
+            stripes = zebra_leg_stripes(points[:3], (leg["w"][0], leg["w"][1], leg["w"][3]), yaw)
         c.stroke(stripes, shade(lower, -0.75), 2.0 * (p0 + p1 + p2) / 3)
         c.restore()
-    if kind == "hoof":
+    if kind == "hoof" and rig is not None:
+        for face, light in turning_hoof_mesh(points[2], points[3], leg["hoof"], yaw):
+            c.fill(face, shade(hoof, light))
+    elif kind == "hoof":
         a, s = math.radians(phi), math.radians(phi - 118)
         h = leg["hoof"] * p3
         front = (toe[0] - math.sin(a) * h, toe[1] - math.cos(a) * h)
@@ -3330,7 +3351,7 @@ def draw_turning_ungulate(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
         pp, pk, pf, pt = (project(p, z) for p in (pivot, knee, fet, toe))
         phi = math.degrees(math.atan2(pt[0] - pf[0], pt[1] - pf[1]))
         perspective = tuple(450 / (450 - p[2]) for p in (pp, pk, pf, pt))
-        rig = (tuple((p[0], p[1], z) for p in (pivot, knee, fet)), yaw)
+        rig = (tuple((p[0], p[1], z) for p in (pivot, knee, fet, toe)), yaw)
         legs.append((pp[2], (end, pp[:2], pk[:2], pf[:2], pt[:2], phi, perspective, rig)))
     legs.sort(key=lambda item: item[0])
     root = tf(sp["tail_root"])
@@ -3546,7 +3567,7 @@ def draw_turning_elephant(c: Canvas, sp: dict, pose: dict, coat: dict | None, ya
         pp, pk, pf, pt = (project(p, z) for p in (pivot, knee, fet, toe))
         phi = math.degrees(math.atan2(pt[0] - pf[0], pt[1] - pf[1]))
         perspective = tuple(450 / (450 - p[2]) for p in (pp, pk, pf, pt))
-        rig = (tuple((p[0], p[1], z) for p in (pivot, knee, fet)), yaw)
+        rig = (tuple((p[0], p[1], z) for p in (pivot, knee, fet, toe)), yaw)
         legs.append((pp[2], (end, pp[:2], pk[:2], pf[:2], pt[:2], phi, perspective, rig)))
     legs.sort(key=lambda item: item[0])
     root = tf(sp["tail_root"])
@@ -3667,7 +3688,7 @@ def draw_turning_stocky(c: Canvas, sp: dict, pose: dict, coat: dict | None, yaw:
         pp, pk, pf, pt = (project(p, z) for p in (pivot, knee, fet, toe))
         phi = math.degrees(math.atan2(pt[0] - pf[0], pt[1] - pf[1]))
         perspective = tuple(450 / (450 - p[2]) for p in (pp, pk, pf, pt))
-        rig = (tuple((p[0], p[1], z) for p in (pivot, knee, fet)), yaw)
+        rig = (tuple((p[0], p[1], z) for p in (pivot, knee, fet, toe)), yaw)
         legs.append((pp[2], (end, pp[:2], pk[:2], pf[:2], pt[:2], phi, perspective, rig)))
     legs.sort(key=lambda item: item[0])
 

@@ -38,14 +38,14 @@
 - Hải quỳ có 14 xúc tu ống 3D, xếp lớp và lắc theo dòng; xem GDI+ 12 pha, cài lại. Gate 177 test, Windows 135 test đạt.
 - Hải quỳ cùng màu chia sẻ ảnh đệm; 48 khung GDI+ trùng pixel, 66 → 22 ảnh đệm. Tốc độ 4K chưa rõ. Gate 178 test, Windows 136 test đạt; cài lại.
 - Cánh chim bờ biển có sống nổi và đổi lớp; xem GDI+ 2 loài × 5 góc × 2 tư thế. Bờ biển 1920×48: median 22,87–25,19 → 19,88–29,60 ms, p95 84,08–90,76 → 75,03–89,68 ms (dao động). Gate 179 test, Windows 137 test đạt; cài lại.
-- Mặt thân thú mịn hơn; dải linh dương không lan lên cổ. Gate 200 test, Windows 2 test đạt. Sprite median 20,87–21,11 → 23,98–24,11 ms; cảnh 1920×48 median 99,20–100,42 → 96,55–100,85, p95 498–549 → 522–559 ms (dao động). Hai tối ưu chậm hơn đã bỏ.
+- Mặt thân thú mịn hơn; dải linh dương không lan lên cổ. Gate 200 test, Windows 2 test đạt. Sprite chậm hơn; hiệu năng cảnh dao động, hai tối ưu chậm hơn đã bỏ.
 - Chân cò bay có khối 3D, xếp trước/sau thân; xem GDI+ 5 góc, 2 pha. Gate 199 test (6 bỏ qua), Windows 3 test đạt; cài lại. Sprite median 5,24–5,31 → 6,12–6,17 ms; chưa đo cảnh.
 - Gạc hươu, sừng linh dương có khối 3D; xem GDI+ 5 góc, 2 tư thế, kiểm biên 80 tư thế; gate 199 test (6 bỏ qua), Windows 3 test đạt; cài lại.
 - Nhánh phụ cây keo có mặt 3D; xem cảnh GDI+, gate 199 test (6 bỏ qua), Windows 4 test đạt; đã cài lại. PR #32 nháp.
+- Móng thú ăn cỏ có bề rộng và quay theo chân 3D; xem GDI+ 6 loài × 5 góc, gate 202 test (6 bỏ qua), Windows 2 test đạt; cài và chạy lại widget. Chưa đánh giá hiệu năng hay DPI khác.
 
-- Mục tiêu: lần lượt chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
-- Đệm chia theo cảnh, xóa cảnh cũ sau hòa tan; kiểm Windows sáu chuyển cảnh và giới hạn đệm. Cần kiểm tương tác thật.
-- Taskbar 3840×120 hiển thị đúng; chưa thử click hay DPI khác.
+- Mục tiêu: chuyển các loài sang 3D chân thật, thêm cây cối và san hô, khởi động lại widget.
+- Đệm chia theo cảnh, xóa cảnh cũ sau hòa tan; đã kiểm sáu chuyển cảnh. Taskbar 3840×120 hiển thị đúng; chưa thử click hay DPI khác.
 - Thú rừng có mũi 3D, mắt bám mặt đầu; xem GDI+ 6 loài × 5 góc. Gate 194 test, 2 test Windows đạt. Sprite median trước 24,03–24,21, sau 25,09–25,19 ms; cảnh rừng dao động. Đệm lát đầu không nhanh hơn, đã bỏ; 78 ảnh trùng pixel.
 - Còn mở: các loài còn cách điệu, nhiều bộ phận và nền còn vector 2D. Cần tiếp tục chuyển đổi, tăng độ chân thật và kiểm widget ở các DPI, nền và cảnh khác nhau.
 

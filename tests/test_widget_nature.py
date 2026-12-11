@@ -1435,7 +1435,7 @@ class BeastTest(unittest.TestCase):
                         points, rig_yaw = call.kwargs["rig"]
                         self.assertEqual(rig_yaw, yaw)
                         depths.append(points[0][2])
-                        for (x, y, z), projected in zip(points, call.args[5:8]):
+                        for (x, y, z), projected in zip(points, call.args[5:9]):
                             self.assertEqual(nature.bird_camera(x, -y, z, yaw, 7)[:2], projected)
                     self.assertLess(min(depths), 0)
                     self.assertGreater(max(depths), 0)
@@ -1449,6 +1449,21 @@ class BeastTest(unittest.TestCase):
             self.assertTrue(all(math.isfinite(value) for cmd in stripes for value in cmd[1:]))
             shapes.append(stripes)
         self.assertEqual(len(set(shapes)), len(shapes))
+
+    def test_turning_hoof_has_depth_and_follows_toe(self):
+        fet, toe, size = (4, -12, 6), (7, 0, 6), 5
+        meshes = []
+        for yaw in (0, math.pi / 4, math.pi / 2, 3 * math.pi / 4, math.pi):
+            mesh = nature.turning_hoof_mesh(fet, toe, size, yaw)
+            self.assertEqual(len(mesh), 6)
+            vertices = {tuple(cmd[1:]) for face, _ in mesh for cmd in face if cmd[0] in ("M", "L")}
+            for side in (-1, 1):
+                projected = nature.bird_camera(toe[0], -toe[1], toe[2] + side * size * 0.45, yaw, 7)
+                self.assertIn(projected[:2], vertices)
+            self.assertTrue(all(math.isfinite(value) for point in vertices for value in point))
+            meshes.append(mesh)
+        self.assertEqual(len(set(meshes)), len(meshes))
+        self.assertNotEqual(meshes[0], nature.turning_hoof_mesh(fet, (8, 0, 6), size, 0))
 
     def test_elephant_tail_follows_phase_and_turn(self):
         sp = nature.BEASTS["elephant"]
