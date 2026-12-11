@@ -640,6 +640,26 @@ class CreatureBehaviourTest(unittest.TestCase):
         self.assertLess(jelly.drift, 0)
         self.assertLessEqual(jelly.x, scene.w + 19)
 
+    def test_jelly_animation_loops_without_a_jump(self):
+        jelly = nature.Jelly(self.scene("ocean"), 0.5, 30)
+        def render(phase):
+            canvas = nature.Recorder()
+            jelly.paint(canvas, phase)
+            return canvas.ops
+
+        def compare(a, b):
+            if isinstance(a, (tuple, list)):
+                self.assertEqual(len(a), len(b))
+                for x, y in zip(a, b):
+                    compare(x, y)
+            elif isinstance(a, (int, float)):
+                self.assertAlmostEqual(a, b, places=6)
+            else:
+                self.assertEqual(a, b)
+
+        compare(render(0), render(math.tau))
+        self.assertNotEqual(render(0), render(math.pi / 2))
+
     def test_jelly_tentacles_fit_sprite_during_pulse(self):
         jelly = nature.Jelly(self.scene("ocean"), 0.5, 30)
         for step in range(20):

@@ -1225,7 +1225,7 @@ class Jelly(Creature):
             angle = TAU * i / 10
             x0, z0 = bw * 0.76 * math.cos(angle), bw * 0.50 * math.sin(angle)
             pts = [fish_project((x0 + 5 * math.sin(phase - j * 0.7 + i) * j / 6,
-                                 3 + j * 15, z0 + 3 * math.sin(phase * 0.7 + j * 0.4 + i) * j / 6))
+                                 3 + j * 15, z0 + 3 * math.sin(phase + j * 0.4 + i) * j / 6))
                    for j in range(7)]
             c.stroke(blob(pts, closed=False), fade(self.color, 100 if z0 >= 0 else 65), 1.3)
 
@@ -1235,10 +1235,10 @@ class Jelly(Creature):
             center, left, right = [], [], []
             for j, width in enumerate((3, 3.5, 3, 2, 0.75)):
                 t = j / 4
-                twist = phase * 0.5 - j * 0.55 + i * 0.8
+                twist = 0.8 * math.sin(phase) - j * 0.55 + i * 0.8
                 x = i * 8 + 7 * math.sin(phase - j * 0.8 + i) * t
                 y = 2 + j * 11
-                z = i * 4 + 4 * math.sin(phase * 0.7 - j * 0.65 + i) * t
+                z = i * 4 + 4 * math.sin(phase - j * 0.65 + i) * t
                 dx, dz = width * math.cos(twist), width * math.sin(twist)
                 center.append(fish_project((x, y, z)))
                 left.append(fish_project((x - dx, y, z - dz)))
@@ -1250,10 +1250,15 @@ class Jelly(Creature):
                      (bw * 0.92, -bh * 0.5), (bw, 4), (bw * 0.5, 0.5), (0, 2), (-bw * 0.5, 0.5)])
         c.fill(bell, Radial(0, -bh * 0.55, bw * 1.25, bh * 1.35, ((0, fade(shade(self.color, 0.7), 200)),
                                                                    (0.65, fade(self.color, 120)), (1, fade(self.color, 50)))))
+        # Các cấu trúc bên trong nằm sau lớp lưới chuông trong suốt.
+        for i in range(4):
+            angle = TAU * i / 4
+            x, y, z = bw * 0.42 * math.cos(angle), -bh * 0.35, bw * 0.3 * math.sin(angle)
+            scale = 220 / (220 - z)
+            c.oval(*fish_project((x, y + z * 0.35, z)), bw * 0.11 * scale, bh * 0.12 * scale,
+                   fade(shade(self.color, -0.35), 90))
         for face, light in jelly_mesh(bw, bh):
             c.fill(face, fade(shade(self.color, light - 0.5), 30))
-        for i in range(4):
-            c.oval(lerp(-bw * 0.45, bw * 0.45, i / 3), -bh * 0.35, bw * 0.13, bh * 0.16, fade(shade(self.color, -0.35), 90))
         c.stroke(blob([(-bw * 0.8, -bh * 0.6), (0, -bh * 0.98), (bw * 0.8, -bh * 0.6)], closed=False),
                  (255, 255, 255, 110), 1.6)
         for i in range(6):
