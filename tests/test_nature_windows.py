@@ -11,6 +11,33 @@ from devqueue import widget_nature as nature
 
 @unittest.skipUnless(sys.platform == "win32", "cần GDI+ của Windows")
 class TransitionMaskTest(unittest.TestCase):
+    def test_slow_frame_advances_both_scenes_in_small_steps(self):
+        class GpInput(ctypes.Structure):
+            _fields_ = [("version", ctypes.c_uint32), ("callback", ctypes.c_void_p),
+                        ("no_thread", ctypes.c_int), ("no_codecs", ctypes.c_int)]
+
+        gp = nature.gdiplus()
+        token = ctypes.c_size_t()
+        self.assertEqual(gp.GdiplusStartup(ctypes.byref(token), ctypes.byref(GpInput(1, None, 0, 0)), None), 0)
+        surface = nature.Surface(gp, 640, 48)
+        stage = nature.Stage(gp, surface)
+        try:
+            stage.show("ocean", 7, animate=False)
+            stage.show("forest", 8, animate=True)
+            with patch.object(stage.current, "update", wraps=stage.current.update) as current, \
+                    patch.object(stage.previous, "update", wraps=stage.previous.update) as previous:
+                stage.frame(0.323)
+                for update in (current, previous):
+                    durations = [call.args[0] for call in update.call_args_list]
+                    self.assertEqual(len(durations), 4)
+                    self.assertTrue(all(0 < step <= 0.1 for step in durations))
+                    self.assertAlmostEqual(sum(durations), 0.323)
+                self.assertAlmostEqual(stage.fade, 0.323 / nature.FADE_SECONDS)
+        finally:
+            stage.close()
+            surface.close()
+            gp.GdiplusShutdown(token.value)
+
     def test_all_scenes_keep_icon_cutouts_at_taskbar_scales(self):
         class GpInput(ctypes.Structure):
             _fields_ = [("version", ctypes.c_uint32), ("callback", ctypes.c_void_p),

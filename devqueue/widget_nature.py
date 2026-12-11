@@ -6313,6 +6313,21 @@ class Cutout:  # pragma: no cover - chỉ có trên Windows
         self.path = self.image = self.buffer = None
 
 
+def animation_delta(elapsed: float, render_time: float) -> float:
+    """Theo thời gian thực khi vẽ chậm; hạn chế bước nhảy sau khi luồng bị treo hoặc máy ngủ."""
+    elapsed = max(0.0, elapsed)
+    if elapsed > max(0.35, render_time + 0.25):
+        return min(elapsed, 0.1)
+    return min(elapsed, 1.0)
+
+
+def advance_scene(scene: Scene, dt: float) -> None:
+    """Chia khoảng thời gian dài thành các bước mô phỏng nhỏ, chỉ vẽ sau bước cuối."""
+    steps = max(1, math.ceil(dt / 0.1))
+    for _ in range(steps):
+        scene.update(dt / steps)
+
+
 class Stage:  # pragma: no cover - chỉ có trên Windows
     """Vẽ cảnh vào một Surface: nền tĩnh lưu đệm theo cảnh, chuyển cảnh hoà tan, khoét ô cho biểu tượng taskbar.
 
@@ -6380,7 +6395,7 @@ class Stage:  # pragma: no cover - chỉ có trên Windows
         """Một khung hình. `middle` khoét biểu tượng ứng dụng (con vật gần vẫn lướt qua trước), `top` cho khay và
         đồng hồ (luôn nằm trên mọi con vật)."""
         s, gp = self.surface, self.gp
-        self.current.update(dt)
+        advance_scene(self.current, dt)
         gp.GdipGraphicsClear(s.gfx, 0)
         if self.radius:
             frame = rounded_rect(0.5, 0.5, s.width - 1, s.height - 1, self.radius)
@@ -6390,7 +6405,7 @@ class Stage:  # pragma: no cover - chỉ có trên Windows
         s.canvas.clip(frame)
         self.paint_scene(s, self.current, middle, top)
         if self.previous:
-            self.previous.update(dt)
+            advance_scene(self.previous, dt)
             self.fade = min(1.0, self.fade + dt / FADE_SECONDS)
             if self.fade >= 1.0:
                 self.drop(self.previous)
@@ -6479,6 +6494,7 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
         from collections import OrderedDict
         self.cuts: OrderedDict = OrderedDict()  # ảnh của một cụm (bytes) -> kết quả cut_cluster, để khỏi tách lại
         self.scanned, self.checked, self.raised, self.last = -1e9, 0.0, 0.0, time.monotonic()
+        self.render_time = 0.0
         wndproc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
         self.proc = wndproc(self.on_message)
 
@@ -6658,8 +6674,9 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
 
     def tick(self) -> None:
         now = self.clock.monotonic()
-        dt, self.last = min(0.1, now - self.last), now
+        dt, self.last = animation_delta(now - self.last, self.render_time), now
         if not self.shown or self.stage is None:
+            self.render_time = 0.0
             return
         if now - self.checked > 1:
             self.checked = now
@@ -6668,6 +6685,7 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
                 self.paused = paused
                 self.u.ShowWindow(self.hwnd, 0 if paused else 4)
         if self.paused:
+            self.render_time = 0.0
             return
         if now - self.raised > 0.25:
             self.raised = now
@@ -6680,6 +6698,7 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
         blend = (ct.c_ubyte * 4)(0, 0, 255, 1)  # AC_SRC_OVER, alpha từng điểm ảnh
         self.u.UpdateLayeredWindow(self.hwnd, None, ct.byref((ct.c_long * 2)(x, y)), ct.byref((ct.c_long * 2)(width, height)),
                                    self.dc, ct.byref((ct.c_long * 2)(0, 0)), 0, blend, 2)
+        self.render_time = max(0.0, self.clock.monotonic() - now)
 
     def hide(self) -> None:
         if self.shown:

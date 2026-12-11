@@ -3,10 +3,12 @@
 Phần vẽ GDI+ chỉ chạy trên Windows; ở đây mọi cảnh vẽ vào `Recorder` để kiểm lệnh vẽ hợp lệ
 (lưu/khôi phục cân bằng, màu trong khoảng 0..255, hình không rỗng).
 """
+import ctypes
 import math
 import random
 import unittest
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from devqueue import widget_nature as nature
 
@@ -39,6 +41,76 @@ class Sprites(nature.Recorder):
 
 
 class ScheduleTest(unittest.TestCase):
+    def test_animation_delta_keeps_slow_frames_and_limits_sleep(self):
+        self.assertEqual(nature.animation_delta(-1, 0), 0)
+        self.assertAlmostEqual(nature.animation_delta(0.2, 0), 0.2)  # chế độ 5 FPS
+        self.assertAlmostEqual(nature.animation_delta(0.323, 0.323), 0.323)
+        self.assertAlmostEqual(nature.animation_delta(5, 0.323), 0.1)
+        self.assertEqual(nature.animation_delta(1.5, 1.4), 1.0)
+
+    def test_long_animation_delta_is_split_without_losing_time(self):
+        scene = SimpleNamespace(update=Mock())
+        nature.advance_scene(scene, 0.323)
+        durations = [call.args[0] for call in scene.update.call_args_list]
+        self.assertEqual(len(durations), 4)
+        self.assertTrue(all(0 < step <= 0.1 for step in durations))
+        self.assertAlmostEqual(sum(durations), 0.323)
+        scene.update.reset_mock()
+        nature.advance_scene(scene, 0)
+        scene.update.assert_called_once_with(0)
+
+    def test_panel_accounts_for_render_time_but_not_hidden_time(self):
+        class Clock:
+            now = 0.323
+
+            def monotonic(self):
+                return self.now
+
+            def time(self):
+                return 0
+
+        clock = Clock()
+        stage = SimpleNamespace(show=Mock(), frame=Mock(side_effect=lambda *args: setattr(clock, "now", clock.now + 0.323)))
+        panel = object.__new__(nature.Panel)
+        panel.clock, panel.ct, panel.u = clock, ctypes, Mock()
+        panel.stage, panel.shown, panel.paused = stage, True, False
+        panel.last, panel.render_time, panel.checked, panel.raised = 0, 0.323, 0, 0
+        panel.fullscreen, panel.raise_ = lambda: False, lambda: None
+        panel.minutes, panel.offset, panel.middle, panel.top = 5, 0, None, None
+        panel.rect, panel.hwnd, panel.dc = (0, 0, 1, 1), None, None
+        for _ in range(10):
+            panel.tick()
+        self.assertAlmostEqual(sum(call.args[0] for call in stage.frame.call_args_list), 3.23)
+        clock.now += 10
+        panel.tick()
+        self.assertAlmostEqual(stage.frame.call_args.args[0], 0.1)
+        panel.shown = False
+        clock.now += 10
+        panel.tick()
+        self.assertEqual(panel.render_time, 0)
+        panel.shown = True
+        clock.now += 0.05
+        panel.tick()
+        self.assertAlmostEqual(stage.frame.call_args.args[0], 0.05)
+        panel.fullscreen = lambda: True
+        clock.now += 0.05
+        panel.checked = clock.now - 2
+        frame_count = stage.frame.call_count
+        panel.tick()
+        self.assertTrue(panel.paused)
+        self.assertEqual(stage.frame.call_count, frame_count)
+        self.assertEqual(panel.render_time, 0)
+        clock.now += 10
+        panel.checked = clock.now - 2
+        panel.tick()
+        self.assertEqual(stage.frame.call_count, frame_count)
+        panel.fullscreen = lambda: False
+        clock.now += 0.05
+        panel.checked = clock.now - 2
+        panel.tick()
+        self.assertFalse(panel.paused)
+        self.assertAlmostEqual(stage.frame.call_args.args[0], 0.05)
+
     def test_scene_changes_on_each_clock_boundary(self):
         self.assertEqual(nature.schedule(0, 5), (0, 0, 0))
         self.assertEqual(nature.schedule(299.5, 5)[1], 0)
@@ -572,6 +644,18 @@ class CanvasTest(unittest.TestCase):
 
 
 class ScenesTest(unittest.TestCase):
+    def test_all_scenes_advance_safely_when_frames_are_slow(self):
+        for name in nature.SCENES:
+            with self.subTest(scene=name):
+                scene = nature.make_scene(name, 3200, 7)
+                for _ in range(40):
+                    nature.advance_scene(scene, 0.323)
+                self.assertAlmostEqual(scene.t, 40 * 0.323)
+                for creature in scene.creatures:
+                    for value in vars(creature).values():
+                        if isinstance(value, (int, float)):
+                            self.assertTrue(math.isfinite(value), (name, type(creature).__name__, value))
+
     def test_acacia_crown_has_bounded_faces_and_preserves_random_sequence(self):
         mesh = nature.acacia_crown_mesh()
         self.assertGreater(len({light for _, light in mesh}), 1)
