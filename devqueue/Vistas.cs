@@ -503,7 +503,7 @@ public sealed class Vistas : Window {
         var text=Text("Đang dựng cảnh…",13,Light,true);info.Child=text;
         Add(panel,Pos(info,HorizontalAlignment.Left,VerticalAlignment.Bottom,20,0,0,20));
         popup.KeyDown+=(o,e)=>{if(e.Key==Key.Escape)popup.Close();};
-        const int w=2560,h=1600;
+        const int w=3840,h=2400;
         var bitmap=new WriteableBitmap(w,h,96,96,PixelFormats.Bgra32,null);
         var stopped=new CancellationTokenSource();
         var proc=new Process{StartInfo=new ProcessStartInfo(Path.Combine(Path.GetDirectoryName(Python()),"python.exe"),

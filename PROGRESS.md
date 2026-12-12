@@ -3,7 +3,7 @@
 ## Ô CPU/RAM
 
 - Dải ghép, AC nhanh, DC cân bằng, US mặc định. Chưa bấm thử ENG ở 250%.
-- Đã cài Vistas 4K, 48 cảnh đồng bộ mỗi 5 phút. Đạt 11 test Windows, đã dựng đủ 48 cảnh. Kiểm thêm DPI khi đổi màn.
+- Vistas 4K đổi 48 cảnh mỗi 5 phút. Đã dựng động vật trong 18 ảnh, xem động 3840 × 2400. Đạt 15 test Windows. Kiểm thêm viền lông và cánh khuất.
 
 ## Làm đẹp widget taskbar
 

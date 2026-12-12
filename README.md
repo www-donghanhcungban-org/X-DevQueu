@@ -28,11 +28,11 @@ Chạy lại `install` để cập nhật; `config.json` đã chỉnh được g
 
 Mở **X-DevQueu - Vistas 4K** từ Start hoặc nhấp phải thanh CPU/RAM và chọn **Mở thư viện 4K**. Trình cài dùng WPF và trình biên dịch .NET Framework 4 của Windows 64 bit. Đóng thư viện trước khi cập nhật.
 
-- 48 ảnh gốc đủ lớn để cắt thành 3840 × 2400. Tìm kiếm có hoặc không có dấu. Bấm trái tim để lưu vào **Yêu thích**. **Xem động** dựng thử ở 2560 × 1600 mà vẫn giữ nền hiện tại.
+- 48 ảnh gốc đủ lớn để cắt thành 3840 × 2400. Tìm kiếm có hoặc không có dấu. Bấm trái tim để lưu vào **Yêu thích**. **Xem động** dựng thử ở 3840 × 2400 mà vẫn giữ nền hiện tại.
 - **Ghim cảnh** giữ một cảnh. **Luân phiên** dùng nhóm cảnh hiện ra sau khi lọc, bắt đầu từ cảnh đang chọn. Mở **Tất cả** và chọn **Mỗi 5 phút** để chạy trọn bộ 4K trong bốn giờ. Đổi bộ lọc sau đó không thay đổi danh sách đang chạy cho đến khi bạn áp dụng lại.
 - Trong **Cảnh nền** trên taskbar, duyệt sáu trang ảnh hoặc dùng **Bộ cảnh cổ điển** cho ba cảnh hồ OpenGL và sáu cảnh minh họa. Bấm mũi tên cạnh tên cảnh để chuyển nhanh.
 - Chọn **Tắt**, **Tĩnh** hoặc **Động** cho từng lớp. Taskbar và desktop dùng chung lịch. Tắt Desktop để hiện lại hình nền Windows. Bản cài mới mặc định tắt Desktop.
-- Độ phủ taskbar điều chỉnh độ đậm. Ưu tiên biểu tượng giữ biểu tượng ở phía trước. Trên máy có OpenGL 3.3, các hiệu ứng và mô hình 3D chạy trực tiếp trên ảnh chụp. Một số cảnh có động vật trong ảnh đứng yên. Khi thiếu OpenGL, bộ 4K dùng ảnh tĩnh.
+- Độ phủ taskbar điều chỉnh độ đậm. Ưu tiên biểu tượng giữ biểu tượng ở phía trước. Trên máy có OpenGL 3.3, các hiệu ứng và mô hình 3D chạy trực tiếp trên ảnh chụp. 18 ảnh có chuyển động cho chính các con vật trong ảnh, gồm chớp mắt, nhịp thở, chuyển động tai, cánh và vây. Động tác được mô phỏng từ một góc chụp. Cá nhỏ ở xa chuyển động theo đàn. Khi thiếu OpenGL, bộ 4K dùng ảnh tĩnh.
 
 [Nguồn ảnh và giấy phép](devqueue/vistas/CREDITS.md) · Xem [cách đọc số liệu và các giới hạn](docs/specs/taskbar-widget.md).
 

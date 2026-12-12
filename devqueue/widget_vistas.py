@@ -5,9 +5,11 @@ from contextlib import contextmanager
 from pathlib import Path
 
 if __package__:
+    from . import widget_pose as motion
     from .widget_fauna import DOLPHIN, HARE, LEAPS, PARTS, SEA, TROUT, actors
     from .widget_lake import Renderer
 else:  # pragma: no cover - bản cài độc lập
+    import widget_pose as motion
     from widget_fauna import DOLPHIN, HARE, LEAPS, PARTS, SEA, TROUT, actors
     from widget_lake import Renderer
 
@@ -120,6 +122,9 @@ class Landscape(Renderer):  # pragma: no cover - OpenGL trên Windows
         self.scene = None
         self.start = None
         self.wildlife()
+        self.relief = None
+        self.posed = self.GetUniformLocation(self.active, b"posed")
+        self.shadow = self.GetUniformLocation(self.active, b"sharkOffset")
 
     def wildlife(self):
         U, I, P = c.c_uint, c.c_int, c.c_void_p
@@ -137,27 +142,25 @@ class Landscape(Renderer):  # pragma: no cover - OpenGL trên Windows
         gl = self.gl
         gl.glColorMask.argtypes = [c.c_ubyte]*4
         gl.glDrawArrays.argtypes = [U, I, I]
-        shader = Path(__file__).with_name("wildlife.glsl").read_bytes()
-        prog = self.CreateProgram()
-        for stage, directive in ((0x8B31, b"#define VERTEX\n"), (0x8B30, b"")):
-            self.AttachShader(prog, self.shader(stage, b"#version 330 compatibility\n"+directive+shader))
-        self.LinkProgram(prog)
-        self.check(prog, self.GetProgramiv, self.GetProgramInfoLog, 0x8B82)
+        prog = self.surface_program("wildlife.glsl")
         self.fauna = prog
         self.loc = {key: self.GetUniformLocation(prog, key.encode()) for key in
                     ("size", "kind", "anchor", "angles", "motion", "level", "appearance", "mirror")}
         self.UseProgram(prog)
+        self.occlude = self.GetUniformLocation(prog, b"occlude")
+        self.Uniform1i(self.GetUniformLocation(prog, b"front"), 2)
         self.Uniform2f(self.loc["size"], self.width, self.height)
         self.UseProgram(self.active)
         self.spray = [self.GetUniformLocation(self.active, key) for key in (b"sprayA", b"sprayB", b"shadeA", b"shadeB")]
 
-    def draw_animals(self, animals, alpha):
+    def draw_animals(self, animals, alpha, posed):
         gl, loc = self.gl, self.loc
         gl.glEnable(0x0B71)  # GL_DEPTH_TEST
         gl.glEnable(0x0BE2)
         gl.glBlendFunc(0x0302, 0x0303)
         gl.glColorMask(1, 1, 1, 0)
         self.UseProgram(self.fauna)
+        self.Uniform1i(self.occlude, posed)
         gl.glClear(0x0100)
         for animal in animals:
             kind, x, y, size, yaw, pitch, roll, phase, flex, floor, opacity = animal
@@ -177,6 +180,109 @@ class Landscape(Renderer):  # pragma: no cover - OpenGL trên Windows
         gl.glDisable(0x0B71)
         self.UseProgram(self.active)
 
+    def surface_program(self, filename):
+        shader = Path(__file__).with_name(filename).read_bytes()
+        prog = self.CreateProgram()
+        for stage, directive in ((0x8B31, b"#define VERTEX\n"), (0x8B30, b"")):
+            self.AttachShader(prog, self.shader(stage, b"#version 330 compatibility\n"+directive+shader))
+        self.LinkProgram(prog)
+        self.check(prog, self.GetProgramiv, self.GetProgramInfoLog, 0x8B82)
+        return prog
+
+    def prepare_relief(self):
+        gl = self.gl
+        self.relief = self.surface_program("relief.glsl")
+        address = gl.wglGetProcAddress(b"glUniform4fv")
+        if not address:
+            raise OSError("Thiếu glUniform4fv")
+        self.vectors = c.WINFUNCTYPE(None, c.c_int, c.c_int, c.c_void_p)(address)
+        self.joint_loc = {s: self.GetUniformLocation(self.relief, s.encode()) for s in
+                          ("passId", "owner", "flock", "schooling", "box", "phase", "joints[0]", "eyes[0]",
+                           "divisions", "jointCount", "eyeCount", "origin", "span")}
+        self.ActiveTexture(0x84C2)
+        self.live = self.texture(self.width, self.height)
+        self.sampler(b"live", 2, self.live)
+        self.UseProgram(self.relief)
+        self.Uniform1i(self.GetUniformLocation(self.relief, b"picture"), 0)
+        self.Uniform2f(self.GetUniformLocation(self.relief, b"size"), self.width, self.height)
+        address = gl.wglGetProcAddress(b"glGenerateMipmap")
+        if not address:
+            raise OSError("Thiếu glGenerateMipmap")
+        self.mipmaps = c.WINFUNCTYPE(None, c.c_uint)(address)
+        self.ActiveTexture(0x84C5)
+        self.background = self.texture(960, 600)
+        self.Uniform1i(self.GetUniformLocation(self.relief, b"clearSet"), 5)
+        self.maps = []
+        gl.glTexImage2D.argtypes = [c.c_uint, *([c.c_int]*5), c.c_uint, c.c_uint, c.c_void_p]
+        for unit, key in ((3, b"visibility"), (4, b"reveal")):
+            self.ActiveTexture(0x84C0+unit)
+            tex = self.texture(1, 1)
+            gl.glBindTexture(0x0DE1, tex)
+            self.Uniform1i(self.GetUniformLocation(self.relief, key), unit)
+            self.maps.append(tex)
+        self.UseProgram(self.active)
+
+    def load_skin(self, name, rect):
+        if not self.relief:
+            self.prepare_relief()
+        gl, loc = self.gl, self.joint_loc
+        if name != "shoal":
+            data = motion.decode_skin((ROOT / (name+".skin")).read_bytes())
+            for slot, (w, h, fmt, channels, offset) in enumerate(
+                    ((3840, 2400, 0x8229, 0x1903, 0), (960, 600, 0x822B, 0x8227, 3840*2400))):
+                self.ActiveTexture(0x84C3+slot)
+                gl.glBindTexture(0x0DE1, self.maps[slot])
+                gl.glTexImage2D(0x0DE1, 0, fmt, w, h, 0, channels, 0x1401, data[offset:])
+        self.UseProgram(self.relief)
+        self.Uniform2f(loc["origin"], *rect[:2])
+        self.Uniform2f(loc["span"], *rect[2:])
+        self.Uniform1i(loc["schooling"], name == "shoal")
+        self.Uniform1i(loc["flock"], name == "geese")
+        if name != "shoal":
+            self.ActiveTexture(0x84C5)
+            gl.glBindTexture(0x0DE1, 0)
+            self.Uniform1i(loc["passId"], 2)
+            self.FramebufferRenderbuffer(0x8D40, 0x8D00, 0x8D41, 0)
+            self.draw(self.background, 960, 600)
+            self.FramebufferRenderbuffer(0x8D40, 0x8D00, 0x8D41, self.depth)
+            gl.glBindTexture(0x0DE1, self.background)
+            gl.glTexParameteri(0x0DE1, 0x2801, 0x2703)
+            self.mipmaps(0x0DE1)
+        self.UseProgram(self.active)
+
+    def skin(self, name, t):
+        gl, loc = self.gl, self.joint_loc
+        self.UseProgram(self.relief)
+        self.Uniform1f(loc["phase"], t)
+        self.Uniform1i(loc["passId"], 0)
+        if name == "shoal":
+            self.FramebufferTexture2D(0x8D40, 0x8CE0, 0x0DE1, self.live, 0)
+            gl.glViewport(0, 0, self.width, self.height)
+        else:
+            self.draw(self.live, self.width, self.height)
+        self.Uniform1i(loc["passId"], 1)
+        gl.glEnable(0x0B71)
+        gl.glEnable(0x0BE2)
+        gl.glBlendFunc(0x0302, 0x0303)
+        gl.glClear(0x0100)
+        bodies = motion.pose(name, t)
+        for body in bodies:
+            x, y, x1, y1 = body.rect
+            dx, dy = (x1-x)//2, (y1-y)//2
+            self.Uniform2f(loc["divisions"], dx, dy)
+            self.Uniform1i(loc["owner"], body.owner)
+            self.vectors(loc["box"], 1, (c.c_float*4)(*body.rect))
+            for part, values in (("joint", body.bones), ("eye", body.eyes)):
+                self.Uniform1i(loc[part+"Count"], len(values))
+                if values:
+                    vector = [v for row in values for v in row]
+                    self.vectors(loc[part+"s[0]"], len(vector)//4, (c.c_float*len(vector))(*vector))
+            gl.glDrawArrays(4, 0, dx*dy*6)
+        gl.glDisable(0x0BE2)
+        gl.glDisable(0x0B71)
+        self.UseProgram(self.active)
+        if name == "shark":
+            self.Uniform2f(self.shadow, *bodies[0].bones[0][8:10])
 
     def select(self, gp, name, seconds, animate):
         # Ghi lại khung đã ghép để việc bấm liên tục vẫn nối từ hình đang hiện.
@@ -198,6 +304,13 @@ class Landscape(Renderer):  # pragma: no cover - OpenGL trên Windows
             self.Uniform2f(self.GetUniformLocation(self.active, key), a, b)
         self.Uniform2f(self.GetUniformLocation(self.active, b"jumpPath"), *(
             (LEAPS[name][2], LEAPS[name][4]) if name in LEAPS else (0., 0.)))
+        self.can_pose = name in motion.SCENES
+        if self.can_pose:
+            try:
+                self.load_skin(name, (left, top, sx, sy))
+            except (ValueError, OSError):
+                self.can_pose = False
+                self.UseProgram(self.active)
         self.scene = name
 
     def render(self, gp, seconds, pixels, name, animate):
@@ -208,7 +321,8 @@ class Landscape(Renderer):  # pragma: no cover - OpenGL trên Windows
         alpha = 1. if self.start is None else fade_amount(seconds-self.start)
         self.Uniform1f(self.fade, alpha)
         t = seconds if animate else 42.
-        animals = tuple(actors(name, t, self.width > 5*self.height))
+        strip = self.width > 5*self.height
+        animals = tuple(actors(name, t, strip)) if name not in ("shoal", "goldfish") else ()
         splashes = [(-2., 0.), (-2., 0.)]
         for a in animals:
             if a.kind in (DOLPHIN, TROUT):
@@ -216,10 +330,15 @@ class Landscape(Renderer):  # pragma: no cover - OpenGL trên Windows
         shadows = [(a.x, a.ground) for a in animals if a.kind == HARE]
         for loc, values in zip(self.spray, splashes+(shadows+[(-2., 0.)]*2)[:2]):
             self.Uniform2f(loc, *values)
+        posed = self.can_pose and animate
+        self.Uniform2f(self.shadow, 0., 0.)
+        self.Uniform1i(self.posed, posed)
+        if posed:
+            self.skin(name, t)
         self.Uniform1f(self.seconds, t)
         self.draw(self.frame, self.width, self.height)
         if animals and alpha > 0:
-            self.draw_animals(animals, alpha)
+            self.draw_animals(animals, alpha, posed)
         self.gl.glReadPixels(0, 0, self.width, self.height, 0x80E1, 0x1401, pixels)
         if self.gl.glGetError():
             raise OSError("Không đọc được ảnh phong cảnh")
@@ -267,7 +386,7 @@ def preview_stream(name):  # pragma: no cover - WPF nhận khung BGRA qua pipe
     gp, token = n.gdiplus(), c.c_size_t()
     if gp.GdiplusStartup(c.byref(token), (c.c_uint32*6)(1), None):
         raise OSError("GDI+")
-    width, height = 2560, 1600
+    width, height = 3840, 2400
     try:
         engine = Landscape(width, height)
         try:

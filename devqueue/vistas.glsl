@@ -1,5 +1,7 @@
 // All image coordinates have their origin at the top of the desktop.
-uniform sampler2D picture, prior;
+uniform sampler2D picture, prior, live;
+uniform int posed;
+uniform vec2 sharkOffset;
 uniform vec2 size, origin, span, source;
 uniform int style;
 uniform float time, fadeIn;
@@ -166,7 +168,12 @@ void main(){
     vec2 delta=(uv-source)*vec2(1.6,1.);
     float t=time;
     bool bar=size.x/size.y>5.;
-    vec3 color=texture(picture,uv).rgb;
+    vec3 color=posed==1?texture(live,screen).rgb:texture(picture,uv).rgb;
+    if(sharkOffset.x!=0. && uv.y>.69){
+        float edge=length((uv-vec2(.56,.835))*vec2(1.84,4.63));
+        float shadowWeight=1.-smoothstep(.51, .99, edge);
+        color=texture(picture,uv-sharkOffset/vec2(720.,450.)*shadowWeight).rgb;
+    }
     float lum=luminance(color);
     if(style==0 || style==3 || style==4){
         color=water(uv,color,source.y,style==3);

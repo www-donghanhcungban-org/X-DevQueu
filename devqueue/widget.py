@@ -300,7 +300,8 @@ def plot_runs(values, capacity, limit):
 NATURE_FILE = "widget_nature.py"
 TRAY_FILE = "widget_tray.py"
 SCENE_FILES = (NATURE_FILE, TRAY_FILE, "widget_desktop.py", "widget_lake.py", "lake.glsl", "scenes.png",
-               "widget_vistas.py", "widget_fauna.py", "vistas.glsl", "wildlife.glsl", "Vistas.cs", "Vistas.ico")
+               "widget_vistas.py", "widget_fauna.py", "widget_pose.py", "relief.glsl",
+               "vistas.glsl", "wildlife.glsl", "Vistas.cs", "Vistas.ico")
 
 
 def scene_options(config):

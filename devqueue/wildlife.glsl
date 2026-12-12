@@ -1,6 +1,7 @@
 // Wings, flukes and limbs are constructed in local 3-D coordinates.
 // x points forward, y points up and z points toward the viewer.
-uniform int kind;
+uniform int kind, occlude;
+uniform sampler2D front;
 uniform vec2 size, anchor, angles, motion, level, appearance;
 uniform float mirror;
 const float PI=3.14159265;
@@ -188,6 +189,7 @@ in vec2 uv;
 in vec3 point;
 flat in int part;
 void main(){
+    if(occlude==1 && texture(front,gl_FragCoord.xy/size).a>.23) discard;
     float screenY=gl_FragCoord.y/size.y;
     if((mirror>0.)!=(screenY>level.y)) discard;
     vec3 normal=normalize(cross(dFdx(point),dFdy(point)));
