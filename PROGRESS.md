@@ -3,7 +3,7 @@
 ## Ô CPU/RAM
 
 - Dải ghép đã cài, AC hiệu năng cao, DC cân bằng. US mặc định. Đã sửa mã chống nhảy mũi tên và ENG khi hiện chuông.
-- Chưa cài bản sửa theo yêu cầu. Chỉ thử Windows khi được phép.
+- Đã cài 11ea8b9, giữ cấu hình. Kiểm tra vị trí ở DPI 250%, chưa bấm thử trên bản mới.
 
 ## Làm đẹp widget taskbar
 
