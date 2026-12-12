@@ -2,8 +2,8 @@
 
 ## Ô CPU/RAM
 
-- Menu, nút nguồn và tự động đã cài. AC hiệu năng cao, DC cân bằng. Windows báo ưu tiên tiết kiệm.
-- Đã thử nút thật và mô phỏng đổi nguồn. Cần kiểm rút sạc thật, nhiều màn hình và Explorer.
+- Đã cài dải ghép, mũi tên và ENG bên trái CPU. Đã kiểm DPI 250%, vị trí và chuột xuyên qua. AC hiệu năng cao, DC cân bằng.
+- Cần thử mở khay, đổi phím, rút sạc thật, nhiều màn hình và Explorer.
 
 ## Làm đẹp widget taskbar
 

@@ -32,12 +32,13 @@ LANDSCAPE = {"nature": True, "natureScene": "auto", "natureOffset": 0, "natureMi
              "natureDesktop": False, "desktopStill": False, "natureStill": False, "natureOpacity": 100,
              "iconsFront": True}
 DEFAULTS = {"intervalSeconds": 1, "size": 32, "offsetX": 0, "offsetY": 0, "theme": "auto", "compact": False,
-            "autoPower": False, **LANDSCAPE}
+            "autoPower": False, "systemTray": True, **LANDSCAPE}
 PANEL_HEIGHT = 518
 GIB = 1024 ** 3
 STYLES = {"auto": "Theo Windows", "dark": "Đêm", "light": "Ban ngày"}
 HISTORY = 60
 POWER_WIDTH = 66
+CONTROLS_WIDTH = 68
 FULL_WIDTH, COMPACT_WIDTH = 232 + POWER_WIDTH, 164 + POWER_WIDTH
 DETAIL_WIDTH = 376
 POWER_MODES = {"eco": "Tiết kiệm pin", "balanced": "Cân bằng", "fast": "Hiệu năng cao"}
@@ -144,6 +145,7 @@ class WindowsPower:  # pragma: no cover - cần hệ thống nguồn Windows
         ok = self.status(flags)
         source = {0: "DC", 1: "AC"}.get(flags[0]) if ok else None
         power = {"source": source, "percent": flags[2] if ok and flags[2] <= 100 else None,
+                 "charging": bool(ok and flags[1] != 255 and flags[1] & 8),
                  "saver": bool(ok and flags[3] == 1), "selected": None, "effective": None}
         if source:
             try:
@@ -212,6 +214,12 @@ def taskbar_slot(tiles, right, full, small, compact):
     return right, compact or right < full
 
 
+def available_space(tiles, tray_left, wifi_left):
+    """Số pixel cho dải ghép, dừng trước ứng dụng cuối cùng bên trái khay."""
+    last = max((hi for lo, hi in tiles or () if lo < tray_left and hi <= tray_left), default=0)
+    return wifi_left - last
+
+
 def strip_offset(left, screen_left, strip_width, detail_width):
     """Mở bảng sát mép phải widget, dịch bảng sang phải nếu sắp vượt mép trái màn hình."""
     return max(0, min(left - screen_left, detail_width - strip_width))
@@ -244,7 +252,8 @@ def plot_runs(values, capacity, limit):
 
 
 NATURE_FILE = "widget_nature.py"
-SCENE_FILES = (NATURE_FILE, "widget_desktop.py", "widget_lake.py", "lake.glsl", "scenes.png")
+TRAY_FILE = "widget_tray.py"
+SCENE_FILES = (NATURE_FILE, TRAY_FILE, "widget_desktop.py", "widget_lake.py", "lake.glsl", "scenes.png")
 
 
 def scene_options(config):
@@ -319,13 +328,17 @@ class DesktopProcess:  # pragma: no cover - tiến trình chạy nền trên Win
 
 
 def load_nature(folder: Path | None = None):
-    """Nạp module cảnh thiên nhiên nằm cạnh file widget (cả bản trong gói lẫn bản đã cài); thiếu thì None."""
+    return load_sidecar(NATURE_FILE, folder)
+
+
+def load_sidecar(filename, folder=None):
+    """Nạp module nằm cạnh widget, cả trong gói lẫn bản cài riêng."""
     import importlib.util
 
-    path = (folder or Path(__file__).resolve().parent) / NATURE_FILE
+    path = (folder or Path(__file__).resolve().parent) / filename
     if not path.is_file():
         return None
-    spec = importlib.util.spec_from_file_location("devq_widget_nature", path)
+    spec = importlib.util.spec_from_file_location("devq_" + path.stem, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -560,6 +573,7 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         "GdipSetStringFormatTrimming": [P, I],
         "GdipDrawLines": [P, P, P, I], "GdipSetPenLineJoin": [P, I],
         "GdipFillPolygon": [P, P, P, I, I], "GdipFillEllipse": [P, P, F, F, F, F],
+        "GdipTranslateWorldTransform": [P, F, F, I],
         "GdipLoadImageFromFile": [W, P], "GdipSaveGraphics": [P, P], "GdipRestoreGraphics": [P, UI],
         "GdipSetClipPath": [P, P, I], "GdipSetInterpolationMode": [P, I],
         "GdipDrawImageRectRectI": [P, P, I, I, I, I, I, I, I, I, I, P, P, P],
@@ -572,6 +586,9 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
     u.CreateWindowExW.restype = w.HWND
     u.CreateWindowExW.argtypes = [w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWORD, I, I, I, I, w.HWND, w.HMENU,
                                   w.HINSTANCE, w.LPVOID]
+    u.FindWindowW.restype = w.HWND
+    u.GetWindowRect.argtypes = [w.HWND, P]
+    u.ShowWindow.argtypes = [w.HWND, I]
     u.FindWindowExW.argtypes = [w.HWND, w.HWND, w.LPCWSTR, w.LPCWSTR]
     u.FindWindowExW.restype = w.HWND
     u.SetWindowPos.argtypes = [w.HWND, w.HWND, I, I, I, I, w.UINT]
@@ -616,7 +633,7 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         return max(1, round(value * scale))
 
     height = px(config["size"])
-    canvas_w, canvas_h = px(DETAIL_WIDTH), height + px(PANEL_HEIGHT + 8)
+    canvas_w, canvas_h = px(DETAIL_WIDTH + 300), px(PANEL_HEIGHT + 100)
     desktop = DesktopProcess()
     device = WindowsPower()
     hits = []
@@ -776,6 +793,10 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
             stroke([(1, 4), (15, 4), (15, 12), (1, 12), (1, 3.3)])
             for i in (4, 8, 12):
                 dot(x+i*k, y+8*k, 1.15*k, color)
+        elif kind == "tray":
+            dot(x+8*k, y+8*k, 6.8*k, color)
+            face = (255, 255, 255) if color == THEMES[True]["power"] else (19, 31, 51)
+            path([(x+8*k, y+3.6*k), (x+8*k, y+8*k), (x+11.5*k, y+10*k)], face, 1.45)
         elif kind == "compact":
             for i in (-1, 1):
                 stroke([(8+i*7, 3), (8+i*2, 8), (8+i*7, 13)])
@@ -822,7 +843,8 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
                 dot(*pts[-1], 1.65, color)
 
     def draw_strip(x, y, wd, ht, theme, compact):
-        surface(x, y, wd, ht, min(ht * 0.285, 11), theme)
+        if not state.get("joined"):
+            surface(x, y, wd, ht, min(ht * 0.285, 11), theme)
         wd -= POWER_WIDTH
         a, b = (60, 110) if compact else (92, 151)
         for col in (a, b, wd):
@@ -1023,17 +1045,17 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
                     path([(x+18+r*math.cos(a), 366+r*math.sin(a)) for r in (6.7, 9)], theme["power"], 1.4)
             text(title, x+29, 365, 80, 10.8, accent if on else main, 1)
             hits.append((x, 348, 112, 36, action))
-        for i, (label, icon, key) in enumerate((("Taskbar", "bar", "nature"), ("Desktop", "display", "natureDesktop"),
-                                                ("Thu gọn", "compact", "compact"))):
-            x = 14+i*118
+        choices = (("Taskbar", "bar", "nature", panel), ("Desktop", "display", "natureDesktop", panel),
+                   ("Thu gọn", "compact", "compact", True), ("Khay hệ thống", "tray", "systemTray", tray_window))
+        for i, (label, icon, key, enabled) in enumerate(choices):
+            x = 14+i*88
             action = "toggle:" + key
-            enabled = panel or key == "compact"
-            capsule(x, 397, 112, 63, 12, rule, 29 if hot(action) else 14)
-            glyph(icon, x+12, 408, 16, (theme["blue"], theme["ram"], accent)[i])
-            toggle(x+68, 416, enabled and config[key], action, theme)
-            text(label, x+10, 443, 90, 11.8, main if enabled else theme["grey"])
+            capsule(x, 397, 84, 63, 12, rule, 29 if hot(action) else 14)
+            glyph(icon, x+9, 408, 16, (theme["blue"], theme["ram"], accent, theme["power"])[i])
+            toggle(x+42, 416, enabled and config[key], action, theme)
+            text(label, x+4, 443, 76, 11.3, main if enabled else theme["grey"], 1)
             if enabled:
-                hits.append((x, 397, 112, 63, action))
+                hits.append((x, 397, 84, 63, action))
         path([(16, 474), (360, 474)], rule, .65, 40)
         for x, icon, label, action in ((21, "reload", "Làm mới", "reload"), (274, "quit", "Thoát", "quit")):
             ink = theme["red"] if action == "quit" else accent
@@ -1121,6 +1143,97 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         dot(252, 497, 2.7, ink)
         text(label, 259, 496, 102, 10.5, ink, 2)
 
+    def draw_controls(x, y, ht, theme, language):
+        cy, rule = y+ht/2, theme["rule"]
+        for start, stop, action in ((1, 28, "overflow"), (28, CONTROLS_WIDTH, "language")):
+            hits.append((x+start, y, stop-start, ht, action))
+            if hot(action):
+                capsule(x+start+1, cy-13, stop-start-2, 26, 7, theme["blue"], 43)
+        path([(x+9, cy+2.5), (x+14.5, cy-3), (x+20, cy+2.5)], theme["text"], 1.85)
+        capsule(x+29, cy-10, 35, 20, 6, theme["blue"], 30)
+        text(language, x+29, cy-.5, 35, 11, theme["blue"], 1)
+        end = x+CONTROLS_WIDTH
+        path([(end, y+ht*.17), (end, y+ht*.83)], rule, .65, 53)
+
+    def draw_tray(theme, geometry, wifi, audio, power, clock):
+        (_, _, width, height_px), centers = geometry
+        wd, ht = width/scale, height_px/scale
+        net, speaker, cell, watch = centers
+        # Chừa lề cho số 100% mà vẫn giữ mỗi biểu tượng trong vùng bấm gốc.
+        net += 4
+        speaker += 4
+        clock_left = 2*watch-wd
+        cut = clock_left-3
+        avail = min(2*(cell-speaker-13), 2*(cut-cell)-2)
+        compact = avail < 38
+        ink, rule = theme["text"], theme["rule"]
+        label, volume, battery, status = tray_module.readings(wifi, audio, power)
+        # Nền đặc che chữ gốc ngay cả khi cảnh taskbar để trong suốt.
+        if state.get("joined"):
+            path([(.25, ht*.17), (.25, ht*.83)], rule, .65, 53)
+        else:
+            capsule(0, 0, wd, ht, 9, theme["bg"])
+            surface(0, 0, wd, ht, 9, theme)
+        wash(cut+.5, 1.3, wd-cut-2, ht-2.6, 8, (*theme["blue"], 20), (*theme["blue"], 3), True)
+        path([(cut, 7), (cut, ht-7)], rule, .7, 60)
+        y, base = ht*.326, ht*.72
+
+        def arc(x, cy, r, start, stop, color, bright):
+            path([(x+r*math.cos(a), cy+r*math.sin(a)) for a in
+                  (start+(stop-start)*i/12 for i in range(13))], color, 1.65, 255 if bright else 62)
+
+        connected, quality = wifi
+        blue = theme["blue"] if connected else theme["grey"]
+        for radius, threshold in ((5, 0), (8.5, 34), (12, 67)):
+            arc(net, y+5.6, radius, -2.36, -.78, blue, connected and (quality is None or quality >= threshold))
+        dot(net, y+5.1, 1.6, blue)
+        if connected is False:
+            path([(net-6, y-6), (net+6, y+6)], theme["red"], 1.6)
+        text(label, net-12, base, 24, 10, ink, 1)
+
+        level, muted = audio
+        violet = theme["red"] if muted else theme["ram"] if level is not None else theme["grey"]
+        path([(speaker+x, y+dy) for x, dy in ((-8, -2.8), (-5, -2.8), (-1, -6.5), (-1, 6.5),
+                                               (-5, 2.8), (-8, 2.8))], violet, filled=True)
+        if muted:
+            for s in (-1, 1):
+                path([(speaker+2, y+2.7*s), (speaker+7.4, y-2.7*s)], violet, 1.55)
+        else:
+            for r, threshold in ((5, 1), (8.4, 50)):
+                arc(speaker-.7, y, r, -.79, .79, violet, level is not None and level >= threshold)
+        text(volume, speaker-13, base, 26, 10, ink, 1)
+
+        percent = power["percent"]
+        color = theme["red"] if status == "Yếu" else theme["green"] if percent is not None else theme["grey"]
+        badge = status in ("AC", "Sạc", "Đầy") or power["saver"]
+        cx = cell - (8 if not compact and badge else 1)
+        outline(cx-8.8, y-4.8, 17.6, 9.6, 2.3, color, 240, 1.35)
+        capsule(cx+10.2, y-2.2, 1.8, 4.4, .85, color)
+        if percent:
+            length = max(1, 13.8*percent/100)
+            capsule(cx-6.9, y-2.95, length, 5.9, min(1.08, length/2), color)
+        if compact and status in ("Sạc", "AC", "Đầy"):
+            glyph("fast", cx-4.4, y-4.5, 9, theme["power"])
+        elif not compact and status:
+            if status == "Sạc":
+                glyph("fast", cx+13.5, y-6.5, 13, theme["power"])
+            elif status in ("AC", "Đầy"):
+                for dx in (17, 21):
+                    path([(cx+dx, y-6), (cx+dx, y-2)], theme["power"], 1.7)
+                capsule(cx+15, y-2.5, 8, 5.8, 1.9, theme["power"])
+                path([(cx+19, y+3), (cx+19, y+6)], theme["power"], 1.7)
+            elif power["saver"]:
+                glyph("eco", cx+13.5, y-6, 12, color)
+        label = battery if compact or not status else f"{battery} {status}"
+        text(label, cell-avail/2, base, avail, 10.2, color if status == "Yếu" else ink, 1)
+        text(clock[0], clock_left, ht*.31, wd-clock_left-1, 16, ink, 1)
+        text(clock[1], clock_left, base, wd-clock_left-1, 10.6, theme["title"], 1)
+
+    def present(window, x, y, wd, ht, ox=0, oy=0):
+        blend = (ctypes.c_ubyte * 4)(0, 0, 255, 1)
+        pair = ctypes.c_long * 2
+        return u.UpdateLayeredWindow(window, None, pair(x, y), pair(wd, ht), memdc, pair(ox, oy), 0, blend, 2)
+
     def render():
         light = state["light"] if config["theme"] == "auto" else config["theme"] == "light"
         theme = THEMES[light]
@@ -1144,15 +1257,39 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
             text(hint, width/scale-wd+5, 13.5, wd-10, 11, theme["text"], 1)
         left, top = state["pos"]
         dx = strip_offset(left, state.get("bar", (0,))[0], state["width"], width)
-        draw_strip(dx / scale, offset / scale, state["width"] / scale,
-                   height / scale, theme, state["compact"])
-        blend = (ctypes.c_ubyte * 4)(0, 0, 255, 1)
-        pos = (ctypes.c_long * 2)(left - dx, top - offset)
-        size, origin = (ctypes.c_long * 2)(width, height + offset), (ctypes.c_long * 2)(0, 0)
-        u.UpdateLayeredWindow(hwnd, None, pos, size, memdc, origin, 0, blend, 2)
-
+        sample = state.get("tray")
+        joined = state.get("joined")
+        if sample:
+            _, geometry, wifi, audio, language = sample
+            (tx, ty, tw, th), _ = geometry
+            ox, oy = (width, offset) if joined else (0, height+offset)
+            if joined:
+                th, ty = height, top
+                x, y, wd, ht = dx/scale, offset/scale, (state["width"]+tw)/scale, height/scale
+                # Vẽ một nền duy nhất cho cả dải, từ mũi tên đến đồng hồ.
+                capsule(x, y, wd, ht, 10, theme["bg"])
+                surface(x, y, wd, ht, 10, theme)
+                draw_controls(x, y, ht, theme, language)
+            local = time.localtime()
+            clock = time.strftime("%H:%M", local), time.strftime("%d/%m/%Y", local)
+            saved = UI()
+            gp.GdipSaveGraphics(gfx, ctypes.byref(saved))
+            gp.GdipTranslateWorldTransform(gfx, ox, oy, 0)
+            draw_tray(theme, ((tx, ty, tw, th), geometry[1]), wifi, audio, state["power"], clock)
+            gp.GdipRestoreGraphics(gfx, saved)
+        prefix = CONTROLS_WIDTH if joined else 0
+        draw_strip(dx/scale+prefix, offset/scale, state["width"]/scale-prefix,
+                   height/scale, theme, state["compact"])
+        present(hwnd, left-dx, top-offset, width, height+offset)
+        # Chuyển phần phải của cùng bitmap sang lớp cho chuột đi qua.
+        if sample and present(tray_window, tx, ty, tw, th, ox, oy):
+            u.SetWindowPos(tray_window, w.HWND(-1), 0, 0, 0, 0, 0x0053)
+        elif tray_window:
+            u.ShowWindow(tray_window, 0)
 
     def place():
+        nonlocal height
+        state.update(tray=None, joined=False)
         bar = u.FindWindowW("Shell_TrayWnd", None)
         r = w.RECT()
         if not bar or not u.GetWindowRect(bar, ctypes.byref(r)):
@@ -1167,6 +1304,20 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         tiles = None
         if panel and panel.enabled and panel.shown and panel.rect == (r.left, r.top, r.right - r.left, r.bottom - r.top):
             tiles = panel.tiles
+        state["tray"] = valid_tray(bar)
+        height = px(config["size"])
+        sample = state["tray"]
+        if sample and sample[-1] and not config["offsetX"] and not config["offsetY"]:
+            tx = sample[1][0][0]
+            # Đo từ ứng dụng cuối đến Wi-Fi, kể cả chỗ cũ của mũi tên và ngôn ngữ.
+            space = available_space(tiles, right-r.left, tx-r.left)
+            compact = config["compact"] or space < px(FULL_WIDTH+CONTROLS_WIDTH)
+            width = px((COMPACT_WIDTH if compact else FULL_WIDTH)+CONTROLS_WIDTH)
+            if space >= width:
+                height = min(r.bottom-r.top, max(px(40), height))
+                state.update(joined=True, width=width, compact=compact,
+                             pos=(tx-width, r.top+(r.bottom-r.top-height)//2))
+                return
         anchor = right - r.left - round(config["offsetX"] * scale)
         edge, compact = taskbar_slot(tiles, anchor, px(FULL_WIDTH), px(COMPACT_WIDTH), config["compact"])
         state["compact"] = compact
@@ -1176,6 +1327,52 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
 
     stop, wake = threading.Event(), threading.Event()
     pending = deque(maxlen=1)
+
+    # Dùng cửa sổ sở hữu riêng để cảnh vẽ phía sau, chuột đi thẳng tới Explorer.
+    tray_window = tray_module = None
+    tray_samples = deque(maxlen=1)
+    tray_wake = threading.Event()
+    tray_actions = deque(maxlen=1)
+
+    def tray_worker():
+        try:
+            provider = tray_module.NativeTray()
+        except (OSError, AttributeError):
+            return
+        try:
+            while not stop.is_set():
+                tray_wake.clear()
+                if not config["systemTray"]:
+                    tray_wake.wait()
+                    continue
+                try:
+                    if tray_actions:
+                        action = tray_actions.pop()
+                        bar = u.FindWindowW("Shell_TrayWnd", None)
+                        try:
+                            opened = bar and provider.buttons(bar, action)
+                        except (OSError, AttributeError):
+                            opened = False
+                        if not opened:
+                            u.PostMessageW(hwnd, 0x8003, 0, 0)
+                        provider.rescan = 0
+                    reading = provider.snapshot(scale)
+                except (OSError, AttributeError):
+                    reading = None
+                tray_samples.append((time.monotonic(), reading))
+                u.PostMessageW(hwnd, 0x8002, 0, 0)
+                tray_wake.wait(max(.2, 1-time.time()%1))
+        finally:
+            provider.close()
+
+    def valid_tray(bar):
+        stamp, sample = tray_samples[-1] if tray_samples else (0, None)
+        if not tray_window or not config["systemTray"] or not sample or time.monotonic()-stamp > 3:
+            return None
+        (original, bounds), (rect, _), *_ = sample
+        if original != bar or bounds != tray_module.NativeTray.bounds(bar) or rect[2] > px(300):
+            return None
+        return sample
 
     def worker():
         """Luồng nền: lấy dữ liệu mỗi `intervalSeconds` giây rồi báo luồng giao diện vẽ lại."""
@@ -1273,6 +1470,8 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         config.update(changes)
         if not save_style(config_path, config, changes):
             u.MessageBoxW(hwnd, "Không lưu được cấu hình. Lựa chọn chỉ áp dụng trong phiên này.", "X-DevQueu", 0x30)
+        if "systemTray" in changes:
+            tray_wake.set()
         if changes.get("autoPower"):
             state["previous"] = None
         refresh()
@@ -1305,6 +1504,11 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
                 show_view("menu")
             else:
                 refresh()
+        elif action in ("overflow", "language"):
+            if state["view"] != "close":
+                show_view("close")
+            tray_actions.append(action)
+            tray_wake.set()
         elif action == "autoPower":
             update_settings({"autoPower": not config["autoPower"]})
         elif action.startswith("metric:"):
@@ -1349,12 +1553,19 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         if ident == 18 and (u.GetAsyncKeyState(1) & 0x8000 or u.GetAsyncKeyState(2) & 0x8000):
             point = w.POINT()
             valid = u.GetCursorPos(ctypes.byref(point)) and u.ScreenToClient(hwnd, ctypes.byref(point))
-            if valid and not (0 <= point.x < canvas_w and 0 <= point.y < state["offset"]+height):
+            if valid and not (0 <= point.x < px(DETAIL_WIDTH) and 0 <= point.y < state["offset"]+height):
                 show_view("close")
 
     wndproc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
 
     def proc(handle, msg, wparam, lparam):
+        if msg == 0x8002:
+            place()
+            render()
+            return 0
+        if msg == 0x8003:
+            notify("Không mở được nút khay Windows")
+            return 0
         if msg == 0x8001:
             if pending:
                 sample = pending.pop()
@@ -1421,13 +1632,23 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         if panel:
             panel.close()
         panel = None
+    try:
+        tray_module = load_sidecar(TRAY_FILE)
+        if tray_module:
+            tray_window = u.CreateWindowExW(ex_style | 0x20, "STATIC", "Devq System Tray", 0x80000000,
+                                             0, 0, 1, 1, hwnd, None, inst, None)
+    except Exception:
+        logging.getLogger(__name__).debug("Không thể khởi tạo khay hệ thống", exc_info=True)
     refresh()
+    if tray_window:
+        threading.Thread(target=tray_worker, daemon=True).start()
     threading.Thread(target=worker, daemon=True).start()
     msg = w.MSG()
     while u.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
         u.TranslateMessage(ctypes.byref(msg))
         u.DispatchMessageW(ctypes.byref(msg))
     stop.set()
+    tray_wake.set()
     wake.set()
     desktop.close()
     if gallery:

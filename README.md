@@ -16,8 +16,9 @@ python3 -m devqueue uninstall [--purge] # thoát widget, tắt tự khởi độ
 
 Chạy lại `install` để cập nhật; `config.json` đã chỉnh được giữ nguyên (trừ khi có `--reset-config`).
 
-### Điều khiển nguồn
+### Điều khiển thanh tác vụ
 
+- **Khay hệ thống** gộp các chỉ báo vào thanh CPU/RAM. Nhấn mũi tên ở đầu trái để mở khay ẩn, nhấn mã ngôn ngữ để chọn bàn phím. Ở đầu phải, nhấn Wi-Fi, loa hoặc pin để mở cài đặt nhanh, nhấn giờ để mở lịch. Nhấp phải thanh CPU/RAM → **Điều khiển** → **Khay hệ thống** để bật hoặc tắt. Tắt công tắc hay thoát widget sẽ hiện lại các mục gốc.
 - Nhấn **lá** để chọn Tiết kiệm pin hoặc **tia sét** để chọn Hiệu năng cao. Nhấn lại nút đang chọn để về Cân bằng. Nút nằm ở mép phải thanh số liệu, kể cả khi thu gọn.
 - Nhấp phải để mở **Điều khiển**. Công tắc **Tự đổi khi cắm hoặc rút sạc** chọn Hiệu năng cao khi cắm sạc và Cân bằng khi dùng pin. Bạn vẫn có thể đổi thủ công cho tới khi đổi nguồn hoặc khởi động lại widget. Khi tắt tự động, Windows giữ lựa chọn riêng cho mỗi nguồn.
 - Dấu chọn cho biết chế độ đã lưu. Chấm đỏ báo Windows đang áp dụng chế độ khác. Xem dòng dưới ba nút nguồn để biết trạng thái. Tiết kiệm pin chọn chế độ Best Power Efficiency và giới hạn hoạt cảnh ở 6 khung/giây. Công tắc Energy Saver riêng của Windows giữ nguyên.

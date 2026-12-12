@@ -5,12 +5,19 @@ Module chính `devqueue/widget.py` chỉ dùng thư viện chuẩn (và `ctypes`
 ## Giao diện
 
 - Thanh bo góc nền chuyển sắc vẽ bằng GDI+ trên cửa sổ trong suốt, chiều cao mặc định 32 px trước khi nhân với tỉ lệ DPI. Chữ tự thu theo khoảng trống. Giao diện mặc định theo màu nền taskbar, dự phòng theo thiết lập hệ thống.
-- Widget neo bên trái khay hệ thống. Khi lớp cảnh đã đo được các cụm biểu tượng, widget tìm chỗ trống gần khay và tự thu từ 298 xuống 230 px nếu cần. Nếu mọi khoảng đều quá hẹp hoặc không đo được, widget có thể che biểu tượng. Dùng `offsetX` để chỉnh vị trí.
+- Widget tìm khoảng trống gần khay hệ thống và tự thu phần số liệu từ 298 xuống 230 px khi cần. Nếu mọi khoảng đều quá hẹp hoặc không đo được, widget có thể che biểu tượng. Dùng `offsetX` để chỉnh vị trí.
 - **Nhấp trái** để mở hoặc đóng bảng hiệu năng. Bảng tự đóng sau 30 giây. Mỗi hàng hiển thị lịch sử, hiện tại, trung bình và đỉnh của tối đa 60 mẫu trong bộ nhớ. Khoảng trống biểu thị dữ liệu thiếu, được bỏ qua khi tính trung bình và đỉnh. Dấu gạch ngang biểu thị giá trị chưa có.
 - **Nhấp phải** để xem chi tiết, thu gọn, chọn giao diện theo Windows, đêm hoặc ban ngày, làm mới, đổi cảnh, bật/tắt cảnh hoặc thoát. Thay đổi giao diện và thu gọn chỉ ghi hai khóa tương ứng vào `config.json`. Nếu không ghi được, widget báo và vẫn áp dụng trong phiên hiện tại.
 - **CPU** hiển thị tải toàn máy Windows từ `GetSystemTimes` và xung nhịp tổng hợp từ PDH `Actual Frequency`, đơn vị GHz. Nếu thiếu `_Total`, widget lấy trung bình các bộ xử lý có số liệu hợp lệ. Biểu đồ nhỏ dùng 30 mẫu tải gần nhất và đổi màu vàng trên 70%, cam trên 80%, đỏ trên 90%.
 - **Công suất và nhiệt độ** nằm ở hai hàng giữa. Biểu tượng tia chớp chỉ công suất gói CPU từ PDH `Energy Meter`, bộ đếm `Power` của `RAPL_Package0_PKG` đổi mW sang W. Nhiệt kế dùng kênh PCI có đuôi `_0` trong `EsifDeviceInformation` trên máy Intel hỗ trợ. Số đo chuyển cam từ 80°C và đỏ từ 90°C theo số hiển thị. Cảm biến chỉ đọc số liệu. Nút nguồn giữ nguyên giới hạn công suất, xung và cài đặt quạt trong gói điện.
 - **RAM** hiển thị dung lượng dùng/tổng của Windows từ `GlobalMemoryStatusEx`, làm tròn theo GiB. Thanh mức dùng chuyển cam trên 80%, đỏ trên 90%. Chế độ thu gọn giữ số liệu chính và ẩn biểu đồ nhỏ, phần trăm RAM và thanh mức dùng.
+
+## Khay hệ thống
+
+- `systemTray` mặc định bật, độc lập với cảnh nền. Khi nhận diện đúng mũi tên và bộ chọn bàn phím trên thanh tác vụ chính, widget đưa hai nút này sang đầu trái dải số liệu. Mã ngôn ngữ theo bàn phím của cửa sổ đang dùng. Hai nút gọi điều khiển tương ứng của Explorer qua UI Automation.
+- Dải ghép dùng một ảnh nền, cao tối thiểu 40 px trước khi nhân DPI nếu đủ chỗ. Vùng Wi-Fi, loa, pin và đồng hồ cho chuột đi qua đến các nút gốc. Khi có thêm biểu tượng khay, thiếu chỗ hoặc dùng `offsetX` hay `offsetY` khác 0, hai phần có thể tách để tránh che nút khác. Không xác định được vị trí hoặc dữ liệu hết hạn thì widget để lộ các mục gốc. Lớp phủ tự biến mất khi thoát.
+- [Mức sóng Wi-Fi](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/ns-wlanapi-wlan_realtime_connection_quality) biểu thị chất lượng liên kết. Widget không lấy tên mạng. Khi chỉ biết có kết nối, nhãn hiện Wi-Fi. [Âm lượng](https://learn.microsoft.com/en-us/windows/win32/api/endpointvolume/nn-endpointvolume-iaudioendpointvolume) lấy theo thiết bị phát mặc định. Mức 0% và tắt tiếng được phân biệt.
+- [Trạng thái pin](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-system_power_status) phân biệt AC (đang cắm điện), Sạc, Đầy, Pin và Yếu (còn tối đa 20% khi dùng pin). Đồng hồ theo giờ máy, định dạng 24 giờ và ngày/tháng/năm.
 
 ## Điều khiển nguồn
 
