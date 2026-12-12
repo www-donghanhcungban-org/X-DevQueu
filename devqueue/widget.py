@@ -10,9 +10,8 @@ Python của Windows (bản cài được chép ra `%LOCALAPPDATA%\\DevqWidget`)
 CPU: % toàn máy Windows kèm xung nhịp (GHz), công suất gói (W) và nhiệt độ (°C) nếu có cảm biến.
 RAM: đã dùng/tổng RAM Windows. Hai ô này không phụ thuộc WSL.
 Nhấp trái mở/đóng lịch sử 60 mẫu. Nhấp phải chọn giao diện và chế độ thu gọn.
-Cả taskbar thành một cảnh thiên nhiên động (`widget_nature.py`): cá bơi, chim bay, thú chạy nhảy luồn qua các
-biểu tượng ứng dụng; đổi cảnh mỗi `natureMinutes` phút (dưới nước, bờ biển, rừng, bầu trời, đồng cỏ, thảo
-nguyên). Thanh số liệu nằm phía trước hoạt cảnh.
+Taskbar và desktop có thể dùng chung cảnh hồ núi 3D hoặc sáu cảnh thiên nhiên GDI+.
+Mở Cảnh nền để chọn cảnh, mức chuyển động và bật hoặc tắt từng lớp.
 Chuột phải: Làm mới, Đổi cảnh, Bật/tắt cảnh thiên nhiên, Thoát. Cấu hình tuỳ chọn: `config.json` cạnh file
 widget (xem DEFAULTS).
 """
@@ -29,8 +28,12 @@ import sys
 from collections import deque
 from pathlib import Path
 
-DEFAULTS = {"intervalSeconds": 1, "size": 32, "offsetX": 0, "offsetY": 0,
-            "nature": True, "natureMinutes": 5, "natureFps": 20, "theme": "auto", "compact": False}
+LANDSCAPE = {"nature": True, "natureScene": "auto", "natureOffset": 0, "natureMinutes": 5, "natureFps": 20,
+             "natureDesktop": False, "desktopStill": False, "natureStill": False, "natureOpacity": 100,
+             "iconsFront": True}
+DEFAULTS = {"intervalSeconds": 1, "size": 32, "offsetX": 0, "offsetY": 0, "theme": "auto", "compact": False,
+            **LANDSCAPE}
+GALLERY_HEIGHT = 463
 GIB = 1024 ** 3
 STYLES = {"auto": "Theo Windows", "dark": "Đêm", "light": "Ban ngày"}
 HISTORY = 60
@@ -65,20 +68,21 @@ def load_config(path: Path | None) -> dict:
     config["size"] = min(max(24, config["size"]), 44)
     config["natureMinutes"] = min(max(1, config["natureMinutes"]), 120)
     config["natureFps"] = min(max(5, config["natureFps"]), 60)
+    config["natureOpacity"] = min(max(35, config["natureOpacity"]), 100)
     if config["theme"] not in STYLES:
         config["theme"] = "auto"
     return config
 
 
-def save_style(path: Path, config: dict) -> bool:
-    """Chỉ ghi hai lựa chọn giao diện. Giữ cả khóa cũ chưa được load_config nhận diện."""
+def save_style(path: Path, config: dict, keys=("theme", "compact")) -> bool:
+    """Chỉ ghi lựa chọn đã chỉnh. Giữ cả khóa cũ chưa được load_config nhận diện."""
     import tempfile
     tmp = None
     try:
         data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         if not isinstance(data, dict):
             return False
-        data.update(theme=config["theme"], compact=config["compact"])
+        data.update({k: config[k] for k in keys})
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
             tmp = Path(stream.name)
             json.dump(data, stream, ensure_ascii=False, indent=2)
@@ -138,6 +142,78 @@ def plot_runs(values, capacity, limit):
 
 
 NATURE_FILE = "widget_nature.py"
+SCENE_FILES = (NATURE_FILE, "widget_desktop.py", "widget_lake.py", "lake.glsl", "scenes.png")
+
+
+def scene_options(config):
+    """Mỗi hàng gồm tên, nhãn các nút, lựa chọn hiện tại và thay đổi khi nhấn."""
+    for title, key, still in (("Taskbar", "nature", "natureStill"), ("Desktop", "natureDesktop", "desktopStill")):
+        active = 0 if not config[key] else 1 if config[still] else 2
+        yield title, ("Tắt", "Tĩnh", "Động"), active, [
+            {key: False}, {key: True, still: True}, {key: True, still: False}]
+    for title, key, values, labels in (
+            ("Độ phủ taskbar", "natureOpacity", (60, 85, 100), ("60%", "85%", "100%")),
+            ("Chuyển động", "natureFps", (8, 16, 24), ("Tiết kiệm", "Cân bằng", "Mượt")),
+            ("Đổi cảnh", "natureMinutes", (1, 5, 15), ("1 phút", "5 phút", "15 phút"))):
+        current = config[key]
+        active = values.index(current) if current in values else None
+        changes = [{key: value} for value in values]
+        if key == "natureMinutes":
+            if config["natureScene"] != "auto":
+                active = None
+            for change in changes:
+                change.update(natureScene="auto", natureOffset=0)
+        yield title, labels, active, changes
+
+
+class DesktopProcess:  # pragma: no cover - tiến trình chạy nền trên Windows
+    """Chỉ gửi lựa chọn cảnh. Pipe tự đóng khi widget thoát hoặc bị dừng."""
+
+    def __init__(self):
+        self.child = None
+        self.status = "off"
+
+    def configure(self, config):
+        import threading
+        if not config["natureDesktop"]:
+            self.close()
+            return
+        try:
+            if not self.child or self.child.poll() is not None:
+                python = Path(sys.executable).with_name("python.exe")
+                script = Path(__file__).with_name("widget_desktop.py")
+                self.status = "starting"
+                self.child = subprocess.Popen([str(python), str(script)], stdin=subprocess.PIPE,
+                                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                              creationflags=subprocess.CREATE_NO_WINDOW, text=True, bufsize=1)
+                threading.Thread(target=self.listen, args=(self.child,), daemon=True).start()
+            self.child.stdin.write(json.dumps({k: config[k] for k in LANDSCAPE}) + "\n")
+            self.child.stdin.flush()
+        except OSError:
+            self.close()
+            self.status = "error"
+
+    def listen(self, child):
+        with child.stdout:
+            for line in child.stdout:
+                if self.child is child:
+                    self.status = line.strip()
+        if self.child is child:
+            self.status = "error"
+
+    def close(self):
+        child, self.child = self.child, None
+        self.status = "off"
+        if child:
+            try:
+                child.stdin.close()
+            except OSError:
+                pass
+            try:
+                child.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                child.terminate()
+                child.wait(timeout=1)
 
 
 def load_nature(folder: Path | None = None):
@@ -382,6 +458,9 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         "GdipSetStringFormatTrimming": [P, I],
         "GdipDrawLines": [P, P, P, I], "GdipSetPenLineJoin": [P, I],
         "GdipFillPolygon": [P, P, P, I, I], "GdipFillEllipse": [P, P, F, F, F, F],
+        "GdipLoadImageFromFile": [W, P], "GdipSaveGraphics": [P, P], "GdipRestoreGraphics": [P, UI],
+        "GdipSetClipPath": [P, P, I], "GdipSetInterpolationMode": [P, I],
+        "GdipDrawImageRectRectI": [P, P, I, I, I, I, I, I, I, I, I, P, P, P],
         "GdipDeleteGraphics": [P], "GdipDisposeImage": [P],
     }
     for name, argtypes in signatures.items():
@@ -435,9 +514,12 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         return max(1, round(value * scale))
 
     height = px(config["size"])
-    canvas_w, canvas_h = px(DETAIL_WIDTH), height + px(DETAIL_HEIGHT + 8)
+    canvas_w, canvas_h = px(DETAIL_WIDTH), height + px(GALLERY_HEIGHT + 8)
+    desktop = DesktopProcess()
+    hits = []
+    gallery = P()
     history = deque(maxlen=HISTORY)
-    state = {"cpu": None, "mem": None, "pos": (0, 0), "expanded": False,
+    state = {"cpu": None, "mem": None, "pos": (0, 0), "expanded": False, "gallery": False,
              "compact": config["compact"], "width": px(COMPACT_WIDTH if config["compact"] else FULL_WIDTH),
              "mhz": None, "watts": None, "celsius": None,
              "light": system_is_light(), "bg": None}
@@ -651,7 +733,11 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         dot(18, 20, 6, theme["cpu"], 42)
         dot(18, 20, 3, theme["cpu"])
         text("Hiệu năng", 28, 19, 118, 16, ink)
-        text(f"{len(history)} mẫu gần nhất", 154, 20, 174, 11, sub, 2, False)
+        text(f"{len(history)} mẫu", 158, 20, 76, 11, sub, 2, False)
+        if panel:
+            capsule(247, 9, 82, 23, 10, theme["cpu"], 31)
+            text("Cảnh nền", 248, 20, 80, 11, theme["cpu"], 1)
+            hits.append((247, 8, 82, 25, "gallery"))
         for direction in (-1, 1):
             path([(349, 20 + direction*4), (357, 20 - direction*4)], sub, 1.4)
         for label_text, left, space, align in (("CẢM BIẾN", 13, 90, 0), ("LỊCH SỬ", 103, 76, 1),
@@ -677,15 +763,77 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
                     val += unit
                 text(val, (181, 251, 307)[j], cy, (68, 53, 55)[j], 12.8, ink if j == 0 else sub, 2, j == 0)
 
+    def draw_gallery(theme):
+        surface(0, 0, DETAIL_WIDTH, GALLERY_HEIGHT, 16, theme)
+        main, sub, accent = theme["text"], theme["title"], theme["cpu"]
+        text("Cảnh thiên nhiên", 13, 20, 200, 16, main)
+        status = {"error": "Lỗi desktop", "starting": "Đang tải", "waiting": "Chờ Explorer",
+                  "covered": "Đang tiết kiệm", "off": "Desktop tắt", "still": "Nền tĩnh"}.get(desktop.status)
+        label = status or ("Đồng bộ" if config["nature"] and not config["natureStill"] else "Nền động")
+        if panel.failed:
+            label = "Lỗi GPU taskbar"
+        tint = theme["red"] if label.startswith("Lỗi") else accent
+        capsule(221, 9, 109, 23, 11, tint, 29)
+        dot(233, 20.5, 2.5, tint)
+        text(label, 237, 20, 88, 10.6, tint, 1)
+        for sign in (-1, 1):
+            path([(348, 20+sign*4), (356, 20-sign*4)], sub, 1.4)
+        hits.append((336, 3, 36, 34, "close"))
+        if not gallery:
+            gp.GdipLoadImageFromFile(str(Path(__file__).with_name("scenes.png")), ctypes.byref(gallery))
+        active = nature.scene_choice(config, time.time())[0]
+        for i, (name, title) in enumerate(nature.GALLERY.items()):
+            x, y = 15 + i % 3 * 118, 43 + i // 3 * 75
+            chosen = name == active
+            if chosen:
+                capsule(x-2, y-2, 114, 70, 10, accent)
+            capsule(x, y, 110, 66, 8, theme["bg"])
+            if gallery:
+                token = UI()
+                gp.GdipSaveGraphics(gfx, ctypes.byref(token))
+                clip = rounded(x*scale, y*scale, 110*scale, 66*scale, 8*scale)
+                gp.GdipSetClipPath(gfx, clip, 0)
+                gp.GdipDeletePath(clip)
+                gp.GdipSetInterpolationMode(gfx, 6)
+                gp.GdipDrawImageRectRectI(gfx, gallery, px(x), px(y), px(110), px(48),
+                                          i%3*288, i//3*126, 288, 126, 2, None, None, None)
+                gp.GdipRestoreGraphics(gfx, token)
+            text(title, x+2, y+56, 106, 10.8, accent if chosen else main, 1)
+            if chosen:
+                dot(x+98, y+11, 7, accent)
+                path([(x+94.8, y+11), (x+97.3, y+13.5), (x+101.3, y+8.6)], theme["bg"], 1.5)
+            hits.append((x, y, 110, 66, {"natureScene": name}))
+        for i, (title, labels, selected, changes) in enumerate(scene_options(config)):
+            y = 272 + i*32
+            text(title, 14, y+12, 107, 11.6, main)
+            capsule(123, y, 238, 25, 8, theme["rule"], 20)
+            for j, (label, change) in enumerate(zip(labels, changes)):
+                x = 125 + j*79
+                if selected == j:
+                    capsule(x, y+2, 76, 21, 6, accent, 43)
+                text(label, x, y+12, 76, 10.8, accent if selected == j else sub, 1)
+                hits.append((x, y, 78, 25, change))
+        front = config["iconsFront"]
+        capsule(15, 438, 26, 14, 7, accent if front else theme["grey"])
+        dot(34 if front else 22, 445, 5, theme["bg"])
+        text("Ưu tiên biểu tượng", 46, 444, 145, 10.8, main)
+        text("Hiệu năng  →", 240, 444, 121, 11, accent, 2)
+        hits.extend([(11, 432, 188, 26, {"iconsFront": not front}), (240, 432, 121, 26, "details")])
+
     def render():
         light = state["light"] if config["theme"] == "auto" else config["theme"] == "light"
         theme = THEMES[light]
         gp.GdipGraphicsClear(gfx, 0)
         expanded = state["expanded"]
         width = px(DETAIL_WIDTH) if expanded else state["width"]
-        offset = px(DETAIL_HEIGHT + 8) if expanded else 0
+        hits.clear()
+        panel_height = GALLERY_HEIGHT if state["gallery"] else DETAIL_HEIGHT
+        offset = px(panel_height + 8) if expanded else 0
         if expanded:
-            draw_details(theme)
+            if state["gallery"]:
+                draw_gallery(theme)
+            else:
+                draw_details(theme)
         left, top = state["pos"]
         dx = strip_offset(left, state.get("bar", (0,))[0], state["width"], width)
         draw_strip(dx / scale, offset / scale, state["width"] / scale,
@@ -779,8 +927,40 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         if panel and "bar" in state:
             panel.place(state["bar"], state["light"])
 
+    def change_scenery(changes):
+        config.update(changes)
+        if not save_style(config_path, config, changes):
+            u.MessageBoxW(hwnd, "Không lưu được lựa chọn cảnh vào cấu hình.", "X-DevQueu", 0x30)
+        panel.configure()
+        desktop.configure(config)
+        if state["gallery"]:
+            u.SetTimer(hwnd, 17, 90000, None)
+        refresh()
+
+    def show_view(view):
+        state["expanded"] = view != "close"
+        state["gallery"] = view == "gallery"
+        if state["expanded"]:
+            u.SetTimer(hwnd, 17, 90000 if state["gallery"] else 30000, None)
+        else:
+            u.KillTimer(hwnd, 17)
+        refresh()
+
+    def click(x, y):
+        for left, top, wd, ht, action in hits:
+            if left <= x < left+wd and top <= y < top+ht:
+                if isinstance(action, dict):
+                    change_scenery(action)
+                else:
+                    show_view(action)
+                return
+        if not state["gallery"] or y > GALLERY_HEIGHT:
+            show_view("close" if state["expanded"] else "details")
+
     def menu():
         pop = u.CreatePopupMenu()
+        if panel:
+            u.AppendMenuW(pop, 0, 10, "Cảnh nền và Desktop…")
         u.AppendMenuW(pop, 0, 5, "Đóng chi tiết" if state["expanded"] else "Xem chi tiết")
         u.AppendMenuW(pop, 8 if config["compact"] else 0, 6, "Thu gọn")
         u.AppendMenuW(pop, 0x800, 0, None)
@@ -789,9 +969,10 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         u.AppendMenuW(pop, 0x800, 0, None)
         u.AppendMenuW(pop, 0, 1, "Làm mới")
         if panel:
-            if panel.enabled:
-                u.AppendMenuW(pop, 0, 3, f"Đổi cảnh (đang: {panel.scene_title()})")
-            u.AppendMenuW(pop, 0, 4, "Tắt cảnh thiên nhiên" if panel.enabled else "Bật cảnh thiên nhiên")
+            u.AppendMenuW(pop, 0, 3, f"Cảnh tiếp theo ({panel.scene_title()})")
+            u.AppendMenuW(pop, 8 if config["nature"] else 0, 4, "Cảnh trên taskbar")
+            u.AppendMenuW(pop, 8 if config["natureDesktop"] else 0, 11, "Cảnh trên desktop")
+            u.AppendMenuW(pop, 0x800, 0, None)
         u.AppendMenuW(pop, 0, 2, "Thoát")
         point = w.POINT()
         u.GetCursorPos(ctypes.byref(point))
@@ -803,12 +984,20 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         elif choice == 2:
             u.DestroyWindow(hwnd)
         elif choice == 3:
-            panel.next_scene()
+            if config["natureScene"] == "auto":
+                change_scenery({"natureOffset": (config["natureOffset"] + 1) % len(nature.GALLERY)})
+            else:
+                names = tuple(nature.GALLERY)
+                index = names.index(nature.scene_choice(config, time.time())[0])
+                change_scenery({"natureScene": names[(index + 1) % len(names)]})
         elif choice == 4:
-            panel.toggle()
-            refresh()
+            change_scenery({"nature": not config["nature"]})
         elif choice == 5:
-            toggle_details()
+            show_view("close" if state["expanded"] else "details")
+        elif choice == 10:
+            show_view("gallery")
+        elif choice == 11:
+            change_scenery({"natureDesktop": not config["natureDesktop"]})
         elif 6 <= choice <= 9:
             if choice == 6:
                 config["compact"] = not config["compact"]
@@ -817,14 +1006,6 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
             if not save_style(config_path, config):
                 u.MessageBoxW(hwnd, "Không ghi được cấu hình. Lựa chọn chỉ áp dụng trong phiên này.", "X-DevQueu", 0x30)
             refresh()
-
-    def toggle_details():
-        state["expanded"] = not state["expanded"]
-        if state["expanded"]:
-            u.SetTimer(hwnd, 17, 30000, None)
-        else:
-            u.KillTimer(hwnd, 17)
-        refresh()
 
     wndproc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
 
@@ -836,11 +1017,18 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
                 history.append(sample_row(**sample))
             refresh()
             return 0
-        if msg == 0x0202 or (msg == 0x0113 and wparam == 17 and state["expanded"]):
-            toggle_details()
+        if msg == 0x0202:
+            click((lparam & 0xffff) / scale, ((lparam >> 16) & 0xffff) / scale)
+            return 0
+        if msg == 0x0113 and wparam == 17 and state["expanded"]:
+            show_view("close")
             return 0
         if msg == 0x0205:  # WM_RBUTTONUP
             menu()
+            return 0
+        if msg == 0x0010:  # WM_CLOSE, kết thúc tiến trình nền trước khi bộ cài thấy widget đã thoát
+            desktop.close()
+            u.DestroyWindow(handle)
             return 0
         if msg == 0x0002:  # WM_DESTROY
             u.PostQuitMessage(0)
@@ -864,13 +1052,17 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
     if not hwnd:
         return 1
     panel = None
-    if config["nature"]:
-        try:  # cảnh thiên nhiên là phần trang trí: lỗi ở đó không được làm hỏng hai ô số liệu
-            nature = load_nature()
-            panel = nature.Panel(config, scale, hwnd) if nature else None
-        except Exception:
-            logging.getLogger(__name__).debug("Không thể khởi tạo cảnh thiên nhiên", exc_info=True)
-            panel = None
+    try:
+        nature = load_nature()
+        if nature:
+            panel = nature.Panel(config, scale, hwnd)
+            panel.configure()
+            desktop.configure(config)
+    except Exception:
+        logging.getLogger(__name__).debug("Không thể khởi tạo cảnh thiên nhiên", exc_info=True)
+        if panel:
+            panel.close()
+        panel = None
     refresh()
     threading.Thread(target=worker, daemon=True).start()
     msg = w.MSG()
@@ -879,6 +1071,9 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         u.DispatchMessageW(ctypes.byref(msg))
     stop.set()
     wake.set()
+    desktop.close()
+    if gallery:
+        gp.GdipDisposeImage(gallery)
     if panel:
         panel.close()
     for font in fonts.values():
@@ -958,10 +1153,18 @@ def wait_stopped(seconds: float = 5.0) -> bool:  # pragma: no cover - chỉ có 
     from ctypes import wintypes as w
     user32 = ctypes.windll.user32
     user32.FindWindowW.restype = w.HWND
+    kernel = ctypes.windll.kernel32
+    kernel.OpenMutexW.argtypes = [w.DWORD, w.BOOL, w.LPCWSTR]
+    kernel.OpenMutexW.restype = w.HANDLE
+    kernel.CloseHandle.argtypes = [w.HANDLE]
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         if not user32.FindWindowW("DevqWidget", None):
-            return True
+            # Cửa sổ đã đóng nhưng tiến trình có thể vẫn đang giải phóng tài nguyên GPU.
+            mutex = kernel.OpenMutexW(0x100000, False, r"Local\DevqWidget")
+            if not mutex:
+                return True
+            kernel.CloseHandle(mutex)
         time.sleep(0.1)
     return False
 
@@ -979,9 +1182,10 @@ def install(dest: Path, registry, pythonw: str, source: Path | None = None, rese
     target = dest / INSTALLED_NAME
     if not target.exists() or not source.samefile(target):  # chạy từ chính bản đã cài thì không cần chép
         shutil.copyfile(source, target)
-    nature, nature_target = source.with_name(NATURE_FILE), dest / NATURE_FILE
-    if nature.is_file() and (not nature_target.exists() or not nature.samefile(nature_target)):
-        shutil.copyfile(nature, nature_target)  # cảnh thiên nhiên: widget nạp file này từ cùng thư mục
+    for filename in SCENE_FILES:
+        extra, target = source.with_name(filename), dest / filename
+        if extra.is_file() and (not target.exists() or not extra.samefile(target)):
+            shutil.copyfile(extra, target)
     config = dest / "config.json"
     if reset_config or not config.exists():
         config.write_text(json.dumps(DEFAULTS, indent=2) + "\n", encoding="utf-8")

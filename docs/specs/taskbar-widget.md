@@ -1,6 +1,6 @@
 # Widget taskbar: CPU và RAM
 
-Một module duy nhất, `devqueue/widget.py`, chỉ dùng thư viện chuẩn (và `ctypes` trên Windows) và không import phần còn lại của gói `devqueue`. Vì vậy cùng một file chạy được bằng Python của Windows lẫn từ WSL. Lệnh người dùng: `python3 -m devqueue install|status|uninstall` (xem README). Repo này chỉ còn widget; ô hàng đợi RUN | WAIT | OUT đã bị gỡ cùng daemon `devq`, nên widget không còn gọi WSL.
+Module chính `devqueue/widget.py` chỉ dùng thư viện chuẩn (và `ctypes` trên Windows) và không import phần còn lại của gói `devqueue`. Vì vậy cùng một file chạy được bằng Python của Windows lẫn từ WSL. Lệnh người dùng: `python3 -m devqueue install|status|uninstall` (xem README). Repo này chỉ còn widget; ô hàng đợi RUN | WAIT | OUT đã bị gỡ cùng daemon `devq`, nên widget không còn gọi WSL.
 
 ## Giao diện
 
@@ -12,11 +12,21 @@ Một module duy nhất, `devqueue/widget.py`, chỉ dùng thư viện chuẩn (
 - **Công suất và nhiệt độ** nằm ở hai hàng giữa. Biểu tượng tia chớp chỉ công suất gói CPU từ PDH `Energy Meter`, bộ đếm `Power` của `RAPL_Package0_PKG` đổi mW sang W. Nhiệt kế dùng kênh PCI có đuôi `_0` trong `EsifDeviceInformation` trên máy Intel hỗ trợ. Số đo chuyển cam từ 80°C và đỏ từ 90°C theo số hiển thị. Widget chỉ đọc số liệu, không chỉnh giới hạn điện, xung hoặc quạt.
 - **RAM** hiển thị dung lượng dùng/tổng của Windows từ `GlobalMemoryStatusEx`, làm tròn theo GiB. Thanh mức dùng chuyển cam trên 80%, đỏ trên 90%. Chế độ thu gọn giữ số liệu chính và ẩn biểu đồ nhỏ, phần trăm RAM và thanh mức dùng.
 
-## Cảnh thiên nhiên
+## Cảnh nền và Desktop
+
+Mở **Cảnh nền** từ bảng hiệu năng hoặc **Cảnh nền và Desktop…** từ menu chuột phải. Bảng tự đóng sau 90 giây. Chọn ảnh để ghim hoặc chọn thời gian để luân phiên. Tên cảnh ghim, lịch, cài đặt từng lớp và ưu tiên biểu tượng được lưu khi thay đổi.
+
+- `nature` và `natureDesktop` bật riêng từng lớp. `natureStill` và `desktopStill` giữ khung tĩnh. `natureOpacity` là độ phủ taskbar từ 35 đến 100%. `iconsFront` mặc định bật.
+- `natureScene` nhận `alpine`, `dawn`, `moon`, `ocean`, `shore`, `forest`, `sky`, `meadow`, `savanna` hoặc `auto`. Khi tự đổi, cả hai lớp tính cảnh theo đồng hồ và `natureOffset`. Cảnh ghim luôn dùng cùng hạt giống. Tỉ lệ khung ảnh và tốc độ vẽ hai lớp có thể khác nhau.
+- `widget_lake.py` và `lake.glsl` dựng địa hình, rừng, đổ bóng, mặt nước phản chiếu và ánh sáng qua WGL. Ba lựa chọn hồ dùng cùng địa hình. Cảnh hồ cần OpenGL 3.3 compatibility. Khi lỗi GPU, taskbar chuyển sang cảnh trời, bảng hiển thị lỗi và người dùng có thể chọn cảnh GDI+.
+- `widget_desktop.py` chạy riêng, nhận tùy chọn qua stdin và kết thúc khi kênh đóng. Cửa sổ con được đặt dưới lớp biểu tượng của Explorer, không ghi đè tệp nền. Nếu thiếu lớp thích hợp, desktop chờ Explorer và thử lại. Tắt Desktop để gỡ lớp. Windows có thể thay đổi cách tổ chức Progman và WorkerW sau khi cập nhật.
+- Desktop vẽ ở kích thước vùng nền Explorer. Khoảng mỗi giây, ứng dụng dò lớp cửa sổ tại lưới 9 × 6 để tạm dừng khi bị che. Một khe hở nhỏ có thể nằm giữa các điểm dò. Khi dùng pin, desktop giới hạn 6 khung/giây. Khi cắm sạc, ba mức cho hồ là 8, 16 và 24 khung/giây, các cảnh GDI+ giới hạn 8 khung/giây trên desktop. Đây là trần tốc độ, nhịp thực phụ thuộc GPU và độ phân giải.
+
+## Cảnh thiên nhiên GDI+
 
 Cả taskbar thành một cảnh thiên nhiên tràn viền: cá bơi, chim bay, thú chạy nhảy luồn qua các biểu tượng ứng dụng. Module riêng `devqueue/widget_nature.py` (cũng chỉ thư viện chuẩn + GDI+), widget nạp nó từ cùng thư mục; thiếu file hay lỗi khi tạo thì widget vẫn chạy như cũ.
 
-- **Sáu cảnh**, đổi đúng mốc đồng hồ mỗi `natureMinutes` phút (mặc định 5), chuyển bằng hoà tan 2,5 giây:
+- **Sáu cảnh GDI+** dùng chuyển tiếp hoà tan 2,5 giây khi đổi giữa các cảnh động cùng bộ vẽ.
   - **Dưới nước**: tia nắng xuyên nước, rong lượn, hải quỳ có cặp cá hề, cá đuôi gai xanh/vàng, cá thiên thần, đàn cá mòi, rùa biển, sứa, bọt khí; đàn cá heo nhấp nhô, cá mập vây đen, cá đuối manta vỗ vây, cá ngựa cạnh rong.
   - **Bờ biển**: sóng vỗ lên bãi cát (vệt bọt, cát ướt), mặt biển lấp lánh, dừa; cua bò ngang giơ càng, chim dẽ chạy và mổ, mòng biển đi bộ và bay, bồ nông liệng.
   - **Rừng**: tán lá khép kín, thân cây mờ dần trong sương, vệt nắng, lá rơi, nấm, dương xỉ; hươu (có con đực gạc), cáo, sói, lợn rừng, gấu nâu, thỏ và sóc nhảy, bướm, chim sẻ, cú.
@@ -52,10 +62,10 @@ Cả taskbar thành một cảnh thiên nhiên tràn viền: cá bơi, chim bay,
 - **Phủ cả taskbar, biểu tượng vẫn thật**: lớp phủ trong suốt từng điểm ảnh, bấm xuyên qua (`WS_EX_TRANSPARENT`), nằm trên taskbar và dưới widget. Mỗi 2 giây chụp riêng cửa sổ taskbar (`PrintWindow`, không dính lớp phủ hay widget), tìm các cụm biểu tượng (ứng dụng, khay, đồng hồ; khe hẹp gộp thành một cụm) rồi tách từng cụm (`cut_cluster`), **không có ô hay viền** nào quanh biểu tượng:
   - Mỗi cụm chia thành mảnh theo các cột liền nhau khác nền. Lớp trắng rất mờ (ô sáng khi rê chuột, viền ô ứng dụng đang mở) coi như nền.
   - Mảnh có màu (biểu tượng ứng dụng, chấm "đang chạy") được **khoét đúng hình**: phần lõi thành lỗ trong suốt để biểu tượng thật hiện qua và đổi trạng thái tức thì, mép chống răng cưa vẽ lại nửa trong suốt từ ảnh chụp.
-  - Mảnh trắng/xám (chữ ENG, đồng hồ, ngày, wifi, loa, pin, mũi tên khay) không khoét mà **vẽ lại bằng màu xanh** (`ink_color`: chính màu nền taskbar nếu là xanh đậm, không thì xanh navy), độ phủ theo độ trắng, kèm quầng sáng mờ.
+  - Cảnh hồ dùng chữ trắng với bóng tối. Với sáu cảnh GDI+, mảnh trắng/xám (chữ ENG, đồng hồ, ngày, wifi, loa, pin, mũi tên khay) không khoét mà **vẽ lại bằng màu xanh** (`ink_color`: chính màu nền taskbar nếu là xanh đậm, không thì xanh navy), độ phủ theo độ trắng, kèm quầng sáng mờ.
   - Cụm không đổi điểm ảnh thì dùng lại kết quả tách cũ, nên mỗi lần chụp chỉ tốn vài ms (lần đầu ~0,2 s).
 
-  Con vật ở xa (z ≥ 0,25) lượn **sau** biểu tượng ứng dụng, con vật ở gần lướt **trước**; khay hệ thống và đồng hồ (các cụm bên phải widget) thì không con nào che. Không chụp được taskbar thì không phủ (không bao giờ che mất biểu tượng). Màu nền của ba ô số liệu lấy từ ảnh chụp này vì màu trên màn hình đã bị cảnh phủ.
+  Khi tắt ưu tiên biểu tượng, con vật ở xa (z ≥ 0,25) lượn **sau** biểu tượng ứng dụng, con vật ở gần lướt **trước**; khay hệ thống và đồng hồ (các cụm bên phải widget) thì không con nào che. Không chụp được taskbar thì không phủ (không bao giờ che mất biểu tượng). Tông sáng hoặc tối của thanh số liệu lấy từ ảnh chụp này vì màu trên màn hình đã bị cảnh phủ.
 - Chuột phải vào widget: **Đổi cảnh**, **Tắt/Bật cảnh thiên nhiên** (trong phiên chạy; tắt hẳn bằng `"nature": false`).
 - Xem trước thiết kế không cần chạy widget (Windows): `python devqueue/widget_nature.py preview out.png --scene forest --width 1600 --height 200`.
 
@@ -67,11 +77,13 @@ Cả taskbar thành một cảnh thiên nhiên tràn viền: cá bơi, chim bay,
 
 ## Cài đặt
 
-`python3 -m devqueue install [--start] [--reset-config]` (chạy từ WSL hoặc từ Python Windows) chép chính `widget.py` sang `%LOCALAPPDATA%\DevqWidget\taskbar_widget.py` (kèm `widget_nature.py` cạnh nó), tạo `config.json` mặc định nếu chưa có, và ghi khoá `HKCU\...\Run\DevqWidget` (chỉ tài khoản hiện tại, không cần admin). Chạy lại để cập nhật bản đã cài; `config.json` được giữ nguyên trừ khi có `--reset-config`. Nếu đang có widget chạy, lệnh đóng nó, chờ thoát hẳn rồi mở lại bản mới.
+`python3 -m devqueue install [--start] [--reset-config]` (chạy từ WSL hoặc từ Python Windows) chép chính `widget.py` sang `%LOCALAPPDATA%\DevqWidget\taskbar_widget.py` (kèm `widget_nature.py`, `widget_desktop.py`, `widget_lake.py`, `lake.glsl` và ảnh xem trước `scenes.png`), tạo `config.json` mặc định nếu chưa có, và ghi khoá `HKCU\...\Run\DevqWidget` (chỉ tài khoản hiện tại, không cần admin). Chạy lại để cập nhật bản đã cài; `config.json` được giữ nguyên trừ khi có `--reset-config`. Nếu đang có widget chạy, lệnh đóng nó, chờ thoát hẳn rồi mở lại bản mới.
 `status` xem trạng thái; `uninstall [--purge]` thoát widget, xoá khoá Run và (với `--purge`) cả thư mục cài.
 Từ WSL, lệnh được chuyển cho `python.exe` của Windows (qua `wslpath -w` và interop) vì registry và taskbar nằm ở Windows; không có `python.exe` trong PATH thì lệnh báo lỗi rõ ràng.
 
 ## Kiểm thử
+
+- `tests/test_scenery.py` kiểm lịch, tùy chọn riêng, lưu cấu hình, cài đủ tài nguyên, quầng chữ và chuyển động thật của mặt nước khi chạy trên Windows.
 
 - `tests/test_widget.py`: màu, GHz, W, °C, CPU/RAM, thống kê, đồ thị, vị trí, cấu hình và nạp module cảnh.
 - `tests/test_widget_nature.py`: lịch đổi cảnh, đo chỗ trống taskbar, hình học (Bézier, dải, động học chân), mô phỏng 60 giây mọi cảnh vẽ vào `Recorder` (lưu/khôi phục cân bằng, màu hợp lệ, khoá ảnh đệm băm được), hành vi từng loài, mọi loài thú × mọi dáng đi, mọi loài chim, và tách biểu tượng trên ảnh chụp tổng hợp (khoét lõi, mép mờ, bỏ ô sáng, chữ trắng thành xanh có quầng).

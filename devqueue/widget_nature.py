@@ -1,7 +1,7 @@
 """Cảnh thiên nhiên động phủ cả taskbar: cá bơi, chim bay, thú chạy nhảy luồn qua các biểu tượng ứng dụng.
 
-Sáu cảnh luân phiên đúng mốc mỗi `natureMinutes` phút (mặc định 5): dưới nước, bờ biển, rừng, bầu trời,
-đồng cỏ, thảo nguyên; chuyển cảnh bằng hoà tan. Hình vector và lưới 3D chiếu phối cảnh được vẽ bằng GDI+,
+Sáu cảnh GDI+ và ba lựa chọn ánh sáng của hồ núi OpenGL, có thể ghim hoặc tự đổi cảnh.
+Hình vector và lưới 3D chiếu phối cảnh được vẽ bằng GDI+,
 không cần ảnh hay thư viện ngoài. Biểu tượng ứng dụng trên taskbar được khoét đúng hình (không ô, không
 viền) để biểu tượng thật vẫn hiện và vẫn bấm được; chữ và biểu tượng trắng (khay, đồng hồ) được vẽ lại bằng màu
 xanh. Con vật ở xa lượn sau biểu tượng, con vật ở gần lướt trước. Phần mô tả cảnh (hình dạng, chuyển động) chỉ
@@ -27,6 +27,19 @@ SCENES = ("ocean", "shore", "forest", "sky", "meadow", "savanna")
 TITLES = {"ocean": "Dưới nước", "shore": "Bờ biển", "forest": "Rừng", "sky": "Bầu trời", "meadow": "Đồng cỏ",
           "savanna": "Thảo nguyên"}
 FADE_SECONDS = 2.5
+LAKES = ("alpine", "dawn", "moon")
+GALLERY = {"alpine": "Hoàng hôn", "dawn": "Ban mai", "moon": "Trăng xanh", **TITLES}
+
+
+def scene_choice(config: dict, now: float) -> tuple[str, int]:
+    """Cùng nguồn thời gian cho desktop và taskbar, cảnh ghim có hạt giống riêng cố định."""
+    key = config.get("natureScene", "auto")
+    if key in GALLERY:
+        return key, 7 + tuple(GALLERY).index(key)
+    cycle, _, _ = schedule(now, config["natureMinutes"], config.get("natureOffset", 0))
+    playlist = SCENES + LAKES
+    return playlist[cycle % len(playlist)], cycle
+
 
 Linear = namedtuple("Linear", "x1 y1 x2 y2 stops")  # dải màu thẳng; stops = ((vị trí 0..1, màu), ...)
 Radial = namedtuple("Radial", "cx cy rx ry stops")  # dải màu toả từ tâm (0) ra mép elip (1)
@@ -120,6 +133,7 @@ def busy_columns(pixels: bytes, width: int, rows: list[int], reference: tuple, t
 
 INK = (16, 52, 120)  # xanh đậm thay cho chữ và biểu tượng trắng khi nền taskbar không phải màu xanh
 GLOW = (236, 244, 255)  # quầng sáng mờ quanh chữ xanh để vẫn đọc được trên cảnh tối (biển đêm, rừng)
+ICE = (246, 250, 255)
 
 
 def ink_color(background: tuple | None) -> tuple:
@@ -210,6 +224,7 @@ def cut_cluster(pixels: bytes, width: int, x0: int, x1: int, y0: int, y1: int, b
 
 def _glyph(image: bytearray, w: int, h: int, a: int, b: int, cover: list, ink: tuple, spread: int) -> None:
     """Vẽ lại chữ trắng bằng màu `ink` (độ phủ = độ trắng) trên quầng sáng `GLOW` loang `spread` điểm ảnh."""
+    halo = (9, 21, 36) if ink == ICE else GLOW
     alpha = [[clamp((cover[y * w + x] - 0.1) / 0.75) for x in range(a, b)] for y in range(h)]
     n = b - a
     halos = []
@@ -223,8 +238,8 @@ def _glyph(image: bytearray, w: int, h: int, a: int, b: int, cover: list, ink: t
             if ga <= 0:
                 continue
             out, k = ia + ga * (1 - ia), (y * w + a + i) * 4
-            image[k:k + 4] = bytes((round(ink[2] * ia + GLOW[2] * ga * (1 - ia)), round(ink[1] * ia + GLOW[1] * ga * (1 - ia)),
-                                    round(ink[0] * ia + GLOW[0] * ga * (1 - ia)), round(out * 255)))
+            image[k:k + 4] = bytes((round(ink[2] * ia + halo[2] * ga * (1 - ia)), round(ink[1] * ia + halo[1] * ga * (1 - ia)),
+                                    round(ink[0] * ia + halo[0] * ga * (1 - ia)), round(out * 255)))
 
 
 def _icon(image: bytearray, pixels: bytes, width: int, x0: int, y0: int, w: int, h: int, a: int, b: int,
@@ -6672,6 +6687,10 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
     Hoạt ảnh chạy bằng `WM_TIMER` trên luồng giao diện của widget.
     """
 
+    config = None
+    lake = frozen = None
+    failed = False
+
     def __init__(self, config: dict, scale: float, above=None):
         import ctypes
         import time
@@ -6715,7 +6734,8 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
 
         self.BitmapInfo = BitmapInfo
         self.scale, self.minutes, self.above = scale, config["natureMinutes"], above
-        self.enabled, self.offset, self.shown, self.paused = True, 0, False, False
+        self.config = config
+        self.enabled, self.offset, self.shown, self.paused = config.get("nature", True), 0, False, False
         self.rect = self.surface = self.stage = self.dc = self.dib = self.tiles = self.taskbar_color = None
         self.ink, self.glow = INK, GLOW  # màu vẽ lại chữ trắng (widget cũng dùng cho nhãn của nó)
         self.middle: Cutout | None = None
@@ -6724,6 +6744,7 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
         from collections import OrderedDict
         self.cuts: OrderedDict = OrderedDict()  # ảnh của một cụm (bytes) -> kết quả cut_cluster, để khỏi tách lại
         self.scanned, self.checked, self.raised, self.last = -1e9, 0.0, 0.0, time.monotonic()
+        self.still_time = self.last
         self.render_time = 0.0
         wndproc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
         self.proc = wndproc(self.on_message)
@@ -6827,7 +6848,7 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
             self.scanned, found = now, self.scan(bar)
             if found:
                 self.tiles, self.taskbar_color, _ = found
-                self.ink = ink_color(self.taskbar_color)
+                self.ink = ICE if self.config.get("natureScene") in LAKES else ink_color(self.taskbar_color)
             else:
                 self.tiles = None
         if self.tiles is None or width < 100 or height < 8:
@@ -6841,7 +6862,7 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
             split = width
             if self.above and self.u.GetWindowRect(self.above, self.ct.byref(tray)):
                 split = tray.left - left - self.px(4)
-            self.cut(found[2], width, height, split)
+            self.cut(found[2], width, height, 0 if self.config.get("iconsFront") else split)
         if not self.shown and not self.paused:
             self.shown = True
             self.tick()
@@ -6865,11 +6886,16 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
         self.dib = g.CreateDIBSection(self.dc, ct.byref(self.BitmapInfo(40, width, -height, 1, 32, 0, 0, 0, 0, 0, 0)), 0,
                                       ct.byref(pixels), None, 0)
         self.u.ReleaseDC(None, screen)
-        g.SelectObject(self.dc, self.dib)
+        self.old_bitmap = g.SelectObject(self.dc, self.dib)
+        self.pixels = pixels
         self.surface = Surface(self.gp, width, height, pixels)
         self.stage = Stage(self.gp, self.surface, 0.0, max(1.0, self.scale))
 
     def release(self) -> None:
+        if self.lake:
+            self.lake.close()
+            self.lake = None
+        self.frozen = None
         for layer in (self.middle, self.top):
             if layer:
                 layer.close()
@@ -6877,6 +6903,7 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
         if self.stage:
             self.stage.close()
             self.surface.close()
+            self.g.SelectObject(self.dc, self.old_bitmap)
             self.g.DeleteObject(self.dib)
             self.g.DeleteDC(self.dc)
         self.stage = self.surface = self.dib = self.dc = None
@@ -6920,12 +6947,41 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
         if now - self.raised > 0.25:
             self.raised = now
             self.raise_()
-        cycle, index, _ = schedule(self.clock.time(), self.minutes, self.offset)
-        self.stage.show(SCENES[index], cycle, animate=True)
-        self.stage.frame(dt, None, self.middle, self.top)
+        config = self.config or {"natureMinutes": self.minutes, "natureOffset": self.offset}
+        name, seed = scene_choice(config, self.clock.time())
+        fixed = config.get("natureStill")
+        token = (name, seed, self.layout) if fixed else None
+        if fixed and self.frozen == token:
+            return
+        if name in LAKES and not self.failed:
+            try:
+                if not self.lake:
+                    try:
+                        from widget_lake import Lake
+                    except ModuleNotFoundError:
+                        from devqueue.widget_lake import Lake
+                    self.lake = Lake(*self.rect[2:])
+                    self.stage.close()
+                    self.stage = Stage(self.gp, self.surface)
+                self.lake.render(self.still_time if fixed else now, self.pixels, LAKES.index(name))
+                for layer in (self.middle, self.top):
+                    if layer:
+                        layer.apply(self.surface.canvas)
+            except (OSError, ImportError):
+                self.failed = True
+        if name not in LAKES or self.failed:
+            if self.lake:
+                self.lake.close()
+                self.lake = None
+            self.stage.show("sky" if name in LAKES else name, seed, animate=not fixed)
+            if fixed and self.stage.previous:
+                self.stage.drop(self.stage.previous)
+                self.stage.previous = None
+            self.stage.frame(0 if fixed else dt, None, self.middle, self.top)
+        self.frozen = token
         ct = self.ct
         x, y, width, height = self.rect
-        blend = (ct.c_ubyte * 4)(0, 0, 255, 1)  # AC_SRC_OVER, alpha từng điểm ảnh
+        blend = (ct.c_ubyte * 4)(0, 0, round(255 * config.get("natureOpacity", 100) / 100), 1)
         self.u.UpdateLayeredWindow(self.hwnd, None, ct.byref((ct.c_long * 2)(x, y)), ct.byref((ct.c_long * 2)(width, height)),
                                    self.dc, ct.byref((ct.c_long * 2)(0, 0)), 0, blend, 2)
         self.render_time = max(0.0, self.clock.monotonic() - now)
@@ -6942,11 +6998,16 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
             self.release()
             self.rect, self.scanned = None, -1e9
 
-    def next_scene(self) -> None:
-        self.offset += 1
+    def configure(self):
+        if self.enabled != self.config["nature"]:
+            self.toggle()
+        self.frozen, self.failed = None, False
+        self.still_time = self.clock.monotonic()
+        self.scanned = -1e9
+        self.u.SetTimer(self.hwnd, 1, max(16, round(1000 / self.config["natureFps"])), None)
 
     def scene_title(self) -> str:
-        return TITLES[SCENES[schedule(self.clock.time(), self.minutes, self.offset)[1]]]
+        return GALLERY[scene_choice(self.config, self.clock.time())[0]]
 
     def close(self) -> None:
         self.u.KillTimer(self.hwnd, 1)

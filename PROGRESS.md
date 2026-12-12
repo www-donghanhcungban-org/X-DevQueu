@@ -2,8 +2,8 @@
 
 ## Ô CPU/RAM
 
-- Đã cài thanh CPU/RAM có GHz, W, °C. Nhấp trái xem 60 mẫu, phải chọn giao diện, thu gọn. Giữ cảnh và cấu hình.
-- 25 test Windows đạt, nhánh 100%, bảng tự đóng sau 30 giây. Chưa kiểm sau đăng nhập lại.
+- Đã cài CPU/RAM, đồng bộ taskbar và desktop 3D. Nhấp phải → Cảnh nền.
+- 4K khớp 16/16 điểm ở hai cảnh, biểu tượng ở trên. Cần kiểm nhiều màn hình và Explorer khởi động lại.
 
 ## Làm đẹp widget taskbar
 
