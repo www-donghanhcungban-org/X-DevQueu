@@ -32,13 +32,17 @@ LANDSCAPE = {"nature": True, "natureScene": "auto", "natureOffset": 0, "natureMi
              "natureDesktop": False, "desktopStill": False, "natureStill": False, "natureOpacity": 100,
              "iconsFront": True}
 DEFAULTS = {"intervalSeconds": 1, "size": 32, "offsetX": 0, "offsetY": 0, "theme": "auto", "compact": False,
-            **LANDSCAPE}
-GALLERY_HEIGHT = 463
+            "autoPower": False, **LANDSCAPE}
+PANEL_HEIGHT = 518
 GIB = 1024 ** 3
 STYLES = {"auto": "Theo Windows", "dark": "Đêm", "light": "Ban ngày"}
 HISTORY = 60
-FULL_WIDTH, COMPACT_WIDTH = 232, 164
-DETAIL_WIDTH, DETAIL_HEIGHT = 376, 222
+POWER_WIDTH = 66
+FULL_WIDTH, COMPACT_WIDTH = 232 + POWER_WIDTH, 164 + POWER_WIDTH
+DETAIL_WIDTH = 376
+POWER_MODES = {"eco": "Tiết kiệm pin", "balanced": "Cân bằng", "fast": "Hiệu năng cao"}
+POWER_GUIDS = {"eco": "961cc777-2547-4f9d-8174-7d86181b8a7a", "balanced": "00000000-0000-0000-0000-000000000000",
+               "fast": "ded574b5-45a0-4f42-8737-46345c09c238"}
 
 # Màu mực và nền riêng để số liệu vẫn rõ trên cả sáu cảnh.
 THEMES = {
@@ -53,6 +57,104 @@ THEMES = {
            "green": (0, 119, 90), "yellow": (149, 99, 0), "blue": (20, 97, 178),
            "orange": (255, 140, 0), "red": (186, 35, 61)},
 }
+
+
+def power_guid_mode(guid):
+    return next((key for key, value in POWER_GUIDS.items() if value == guid), None)
+
+
+def select_power(device, button, displayed, toggle=True):
+    """Đọc lại nguồn ngay trước khi ghi. Chỉ đổi lựa chọn cho nguồn đang dùng."""
+    current = device.read()
+    if not current["source"] or not current["selected"] or button not in POWER_MODES:
+        return current, "Chưa đọc được chế độ nguồn Windows"
+    if (current["source"], current["selected"]) != (displayed["source"], displayed["selected"]):
+        return current, "Nguồn vừa thay đổi. Chọn lại để áp dụng"
+    mode = "balanced" if toggle and current["selected"] == button else button
+    try:
+        device.set_mode(current["source"], mode)
+    except (OSError, AttributeError):
+        return device.read(), "Windows từ chối thay đổi chế độ nguồn"
+    updated = device.read()
+    if updated["source"] != current["source"]:
+        return updated, "Đã chuyển nguồn. Kiểm tra lại lựa chọn"
+    if updated["selected"] != mode:
+        return updated, "Windows chưa xác nhận thay đổi"
+    return updated, None
+
+
+def automatic_power(enabled, previous, current):
+    """Chỉ áp dụng khi vừa bật, vừa khởi động hoặc nguồn thực sự đổi."""
+    if not enabled or previous == current["source"] or not current["selected"]:
+        return None
+    wanted = {"AC": "fast", "DC": "balanced"}.get(current["source"])
+    return wanted if current["selected"] != wanted else None
+
+
+def power_note(power):
+    if not power["selected"]:
+        return "Chưa đọc được chế độ nguồn Windows"
+    if power["saver"]:
+        return "Windows đang bật Trình tiết kiệm năng lượng"
+    applied = power["effective"]
+    if not applied:
+        return "Đã chọn " + POWER_MODES[power["selected"]]
+    if applied != power["selected"]:
+        return "Windows đang ưu tiên " + POWER_MODES[applied] + " dù đã chọn " + POWER_MODES[power["selected"]]
+    return "Windows đang áp dụng " + POWER_MODES[applied]
+
+
+def scene_runtime(config, power):
+    """Giảm tốc độ hoạt cảnh khi tiết kiệm, giữ nguyên cấu hình để phục hồi sau đó."""
+    if power["saver"] or power["selected"] == "eco":
+        return {**config, "natureFps": min(config["natureFps"], 6)}
+    return dict(config)
+
+
+def hit_action(hits, x, y):
+    for left, top, wd, ht, action in reversed(hits):
+        if left <= x < left + wd and top <= y < top + ht:
+            return action
+    return None
+
+
+class WindowsPower:  # pragma: no cover - cần hệ thống nguồn Windows
+    """Power Mode riêng của Windows theo AC/DC, không sửa gói nguồn hoặc ngưỡng pin."""
+
+    def __init__(self):
+        import ctypes
+        import uuid
+        self.ct, self.uuid = ctypes, uuid
+        self.api = ctypes.windll.powrprof
+        self.status = ctypes.windll.kernel32.GetSystemPowerStatus
+        self.status.argtypes = [ctypes.c_void_p]
+
+    def guid_call(self, method, value=None):
+        c = self.ct
+        fn = getattr(self.api, method)
+        fn.argtypes, fn.restype = [c.c_void_p], c.c_ulong
+        data = c.create_string_buffer(self.uuid.UUID(value).bytes_le, 16) if value else c.create_string_buffer(16)
+        error = fn(c.byref(data))
+        if error:
+            raise c.WinError(error)
+        return power_guid_mode(str(self.uuid.UUID(bytes_le=data.raw)))
+
+    def read(self):
+        flags = (self.ct.c_ubyte * 12)()
+        ok = self.status(flags)
+        source = {0: "DC", 1: "AC"}.get(flags[0]) if ok else None
+        power = {"source": source, "percent": flags[2] if ok and flags[2] <= 100 else None,
+                 "saver": bool(ok and flags[3] == 1), "selected": None, "effective": None}
+        if source:
+            try:
+                power["selected"] = self.guid_call("PowerGetUserConfigured" + source + "PowerMode")
+                power["effective"] = self.guid_call("PowerGetEffectiveOverlayScheme")
+            except (AttributeError, OSError):
+                pass
+        return power
+
+    def set_mode(self, source, mode):
+        self.guid_call("PowerSetUserConfigured" + source + "PowerMode", POWER_GUIDS[mode])
 
 
 def load_config(path: Path | None) -> dict:
@@ -474,11 +576,11 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
     u.FindWindowExW.restype = w.HWND
     u.SetWindowPos.argtypes = [w.HWND, w.HWND, I, I, I, I, w.UINT]
     u.UpdateLayeredWindow.argtypes = [w.HWND, P, P, P, P, P, w.COLORREF, P, w.DWORD]
-    u.CreatePopupMenu.restype = P
-    u.AppendMenuW.argtypes = [P, w.UINT, P, w.LPCWSTR]
-    u.TrackPopupMenu.argtypes = [P, w.UINT, I, I, I, w.HWND, P]
-    u.DestroyMenu.argtypes = [P]
-    u.SetForegroundWindow.argtypes = [w.HWND]
+    u.GetCursorPos.argtypes = [P]
+    u.ScreenToClient.argtypes = [w.HWND, P]
+    u.GetAsyncKeyState.argtypes = [I]
+    u.GetAsyncKeyState.restype = ctypes.c_short
+    u.TrackMouseEvent.argtypes = [P]
     u.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
     u.SetProcessDpiAwarenessContext.argtypes = [P]
     u.GetDC.restype = P
@@ -514,12 +616,15 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         return max(1, round(value * scale))
 
     height = px(config["size"])
-    canvas_w, canvas_h = px(DETAIL_WIDTH), height + px(GALLERY_HEIGHT + 8)
+    canvas_w, canvas_h = px(DETAIL_WIDTH), height + px(PANEL_HEIGHT + 8)
     desktop = DesktopProcess()
+    device = WindowsPower()
     hits = []
     gallery = P()
     history = deque(maxlen=HISTORY)
-    state = {"cpu": None, "mem": None, "pos": (0, 0), "expanded": False, "gallery": False,
+    state = {"cpu": None, "mem": None, "pos": (0, 0), "view": "close", "hover": None, "metric": 0,
+             "power": device.read(), "notice": "", "error": "", "tracking": False, "previous": None,
+             "scene_config": None,
              "compact": config["compact"], "width": px(COMPACT_WIDTH if config["compact"] else FULL_WIDTH),
              "mhz": None, "watts": None, "celsius": None,
              "light": system_is_light(), "bg": None}
@@ -647,7 +752,42 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         def stroke(pts, fill_it=False):
             path([(x + a * k, y + b * k) for a, b in pts], color, 1.65 * k, filled=fill_it)
 
-        if kind == "cpu":
+        if kind == "eco":
+            stroke([(2.8, 12.5), (2.1, 10.1), (2.5, 7.7), (3.7, 5.8), (5.8, 4.4),
+                    (10.1, 3.5), (14.7, 1.4), (14.2, 6.3), (13.1, 10.0), (11.4, 12.1),
+                    (8.9, 13.5), (6.5, 13.9), (4.7, 13.3)])
+            stroke([(1, 15.2), (4.4, 11.4), (7.9, 8.8), (10.1, 7.5)])
+        elif kind == "balanced":
+            stroke([(1, 5), (15, 5)])
+            stroke([(1, 11), (15, 11)])
+            for i, j in ((5, 5), (11, 11)):
+                dot(x+i*k, y+j*k, 2.3*k, color)
+        elif kind == "fast":
+            stroke([(5.8, 15.3), (7.1, 9.6), (1.8, 9.6), (9.6, .9),
+                    (8.7, 6.6), (14.2, 6.6), (5.8, 15.3)], True)
+        elif kind == "land":
+            stroke([(1, 14), (6.5, 5), (9.3, 9.5), (11.6, 6.4), (15, 14), (1, 14)])
+            dot(x+10.5*k, y+2.6*k, 1.7*k, color)
+        elif kind == "display":
+            stroke([(1, 2), (15, 2), (15, 11), (1, 11), (1, 1.3)])
+            stroke([(8, 11), (8, 14.5)])
+            stroke([(4.5, 14.5), (11.5, 14.5)])
+        elif kind == "bar":
+            stroke([(1, 4), (15, 4), (15, 12), (1, 12), (1, 3.3)])
+            for i in (4, 8, 12):
+                dot(x+i*k, y+8*k, 1.15*k, color)
+        elif kind == "compact":
+            for i in (-1, 1):
+                stroke([(8+i*7, 3), (8+i*2, 8), (8+i*7, 13)])
+        elif kind in ("reload", "quit"):
+            start = -40 if kind == "reload" else -56
+            stroke([(8+6*math.cos(math.radians(a)), 8.5+6*math.sin(math.radians(a)))
+                    for a in range(start, 229 if kind == "reload" else 237, 8)])
+            if kind == "reload":
+                stroke([(13, .8), (13, 5.3), (8.9, 5.3)])
+            else:
+                stroke([(8, .3), (8, 8)])
+        elif kind == "cpu":
             stroke([(3, 3), (13, 3), (13, 13), (3, 13), (3, 2.3)])
             capsule(x + 5.5*k, y + 5.5*k, 5*k, 5*k, k, color)
             for i in (6, 10):
@@ -683,8 +823,9 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
 
     def draw_strip(x, y, wd, ht, theme, compact):
         surface(x, y, wd, ht, min(ht * 0.285, 11), theme)
+        wd -= POWER_WIDTH
         a, b = (60, 110) if compact else (92, 151)
-        for col in (a, b):
+        for col in (a, b, wd):
             path([(x + col, y + ht * 0.17), (x + col, y + ht * 0.83)], theme["rule"], 0.65, 53)
         light = theme is THEMES[True]
         (cpu,), (ram,) = boxes(state["cpu"], light, state["mhz"], state["mem"])
@@ -727,113 +868,280 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
                 capsule(x + b + 9, y + ht * 0.827, max(thickness, length * ram[3]),
                         thickness, thickness / 2, ram_ink)
 
-    def draw_details(theme):
-        surface(0, 0, DETAIL_WIDTH, DETAIL_HEIGHT, 15, theme)
-        ink, sub, rule = theme["text"], theme["title"], theme["rule"]
-        dot(18, 20, 6, theme["cpu"], 42)
-        dot(18, 20, 3, theme["cpu"])
-        text("Hiệu năng", 28, 19, 118, 16, ink)
-        text(f"{len(history)} mẫu", 158, 20, 76, 11, sub, 2, False)
-        if panel:
-            capsule(247, 9, 82, 23, 10, theme["cpu"], 31)
-            text("Cảnh nền", 248, 20, 80, 11, theme["cpu"], 1)
-            hits.append((247, 8, 82, 25, "gallery"))
-        for direction in (-1, 1):
-            path([(349, 20 + direction*4), (357, 20 - direction*4)], sub, 1.4)
-        for label_text, left, space, align in (("CẢM BIẾN", 13, 90, 0), ("LỊCH SỬ", 103, 76, 1),
-                                                ("HIỆN TẠI", 182, 67, 2), ("TB", 253, 51, 2),
-                                                ("ĐỈNH", 311, 51, 2)):
-            text(label_text, left, 45, space, 9.4, sub, align)
-        measures = [("Tải CPU", "cpu", "%", 100), ("Xung nhịp", "blue", "GHz", 0),
-                    ("Công suất", "power", "W", 0), ("Nhiệt độ", "red", "°C", 100),
-                    ("RAM", "ram", "%", 100)]
-        for i, (name, accent, unit, limit) in enumerate(measures):
-            cy = 71 + i * 32
-            color = theme[accent]
-            path([(15, cy - 16), (361, cy - 16)], rule, 0.55, 33)
-            dot(19, cy, 3.2, color)
-            text(name, 27, cy, 76, 12.1, ink)
-            values = [row[i] for row in history]
-            mean, peak = series_stats(values)
-            if peak is not None:
-                trace(values, 105, cy - 8, 71, 16, limit or max(1, peak * 1.08), color, HISTORY)
-            for j, value in enumerate((values[-1] if values else None, mean, peak)):
-                val = "—" if value is None else f"{value:.{2 if unit == 'GHz' else 0}f}"
-                if j == 0 and value is not None:
-                    val += unit
-                text(val, (181, 251, 307)[j], cy, (68, 53, 55)[j], 12.8, ink if j == 0 else sub, 2, j == 0)
+        for i, mode in enumerate(("eco", "fast")):
+            sx, sy = x + wd + 5 + 30*i, y + ht/2
+            ink = theme["cpu" if i == 0 else "power"]
+            on = state["power"]["selected"] == mode
+            action = "switch:" + mode
+            pad = min(27, ht-5)
+            capsule(sx, sy-pad/2, 26, pad, min(pad/2, 8), ink, 255 if on else 55 if hot(action) else 20)
+            sz = min(16, pad-4)
+            glyph(mode, sx+13-sz/2, sy-sz/2, sz, theme["bg"] if on else ink)
+            if on and state["power"]["effective"] and state["power"]["effective"] != mode:
+                dot(sx+23, sy-pad/2+3, 3.8, theme["bg"])
+                dot(sx+23, sy-pad/2+3, 2.55, theme["red"])
+            hits.append((sx-1.5, y+1, 29, ht-2, action))
 
-    def draw_gallery(theme):
-        surface(0, 0, DETAIL_WIDTH, GALLERY_HEIGHT, 16, theme)
-        main, sub, accent = theme["text"], theme["title"], theme["cpu"]
-        text("Cảnh thiên nhiên", 13, 20, 200, 16, main)
-        status = {"error": "Lỗi desktop", "starting": "Đang tải", "waiting": "Chờ Explorer",
-                  "covered": "Đang tiết kiệm", "off": "Desktop tắt", "still": "Nền tĩnh"}.get(desktop.status)
-        label = status or ("Đồng bộ" if config["nature"] and not config["natureStill"] else "Nền động")
-        if panel.failed:
-            label = "Lỗi GPU taskbar"
-        tint = theme["red"] if label.startswith("Lỗi") else accent
-        capsule(221, 9, 109, 23, 11, tint, 29)
-        dot(233, 20.5, 2.5, tint)
-        text(label, 237, 20, 88, 10.6, tint, 1)
-        for sign in (-1, 1):
-            path([(348, 20+sign*4), (356, 20-sign*4)], sub, 1.4)
-        hits.append((336, 3, 36, 34, "close"))
+    def hot(action):
+        return state["hover"] == action
+
+    def outline(x, y, wd, ht, radius, color, alpha=115, weight=1):
+        shape = rounded(x*scale, y*scale, wd*scale, ht*scale, radius*scale)
+        pen = pen_for(color, weight, alpha)
+        gp.GdipDrawPath(gfx, pen, shape)
+        gp.GdipDeletePen(pen)
+        gp.GdipDeletePath(shape)
+
+    def wash(x, y, wd, ht, radius, start, end, sideways=False):
+        shape = rounded(x*scale, y*scale, wd*scale, ht*scale, radius*scale)
+        fill(shape, gradient(x*scale, y*scale, (x+wd if sideways else x)*scale,
+                             (y if sideways else y+ht)*scale, start, end))
+        gp.GdipDeletePath(shape)
+
+    def picture(i, x, y, wd, ht, radius):
         if not gallery:
             gp.GdipLoadImageFromFile(str(Path(__file__).with_name("scenes.png")), ctypes.byref(gallery))
+        capsule(x, y, wd, ht, radius, (21, 42, 65))
+        if not gallery:
+            return
+        saved = UI()
+        gp.GdipSaveGraphics(gfx, ctypes.byref(saved))
+        clip = rounded(x*scale, y*scale, wd*scale, ht*scale, radius*scale)
+        gp.GdipSetClipPath(gfx, clip, 0)
+        gp.GdipDeletePath(clip)
+        gp.GdipSetInterpolationMode(gfx, 7)
+        sh = min(124, round(286*ht/wd))
+        sw = min(286, round(124*wd/ht))
+        gp.GdipDrawImageRectRectI(gfx, gallery, round(x*scale), round(y*scale), px(wd), px(ht),
+                                  i%3*288+(288-sw)//2, i//3*126+(1 if wd>300 else (126-sh)//2),
+                                  sw, sh, 2, None, None, None)
+        gp.GdipRestoreGraphics(gfx, saved)
+
+    def toggle(x, y, on, action, theme):
+        color = theme["cpu"] if on else theme["grey"]
+        capsule(x, y-9, 33, 18, 9, color, 255 if on else 117)
+        dot(x+(24 if on else 9), y, 6.3, theme["bg"] if on else theme["text"])
+        if hot(action):
+            outline(x-2, y-11, 37, 22, 11, color, 150)
+
+    def header(theme):
+        main, sub, accent = theme["text"], theme["title"], theme["cpu"]
+        surface(0, 0, DETAIL_WIDTH, PANEL_HEIGHT, 19, theme)
+        active = nature.scene_choice(config, time.time())[0] if panel else None
+        picture(tuple(nature.GALLERY).index(active) if panel else 0, 7, 7, 362, 91, 14)
+        wash(7, 7, 362, 91, 14, (3, 10, 27, 218), (5, 15, 33, 0), True)
+        wash(7, 7, 362, 91, 14, (4, 11, 32, 0), (5, 13, 29, 82))
+        white, mint = (255, 255, 255), (110, 248, 209)
+        glyph("land", 21, 21, 16, mint)
+        text("X-DEVQUEU", 41, 28, 118, 10.5, white)
+        title = nature.GALLERY[active] if panel else "Điều khiển"
+        text(title, 17, 64, 158, 22, white)
+        if panel:
+            dot(191, 66, 12, white, 82 if hot("next") else 41)
+            path([(189, 62), (193, 66), (189, 70)], white, 1.6)
+            hits.append((16, 45, 194, 42, "next"))
+        power = state["power"]
+        percent = power["percent"]
+        capsule(231, 17, 94, 23, 11, (6, 17, 33), 175)
+        outline(242, 23, 19, 10, 2, mint, 240, 1.1)
+        capsule(262, 26, 2, 4, .8, mint)
+        if percent:
+            capsule(244, 25, max(1, 15*percent/100), 6, .5, mint if percent > 15 else (255, 133, 115))
+        text("—" if percent is None else f"{percent}%", 266, 28, 39, 11.6, white, 1)
+        if power["source"] == "AC":
+            glyph("fast", 304, 22, 12, (255, 206, 99))
+        dot(345, 28, 12, (9, 20, 39), 238 if hot("close") else 155)
+        for sign in (-1, 1):
+            path([(341, 28+sign*4), (349, 28-sign*4)], white, 1.45)
+        hits.append((330, 13, 30, 30, "close"))
+        tabs = [("menu", "Điều khiển", "balanced"), ("gallery", "Cảnh nền", "land"),
+                ("details", "Hiệu năng", "pulse")]
+        if not panel:
+            tabs.pop(1)
+        step = 348 / len(tabs)
+        capsule(12, 106, 352, 34, 11, theme["rule"], 20)
+        for i, (key, title, icon) in enumerate(tabs):
+            x = 14 + i*step
+            on = state["view"] == key
+            ink = accent if on else main if hot(key) else sub
+            if on or hot(key):
+                capsule(x, 108, step-1, 30, 9, accent if on else theme["rule"], 43 if on else 17)
+            glyph(icon, x+step/2-44, 116, 14, ink)
+            text(title, x+step/2-27, 122.5, 79, 11.7, ink, 1)
+            hits.append((x, 106, step, 34, key))
+
+    def draw_menu(theme):
+        main, sub, rule, accent = theme["text"], theme["title"], theme["rule"], theme["cpu"]
+        p = state["power"]
+        text("Chế độ nguồn", 13, 158, 174, 13.6, main)
+        source = {"AC": "Đang cắm sạc", "DC": "Đang dùng pin"}.get(p["source"], "Chưa rõ nguồn")
+        text(source, 210, 158, 153, 10.7, sub, 2, False)
+        for i, (mode, label) in enumerate(POWER_MODES.items()):
+            x = 14 + i*118
+            on = p["selected"] == mode
+            ink = (accent, theme["blue"], theme["power"])[i]
+            action = "mode:" + mode
+            wash(x, 173, 112, 61, 11, (*ink, 57 if on else 32 if hot(action) else 16),
+                 (*ink, 22 if on else 8))
+            outline(x+.4, 173.4, 111.2, 60.2, 11, ink, 212 if on else 118 if hot(action) else 40, 1.15 if on else .8)
+            glyph(mode, x+46, 182, 20, ink)
+            text(label, x+2, 218, 108, 11.3, ink if on else main, 1)
+            if on:
+                dot(x+98, 186, 6, ink)
+                path([(x+95, 186), (x+97.5, 188), (x+101, 184)], theme["bg"], 1.45)
+            hits.append((x, 173, 112, 61, action))
+        note = state["error"] or power_note(p)
+        differs = p["saver"] or p["effective"] and p["effective"] != p["selected"]
+        indicator = theme["red"] if state["error"] else theme["power"] if differs else accent
+        dot(21, 249, 3, indicator)
+        text(note, 28, 248.5, 333, 10.7, sub, 0, False)
+        capsule(14, 265, 348, 48, 12, rule, 16 if not hot("autoPower") else 31)
+        glyph("fast", 25, 280, 18, theme["power"])
+        text("Tự đổi khi cắm hoặc rút sạc", 49, 279, 251, 12, main)
+        text("Cắm sạc · Hiệu năng cao     Rút sạc · Cân bằng", 49, 297, 256, 10.3, sub, 0, False)
+        toggle(316, 289, config["autoPower"], "autoPower", theme)
+        hits.append((14, 265, 348, 48, "autoPower"))
+        text("Giao diện", 13, 333, 143, 13.5, main)
+        for i, (style, title) in enumerate(STYLES.items()):
+            x = 14 + i*118
+            action = "style:" + style
+            on = config["theme"] == style
+            capsule(x, 348, 112, 36, 10, rule, 31 if hot(action) else 16)
+            if on:
+                outline(x+.5, 348.5, 111, 35, 10, accent, 198, 1.1)
+            if style == "auto":
+                for j in range(4):
+                    capsule(x+10+j%2*8, 359+j//2*8, 7, 7, 1, theme["blue"])
+            if style == "dark":
+                dot(x+18, 366, 7.5, theme["ram"])
+                dot(x+21, 363.5, 6.2, theme["top"])
+                dot(x+25, 360, 1.4, theme["ram"])
+            if style == "light":
+                dot(x+18, 366, 4.8, theme["power"])
+                for j in range(8):
+                    a = math.pi*j/4
+                    path([(x+18+r*math.cos(a), 366+r*math.sin(a)) for r in (6.7, 9)], theme["power"], 1.4)
+            text(title, x+29, 365, 80, 10.8, accent if on else main, 1)
+            hits.append((x, 348, 112, 36, action))
+        for i, (label, icon, key) in enumerate((("Taskbar", "bar", "nature"), ("Desktop", "display", "natureDesktop"),
+                                                ("Thu gọn", "compact", "compact"))):
+            x = 14+i*118
+            action = "toggle:" + key
+            enabled = panel or key == "compact"
+            capsule(x, 397, 112, 63, 12, rule, 29 if hot(action) else 14)
+            glyph(icon, x+12, 408, 16, (theme["blue"], theme["ram"], accent)[i])
+            toggle(x+68, 416, enabled and config[key], action, theme)
+            text(label, x+10, 443, 90, 11.8, main if enabled else theme["grey"])
+            if enabled:
+                hits.append((x, 397, 112, 63, action))
+        path([(16, 474), (360, 474)], rule, .65, 40)
+        for x, icon, label, action in ((21, "reload", "Làm mới", "reload"), (274, "quit", "Thoát", "quit")):
+            ink = theme["red"] if action == "quit" else accent
+            if hot(action):
+                capsule(x-7, 480, 96, 29, 9, ink, 22)
+            glyph(icon, x, 487, 15, ink)
+            text(label, x+19, 494, 69, 11.6, ink)
+            hits.append((x-7, 480, 96, 29, action))
+
+
+    def draw_details(theme):
+        main, sub, rule = theme["text"], theme["title"], theme["rule"]
+        measures = (("Tải CPU", "cpu", "%", 100), ("Xung nhịp", "blue", "GHz", 0),
+                    ("Công suất", "power", "W", 0), ("Nhiệt độ", "red", "°C", 100),
+                    ("RAM", "ram", "%", 100))
+        index = state["metric"]
+        name, accent, _, limit = measures[index]
+        color = theme[accent]
+        values = [row[index] for row in history]
+        peak = series_stats(values)[1]
+        wash(14, 151, 348, 119, 13, (*color, 27), (*color, 6))
+        text(name, 24, 169, 145, 13, main)
+        text(f"{len(history)} mẫu gần nhất", 172, 169, 180, 11, sub, 2, False)
+        for y in (195, 226, 257):
+            path([(28, y), (348, y)], rule, .7, 45)
+        if peak is not None:
+            trace(values, 28, 195, 318, 62, limit or max(1, peak*1.08), color, HISTORY)
+        for label, x, wd in (("CẢM BIẾN", 14, 91), ("HIỆN TẠI", 125, 82), ("TRUNG BÌNH", 213, 77), ("ĐỈNH", 294, 58)):
+            text(label, x, 288, wd, 9.5, sub, 0 if x==14 else 2)
+        for i, (label, key, suffix, _) in enumerate(measures):
+            y = 316 + i*37
+            action = "metric:" + str(i)
+            if i == index or hot(action):
+                capsule(14, y-16, 348, 33, 9, theme[key], 32 if i==index else 17)
+            dot(26, y, 3.7, theme[key])
+            text(label, 34, y, 99, 12, main)
+            values = [row[i] for row in history]
+            for j, value in enumerate((values[-1] if values else None, *series_stats(values))):
+                val = "—" if value is None else f"{value:.{2 if suffix=='GHz' else 0}f}"
+                if not j and value is not None:
+                    val += suffix
+                text(val, (127, 210, 292)[j], y, (80, 80, 60)[j], 12.9, main if not j else sub, 2, not j)
+            hits.append((14, y-17, 348, 35, action))
+        text("Chọn một chỉ số để xem biểu đồ", 16, 495, 344, 10.7, sub, 1, False)
+
+    def draw_gallery(theme):
+        main, sub, accent = theme["text"], theme["title"], theme["cpu"]
         active = nature.scene_choice(config, time.time())[0]
+        white = (255, 255, 255)
         for i, (name, title) in enumerate(nature.GALLERY.items()):
-            x, y = 15 + i % 3 * 118, 43 + i // 3 * 75
+            x, y = 15 + i%3*118, 152 + i//3*62
             chosen = name == active
+            action = {"natureScene": name}
+            picture(i, x, y, 110, 54, 9)
+            wash(x, y, 110, 54, 9, (6, 14, 28, 0), (3, 11, 26, 229))
+            text(title, x+4, y+41, 102, 11, white, 1)
+            if chosen or hot(action):
+                outline(x-.8, y-.8, 111.6, 55.6, 10, accent, 255 if chosen else 147, 1.65)
             if chosen:
-                capsule(x-2, y-2, 114, 70, 10, accent)
-            capsule(x, y, 110, 66, 8, theme["bg"])
-            if gallery:
-                token = UI()
-                gp.GdipSaveGraphics(gfx, ctypes.byref(token))
-                clip = rounded(x*scale, y*scale, 110*scale, 66*scale, 8*scale)
-                gp.GdipSetClipPath(gfx, clip, 0)
-                gp.GdipDeletePath(clip)
-                gp.GdipSetInterpolationMode(gfx, 6)
-                gp.GdipDrawImageRectRectI(gfx, gallery, px(x), px(y), px(110), px(48),
-                                          i%3*288, i//3*126, 288, 126, 2, None, None, None)
-                gp.GdipRestoreGraphics(gfx, token)
-            text(title, x+2, y+56, 106, 10.8, accent if chosen else main, 1)
-            if chosen:
-                dot(x+98, y+11, 7, accent)
-                path([(x+94.8, y+11), (x+97.3, y+13.5), (x+101.3, y+8.6)], theme["bg"], 1.5)
-            hits.append((x, y, 110, 66, {"natureScene": name}))
+                dot(x+98, y+12, 7, accent)
+                path([(x+94.8, y+12), (x+97.3, y+14.5), (x+101.3, y+9.6)], theme["bg"], 1.5)
+            hits.append((x, y, 110, 54, action))
         for i, (title, labels, selected, changes) in enumerate(scene_options(config)):
-            y = 272 + i*32
-            text(title, 14, y+12, 107, 11.6, main)
-            capsule(123, y, 238, 25, 8, theme["rule"], 20)
+            y = 340+i*29
+            text(title, 14, y+11, 107, 11.4, main)
+            capsule(123, y, 238, 24, 8, theme["rule"], 20)
             for j, (label, change) in enumerate(zip(labels, changes)):
-                x = 125 + j*79
-                if selected == j:
-                    capsule(x, y+2, 76, 21, 6, accent, 43)
-                text(label, x, y+12, 76, 10.8, accent if selected == j else sub, 1)
-                hits.append((x, y, 78, 25, change))
-        front = config["iconsFront"]
-        capsule(15, 438, 26, 14, 7, accent if front else theme["grey"])
-        dot(34 if front else 22, 445, 5, theme["bg"])
-        text("Ưu tiên biểu tượng", 46, 444, 145, 10.8, main)
-        text("Hiệu năng  →", 240, 444, 121, 11, accent, 2)
-        hits.extend([(11, 432, 188, 26, {"iconsFront": not front}), (240, 432, 121, 26, "details")])
+                x = 125+j*79
+                if selected == j or hot(change):
+                    capsule(x, y+2, 76, 20, 6, accent, 43 if selected == j else 20)
+                text(label, x, y+11, 76, 10.5, accent if selected == j else sub, 1)
+                hits.append((x, y, 78, 24, change))
+        action = {"iconsFront": not config["iconsFront"]}
+        toggle(15, 497, config["iconsFront"], action, theme)
+        text("Ưu tiên biểu tượng", 53, 496, 146, 10.8, main)
+        hits.append((11, 484, 188, 26, action))
+        label = {"error": "Lỗi desktop", "starting": "Đang tải", "waiting": "Chờ Explorer",
+                 "covered": "Tạm dừng nền", "off": "Desktop tắt", "still": "Nền tĩnh"}.get(desktop.status)
+        if panel.failed:
+            label = "Lỗi GPU taskbar"
+        if not label and panel.config["natureFps"] < config["natureFps"]:
+            label = "Tiết kiệm · 6 fps"
+        label = label or ("Đồng bộ" if config["nature"] and not config["natureStill"] else "Nền động")
+        ink = theme["red"] if label.startswith("Lỗi") else accent
+        dot(252, 497, 2.7, ink)
+        text(label, 259, 496, 102, 10.5, ink, 2)
 
     def render():
         light = state["light"] if config["theme"] == "auto" else config["theme"] == "light"
         theme = THEMES[light]
         gp.GdipGraphicsClear(gfx, 0)
-        expanded = state["expanded"]
+        view = state["view"]
+        expanded = view != "close"
+        hint = state["notice"]
+        if not hint and state["hover"] in ("switch:eco", "switch:fast"):
+            key = state["hover"].split(":")[1]
+            hint = POWER_MODES[key] + ("  ·  Nhấn để về Cân bằng" if key == state["power"]["selected"] else "")
         width = px(DETAIL_WIDTH) if expanded else state["width"]
         hits.clear()
-        panel_height = GALLERY_HEIGHT if state["gallery"] else DETAIL_HEIGHT
-        offset = px(panel_height + 8) if expanded else 0
+        offset = px(PANEL_HEIGHT+8) if expanded else px(33) if hint else 0
+        state["offset"] = offset
         if expanded:
-            if state["gallery"]:
-                draw_gallery(theme)
-            else:
-                draw_details(theme)
+            header(theme)
+            {"gallery": draw_gallery, "details": draw_details, "menu": draw_menu}[view](theme)
+        elif hint:
+            wd = min(width/scale, max(110, len(hint)*6.25+25))
+            surface(width/scale-wd, 0, wd, 28, 10, theme)
+            text(hint, width/scale-wd+5, 13.5, wd-10, 11, theme["text"], 1)
         left, top = state["pos"]
         dx = strip_offset(left, state.get("bar", (0,))[0], state["width"], width)
         draw_strip(dx / scale, offset / scale, state["width"] / scale,
@@ -916,116 +1224,168 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         u.ReleaseDC(None, dc)
         return None if value == 0xFFFFFFFF else (value & 0xFF, value >> 8 & 0xFF, value >> 16 & 0xFF)
 
+    def notify(message):
+        state["notice"] = message
+        u.SetTimer(hwnd, 19, 3300, None)
+
+    def apply_power(key, toggle_mode):
+        updated, error = select_power(device, key, state["power"], toggle_mode)
+        state["power"] = updated
+        state["error"] = error or ""
+        if error:
+            notify(error)
+            return
+        label = POWER_MODES[updated["selected"]]
+        if updated["effective"] and updated["selected"] != updated["effective"]:
+            label += "  ·  Máy dùng " + POWER_MODES[updated["effective"]]
+        notify(label)
+
+    def sync_power():
+        power = device.read()
+        wanted = automatic_power(config["autoPower"], state["previous"], power)
+        if state["power"] != power:
+            state["error"] = ""
+        state["power"] = power
+        if power["selected"]:
+            state["previous"] = power["source"]
+        if wanted:
+            apply_power(wanted, False)
+
     def refresh():
+        sync_power()
+        runtime = scene_runtime(config, state["power"])
+        current = {key: runtime[key] for key in LANDSCAPE}
+        if panel and state["scene_config"] != current:
+            panel.config = current
+            panel.configure()
+            desktop.configure(current)
+            state["scene_config"] = current
         place()
-        # Lớp phủ cảnh che màu taskbar trên màn hình: lấy màu nền từ ảnh chụp riêng taskbar của nó.
         state["bg"] = (panel.taskbar_color if panel and panel.shown else None) or sample_taskbar() or state["bg"]
         if state["bg"]:
             state["light"] = is_light(state["bg"])
         render()
-        u.SetWindowPos(hwnd, w.HWND(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040)  # giữ trên cùng
+        u.SetWindowPos(hwnd, w.HWND(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040)
         if panel and "bar" in state:
             panel.place(state["bar"], state["light"])
 
-    def change_scenery(changes):
+    def update_settings(changes):
         config.update(changes)
         if not save_style(config_path, config, changes):
-            u.MessageBoxW(hwnd, "Không lưu được lựa chọn cảnh vào cấu hình.", "X-DevQueu", 0x30)
-        panel.configure()
-        desktop.configure(config)
-        if state["gallery"]:
-            u.SetTimer(hwnd, 17, 90000, None)
+            u.MessageBoxW(hwnd, "Không lưu được cấu hình. Lựa chọn chỉ áp dụng trong phiên này.", "X-DevQueu", 0x30)
+        if changes.get("autoPower"):
+            state["previous"] = None
         refresh()
 
     def show_view(view):
-        state["expanded"] = view != "close"
-        state["gallery"] = view == "gallery"
-        if state["expanded"]:
-            u.SetTimer(hwnd, 17, 90000 if state["gallery"] else 30000, None)
+        state.update(view=view, hover=None, notice="")
+        if view != "close":
+            u.SetTimer(hwnd, 17, 30000 if view == "details" else 90000, None)
+            u.SetTimer(hwnd, 18, 85, None)
         else:
             u.KillTimer(hwnd, 17)
+            u.KillTimer(hwnd, 18)
         refresh()
 
     def click(x, y):
-        for left, top, wd, ht, action in hits:
-            if left <= x < left+wd and top <= y < top+ht:
-                if isinstance(action, dict):
-                    change_scenery(action)
-                else:
-                    show_view(action)
-                return
-        if not state["gallery"] or y > GALLERY_HEIGHT:
-            show_view("close" if state["expanded"] else "details")
-
-    def menu():
-        pop = u.CreatePopupMenu()
-        if panel:
-            u.AppendMenuW(pop, 0, 10, "Cảnh nền và Desktop…")
-        u.AppendMenuW(pop, 0, 5, "Đóng chi tiết" if state["expanded"] else "Xem chi tiết")
-        u.AppendMenuW(pop, 8 if config["compact"] else 0, 6, "Thu gọn")
-        u.AppendMenuW(pop, 0x800, 0, None)
-        for i, (key, title) in enumerate(STYLES.items()):
-            u.AppendMenuW(pop, 8 if key == config["theme"] else 0, 7 + i, "Giao diện · " + title)
-        u.AppendMenuW(pop, 0x800, 0, None)
-        u.AppendMenuW(pop, 0, 1, "Làm mới")
-        if panel:
-            u.AppendMenuW(pop, 0, 3, f"Cảnh tiếp theo ({panel.scene_title()})")
-            u.AppendMenuW(pop, 8 if config["nature"] else 0, 4, "Cảnh trên taskbar")
-            u.AppendMenuW(pop, 8 if config["natureDesktop"] else 0, 11, "Cảnh trên desktop")
-            u.AppendMenuW(pop, 0x800, 0, None)
-        u.AppendMenuW(pop, 0, 2, "Thoát")
-        point = w.POINT()
-        u.GetCursorPos(ctypes.byref(point))
-        u.SetForegroundWindow(hwnd)
-        choice = u.TrackPopupMenu(pop, 0x0100 | 0x0020, point.x, point.y, 0, hwnd, None)  # RETURNCMD|BOTTOMALIGN
-        u.DestroyMenu(pop)
-        if choice == 1:
-            wake.set()
-        elif choice == 2:
-            u.DestroyWindow(hwnd)
-        elif choice == 3:
+        action = hit_action(hits, x, y)
+        if not action:
+            if y*scale >= state["offset"]:
+                show_view("details" if state["view"] == "close" else "close")
+            return
+        if state["view"] != "close":
+            u.SetTimer(hwnd, 17, 30000 if state["view"] == "details" else 90000, None)
+        if isinstance(action, dict):
+            update_settings(action)
+        elif action in ("menu", "details", "gallery", "close"):
+            show_view(action)
+        elif action.startswith(("mode:", "switch:")):
+            apply_power(action.split(":")[1], action.startswith("switch:"))
+            if state["view"] in ("details", "gallery"):
+                show_view("menu")
+            else:
+                refresh()
+        elif action == "autoPower":
+            update_settings({"autoPower": not config["autoPower"]})
+        elif action.startswith("metric:"):
+            state["metric"] = int(action.split(":")[1])
+            render()
+        elif action.startswith("style:"):
+            update_settings({"theme": action.split(":")[1]})
+        elif action.startswith("toggle:"):
+            key = action.split(":")[1]
+            update_settings({key: not config[key]})
+        elif action == "next":
             if config["natureScene"] == "auto":
-                change_scenery({"natureOffset": (config["natureOffset"] + 1) % len(nature.GALLERY)})
+                update_settings({"natureOffset": (config["natureOffset"] + 1) % len(nature.GALLERY)})
             else:
                 names = tuple(nature.GALLERY)
                 index = names.index(nature.scene_choice(config, time.time())[0])
-                change_scenery({"natureScene": names[(index + 1) % len(names)]})
-        elif choice == 4:
-            change_scenery({"nature": not config["nature"]})
-        elif choice == 5:
-            show_view("close" if state["expanded"] else "details")
-        elif choice == 10:
-            show_view("gallery")
-        elif choice == 11:
-            change_scenery({"natureDesktop": not config["natureDesktop"]})
-        elif 6 <= choice <= 9:
-            if choice == 6:
-                config["compact"] = not config["compact"]
-            else:
-                config["theme"] = tuple(STYLES)[choice - 7]
-            if not save_style(config_path, config):
-                u.MessageBoxW(hwnd, "Không ghi được cấu hình. Lựa chọn chỉ áp dụng trong phiên này.", "X-DevQueu", 0x30)
+                update_settings({"natureScene": names[(index + 1) % len(names)]})
+        elif action == "reload":
+            wake.set()
+            state["error"] = ""
             refresh()
+        elif action == "quit":
+            u.PostMessageW(hwnd, 0x0010, 0, 0)
+
+    class Track(ctypes.Structure):
+        _fields_ = [("size", UI), ("flags", UI), ("window", w.HWND), ("delay", UI)]
+
+    def hover(action):
+        if state["hover"] != action:
+            state["hover"] = action
+            render()
+
+    def timer(ident):
+        if ident == 19:
+            u.KillTimer(hwnd, 19)
+            state["notice"] = ""
+            render()
+        if state["view"] == "close":
+            return
+        if ident == 17:
+            show_view("close")
+        if ident == 18 and (u.GetAsyncKeyState(1) & 0x8000 or u.GetAsyncKeyState(2) & 0x8000):
+            point = w.POINT()
+            valid = u.GetCursorPos(ctypes.byref(point)) and u.ScreenToClient(hwnd, ctypes.byref(point))
+            if valid and not (0 <= point.x < canvas_w and 0 <= point.y < state["offset"]+height):
+                show_view("close")
 
     wndproc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
 
     def proc(handle, msg, wparam, lparam):
-        if msg == 0x8001:  # có dữ liệu mới từ luồng nền
+        if msg == 0x8001:
             if pending:
                 sample = pending.pop()
                 state.update(sample)
                 history.append(sample_row(**sample))
             refresh()
             return 0
+        if msg == 0x0218 and wparam in (0x000A, 0x0012):  # đổi nguồn hoặc thức dậy
+            wake.set()
+            return 1
+        if msg == 0x0200:  # WM_MOUSEMOVE
+            if not state["tracking"]:
+                track = Track(ctypes.sizeof(Track), 2, handle, 0)
+                state["tracking"] = bool(u.TrackMouseEvent(ctypes.byref(track)))
+            hover(hit_action(hits, (lparam & 0xffff)/scale, ((lparam >> 16) & 0xffff)/scale))
+            return 0
+        if msg == 0x02A3:  # WM_MOUSELEAVE
+            state["tracking"] = False
+            hover(None)
+            return 0
         if msg == 0x0202:
             click((lparam & 0xffff) / scale, ((lparam >> 16) & 0xffff) / scale)
             return 0
-        if msg == 0x0113 and wparam == 17 and state["expanded"]:
-            show_view("close")
+        if msg == 0x0113:
+            timer(wparam)
             return 0
-        if msg == 0x0205:  # WM_RBUTTONUP
-            menu()
+        if msg == 0x0205:
+            show_view("close" if state["view"] == "menu" else "menu")
             return 0
+
+
         if msg == 0x0010:  # WM_CLOSE, kết thúc tiến trình nền trước khi bộ cài thấy widget đã thoát
             desktop.close()
             u.DestroyWindow(handle)
@@ -1056,8 +1416,6 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         nature = load_nature()
         if nature:
             panel = nature.Panel(config, scale, hwnd)
-            panel.configure()
-            desktop.configure(config)
     except Exception:
         logging.getLogger(__name__).debug("Không thể khởi tạo cảnh thiên nhiên", exc_info=True)
         if panel:

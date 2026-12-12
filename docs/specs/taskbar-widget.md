@@ -5,16 +5,23 @@ Module chính `devqueue/widget.py` chỉ dùng thư viện chuẩn (và `ctypes`
 ## Giao diện
 
 - Thanh bo góc nền chuyển sắc vẽ bằng GDI+ trên cửa sổ trong suốt, chiều cao mặc định 32 px trước khi nhân với tỉ lệ DPI. Chữ tự thu theo khoảng trống. Giao diện mặc định theo màu nền taskbar, dự phòng theo thiết lập hệ thống.
-- Widget neo bên trái khay hệ thống. Khi lớp cảnh đã đo được các cụm biểu tượng, widget tìm chỗ trống gần khay và tự thu từ 232 xuống 164 px nếu cần. Nếu mọi khoảng đều quá hẹp hoặc không đo được, widget có thể che biểu tượng. Dùng `offsetX` để chỉnh vị trí.
+- Widget neo bên trái khay hệ thống. Khi lớp cảnh đã đo được các cụm biểu tượng, widget tìm chỗ trống gần khay và tự thu từ 298 xuống 230 px nếu cần. Nếu mọi khoảng đều quá hẹp hoặc không đo được, widget có thể che biểu tượng. Dùng `offsetX` để chỉnh vị trí.
 - **Nhấp trái** để mở hoặc đóng bảng hiệu năng. Bảng tự đóng sau 30 giây. Mỗi hàng hiển thị lịch sử, hiện tại, trung bình và đỉnh của tối đa 60 mẫu trong bộ nhớ. Khoảng trống biểu thị dữ liệu thiếu, được bỏ qua khi tính trung bình và đỉnh. Dấu gạch ngang biểu thị giá trị chưa có.
 - **Nhấp phải** để xem chi tiết, thu gọn, chọn giao diện theo Windows, đêm hoặc ban ngày, làm mới, đổi cảnh, bật/tắt cảnh hoặc thoát. Thay đổi giao diện và thu gọn chỉ ghi hai khóa tương ứng vào `config.json`. Nếu không ghi được, widget báo và vẫn áp dụng trong phiên hiện tại.
 - **CPU** hiển thị tải toàn máy Windows từ `GetSystemTimes` và xung nhịp tổng hợp từ PDH `Actual Frequency`, đơn vị GHz. Nếu thiếu `_Total`, widget lấy trung bình các bộ xử lý có số liệu hợp lệ. Biểu đồ nhỏ dùng 30 mẫu tải gần nhất và đổi màu vàng trên 70%, cam trên 80%, đỏ trên 90%.
-- **Công suất và nhiệt độ** nằm ở hai hàng giữa. Biểu tượng tia chớp chỉ công suất gói CPU từ PDH `Energy Meter`, bộ đếm `Power` của `RAPL_Package0_PKG` đổi mW sang W. Nhiệt kế dùng kênh PCI có đuôi `_0` trong `EsifDeviceInformation` trên máy Intel hỗ trợ. Số đo chuyển cam từ 80°C và đỏ từ 90°C theo số hiển thị. Widget chỉ đọc số liệu, không chỉnh giới hạn điện, xung hoặc quạt.
+- **Công suất và nhiệt độ** nằm ở hai hàng giữa. Biểu tượng tia chớp chỉ công suất gói CPU từ PDH `Energy Meter`, bộ đếm `Power` của `RAPL_Package0_PKG` đổi mW sang W. Nhiệt kế dùng kênh PCI có đuôi `_0` trong `EsifDeviceInformation` trên máy Intel hỗ trợ. Số đo chuyển cam từ 80°C và đỏ từ 90°C theo số hiển thị. Cảm biến chỉ đọc số liệu. Nút nguồn giữ nguyên giới hạn công suất, xung và cài đặt quạt trong gói điện.
 - **RAM** hiển thị dung lượng dùng/tổng của Windows từ `GlobalMemoryStatusEx`, làm tròn theo GiB. Thanh mức dùng chuyển cam trên 80%, đỏ trên 90%. Chế độ thu gọn giữ số liệu chính và ẩn biểu đồ nhỏ, phần trăm RAM và thanh mức dùng.
+
+## Điều khiển nguồn
+
+- Trên taskbar, nút lá và tia sét chuyển giữa Tiết kiệm pin, Hiệu năng cao và Cân bằng. Nhấn lại nút đang chọn để về Cân bằng. Trên thẻ **Điều khiển**, nhấn thẻ chế độ sẽ chọn trực tiếp. Lỗi đọc hoặc ghi hiển thị ngay trên widget. Widget đọc lại nguồn trước và sau khi ghi để phát hiện việc cắm/rút sạc trong lúc nhấn.
+- `autoPower` mặc định tắt ở bản cài mới. Khi bật, widget chọn Hiệu năng cao trên AC, Cân bằng trên DC khi bật công tắc, khởi động và đổi nguồn. Lựa chọn thủ công giữ nguyên giữa các lần đổi nguồn. Tắt tự động chỉ ngừng quy tắc của widget. Hai lựa chọn Windows theo từng nguồn được giữ nguyên.
+- Dùng [API cho nguồn AC](https://learn.microsoft.com/en-us/windows/win32/api/powrprof/nf-powrprof-powersetuserconfiguredacpowermode) và [API cho pin](https://learn.microsoft.com/en-us/windows/win32/api/powrprof/nf-powrprof-powersetuserconfigureddcpowermode). Chế độ Tiết kiệm pin dùng Best Power Efficiency. Widget không sửa ngưỡng pin hoặc bật tắt trình Energy Saver riêng. Khi chọn Tiết kiệm pin hoặc hệ thống báo Energy Saver, hai lớp cảnh chạy tối đa 6 khung/giây. Tốc độ cấu hình vẫn được giữ.
+- Windows có thể ưu tiên tín hiệu khác. Widget đọc lại lựa chọn và thử đọc chế độ có hiệu lực qua `PowerGetEffectiveOverlayScheme` nếu có. Chấm đỏ trên nút đã chọn báo khác biệt. Khi thiếu thông tin thực tế, widget chỉ thông báo lựa chọn đã lưu.
 
 ## Cảnh nền và Desktop
 
-Mở **Cảnh nền** từ bảng hiệu năng hoặc **Cảnh nền và Desktop…** từ menu chuột phải. Bảng tự đóng sau 90 giây. Chọn ảnh để ghim hoặc chọn thời gian để luân phiên. Tên cảnh ghim, lịch, cài đặt từng lớp và ưu tiên biểu tượng được lưu khi thay đổi.
+Nhấp phải rồi mở thẻ **Cảnh nền**. Bảng tự đóng sau 90 giây. Chọn ảnh để ghim hoặc chọn thời gian để luân phiên. Tên cảnh ghim, lịch, cài đặt từng lớp và ưu tiên biểu tượng được lưu khi thay đổi.
 
 - `nature` và `natureDesktop` bật riêng từng lớp. `natureStill` và `desktopStill` giữ khung tĩnh. `natureOpacity` là độ phủ taskbar từ 35 đến 100%. `iconsFront` mặc định bật.
 - `natureScene` nhận `alpine`, `dawn`, `moon`, `ocean`, `shore`, `forest`, `sky`, `meadow`, `savanna` hoặc `auto`. Khi tự đổi, cả hai lớp tính cảnh theo đồng hồ và `natureOffset`. Cảnh ghim luôn dùng cùng hạt giống. Tỉ lệ khung ảnh và tốc độ vẽ hai lớp có thể khác nhau.
@@ -82,6 +89,8 @@ Cả taskbar thành một cảnh thiên nhiên tràn viền: cá bơi, chim bay,
 Từ WSL, lệnh được chuyển cho `python.exe` của Windows (qua `wslpath -w` và interop) vì registry và taskbar nằm ở Windows; không có `python.exe` trong PATH thì lệnh báo lỗi rõ ràng.
 
 ## Kiểm thử
+
+- `tests/test_power.py` kiểm ánh xạ GUID, đổi nguồn, nhấn lại, ghi lỗi, đổi chế độ bên ngoài, giới hạn hoạt cảnh và đọc trên Windows.
 
 - `tests/test_scenery.py` kiểm lịch, tùy chọn riêng, lưu cấu hình, cài đủ tài nguyên, quầng chữ và chuyển động thật của mặt nước khi chạy trên Windows.
 

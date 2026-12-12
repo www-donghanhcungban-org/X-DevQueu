@@ -16,12 +16,16 @@ python3 -m devqueue uninstall [--purge] # thoát widget, tắt tự khởi độ
 
 Chạy lại `install` để cập nhật; `config.json` đã chỉnh được giữ nguyên (trừ khi có `--reset-config`).
 
-- **Nhấp trái** để xem 60 mẫu gần nhất với biểu đồ, giá trị hiện tại, trung bình và đỉnh. Nhấp lại để đóng hoặc chờ 30 giây.
-- **Nhấp phải** để chọn giao diện theo Windows, đêm hoặc ban ngày, bật chế độ thu gọn, đổi cảnh, làm mới hoặc thoát. Widget lưu giao diện và chế độ thu gọn khi bạn thay đổi.
+### Điều khiển nguồn
+
+- Nhấn **lá** để chọn Tiết kiệm pin hoặc **tia sét** để chọn Hiệu năng cao. Nhấn lại nút đang chọn để về Cân bằng. Nút nằm ở mép phải thanh số liệu, kể cả khi thu gọn.
+- Nhấp phải để mở **Điều khiển**. Công tắc **Tự đổi khi cắm hoặc rút sạc** chọn Hiệu năng cao khi cắm sạc và Cân bằng khi dùng pin. Bạn vẫn có thể đổi thủ công cho tới khi đổi nguồn hoặc khởi động lại widget. Khi tắt tự động, Windows giữ lựa chọn riêng cho mỗi nguồn.
+- Dấu chọn cho biết chế độ đã lưu. Chấm đỏ báo Windows đang áp dụng chế độ khác. Xem dòng dưới ba nút nguồn để biết trạng thái. Tiết kiệm pin chọn chế độ Best Power Efficiency và giới hạn hoạt cảnh ở 6 khung/giây. Công tắc Energy Saver riêng của Windows giữ nguyên.
+- Nhấp trái lên số liệu để mở **Hiệu năng**. Nhấn một hàng để đổi biểu đồ trong 60 mẫu gần nhất. Nhấn lại thanh số liệu, nút đóng hoặc nhấp ngoài bảng để đóng.
 
 ### Cảnh nền và Desktop
 
-Nhấp phải widget, chọn **Cảnh nền và Desktop…** hoặc mở **Hiệu năng → Cảnh nền**.
+Nhấp phải widget và chọn thẻ **Cảnh nền**. Nhấn mũi tên ở ảnh đầu bảng để chuyển nhanh sang cảnh tiếp theo.
 
 - Chọn một trong chín ảnh để ghim cảnh. Ba ảnh đầu dùng cùng địa hình hồ núi 3D với ba kiểu ánh sáng. Các ảnh còn lại là sáu cảnh thiên nhiên minh họa. Chọn 1, 5 hoặc 15 phút để tự luân phiên cả chín.
 - Chọn **Tắt**, **Tĩnh** hoặc **Động** riêng cho taskbar và desktop. Hai lớp dùng chung cảnh. Tắt Desktop sẽ làm hiện lại hình nền Windows. Bản cài mới để Desktop tắt cho đến khi bạn bật.

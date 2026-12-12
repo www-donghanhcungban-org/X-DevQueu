@@ -2,8 +2,8 @@
 
 ## Ô CPU/RAM
 
-- Đã cài CPU/RAM, đồng bộ taskbar và desktop 3D. Nhấp phải → Cảnh nền.
-- 4K khớp 16/16 điểm ở hai cảnh, biểu tượng ở trên. Cần kiểm nhiều màn hình và Explorer khởi động lại.
+- Menu, nút nguồn và tự động đã cài. AC hiệu năng cao, DC cân bằng. Windows báo ưu tiên tiết kiệm.
+- Đã thử nút thật và mô phỏng đổi nguồn. Cần kiểm rút sạc thật, nhiều màn hình và Explorer.
 
 ## Làm đẹp widget taskbar
 
