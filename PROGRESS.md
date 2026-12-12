@@ -2,8 +2,8 @@
 
 ## Ô CPU/RAM
 
-- Đã cài ô CPU thêm W và °C qua PDH, giữ GHz, %, cấu hình và cảnh cũ. Thiếu cảm biến thì ẩn số đó.
-- 19 test Windows đạt, nhánh 100%. Chưa kiểm sau đăng nhập lại.
+- Đã cài thanh CPU/RAM có GHz, W, °C. Nhấp trái xem 60 mẫu, phải chọn giao diện, thu gọn. Giữ cảnh và cấu hình.
+- 25 test Windows đạt, nhánh 100%, bảng tự đóng sau 30 giây. Chưa kiểm sau đăng nhập lại.
 
 ## Làm đẹp widget taskbar
 

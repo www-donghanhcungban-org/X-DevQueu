@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/www-donghanhcungban-org/X-DevQueu/actions/workflows/tests.yml/badge.svg)](https://github.com/www-donghanhcungban-org/X-DevQueu/actions/workflows/tests.yml)
 
-Repo này chỉ còn widget taskbar Windows 11: hai ô **CPU** (%, GHz, W và °C khi máy hỗ trợ) và **RAM** của Windows, cùng cảnh thiên nhiên động phủ taskbar. Daemon, hàng đợi `devq`, shim, hook, dashboard và ô hàng đợi RUN | WAIT | OUT đã được gỡ; widget không còn gọi WSL.
+Repo này chỉ còn widget taskbar Windows 11: thanh **CPU** (%, GHz, W và °C khi máy hỗ trợ) và **RAM** của Windows, cùng cảnh thiên nhiên động phủ taskbar. Daemon, hàng đợi `devq`, shim, hook, dashboard và ô hàng đợi RUN | WAIT | OUT đã được gỡ; widget không còn gọi WSL.
 
 ## Dùng
 
@@ -14,7 +14,12 @@ python3 -m devqueue status
 python3 -m devqueue uninstall [--purge] # thoát widget, tắt tự khởi động; --purge xoá luôn thư mục cài
 ```
 
-Chạy lại `install` để cập nhật; `config.json` đã chỉnh được giữ nguyên (trừ khi có `--reset-config`). Chuột phải vào widget để làm mới, đổi cảnh hoặc thoát. Chi tiết và giới hạn: [docs/specs/taskbar-widget.md](docs/specs/taskbar-widget.md).
+Chạy lại `install` để cập nhật; `config.json` đã chỉnh được giữ nguyên (trừ khi có `--reset-config`).
+
+- **Nhấp trái** để xem 60 mẫu gần nhất với biểu đồ, giá trị hiện tại, trung bình và đỉnh. Nhấp lại để đóng hoặc chờ 30 giây.
+- **Nhấp phải** để chọn giao diện theo Windows, đêm hoặc ban ngày, bật chế độ thu gọn, đổi cảnh, làm mới hoặc thoát. Widget lưu giao diện và chế độ thu gọn khi bạn thay đổi.
+
+Xem [cách đọc số liệu và các giới hạn](docs/specs/taskbar-widget.md).
 
 ## Phát triển
 

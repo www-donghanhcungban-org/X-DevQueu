@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from devqueue import widget
 
@@ -58,16 +59,15 @@ class ResourceTests(unittest.TestCase):
         self.assertEqual(widget.package_celsius(bad + [(cpu.lower(), 0, 74)]), 74)
         self.assertEqual(widget.package_celsius([(cpu, 1, 102)]), 102)
 
-    def test_cpu_values_keep_load_color_and_show_available_sensors(self):
+    def test_sensor_values_keep_positions_and_distinguish_zero(self):
         for theme in widget.THEMES.values():
-            load = ("100%", theme["red"])
-            self.assertEqual(widget.cpu_values(*load, None, None, theme), [load])
-            self.assertEqual(widget.cpu_values(*load, 55.17, 74, theme),
-                             [load, ("55W", theme["blue"]), ("74°C", theme["text"])])
-            self.assertEqual(widget.cpu_values(*load, 0, None, theme), [load, ("0W", theme["blue"])])
+            missing = "—", theme["grey"]
+            self.assertEqual(widget.sensor_values(None, None, theme), (missing, missing))
+            self.assertEqual(widget.sensor_values(55.17, 74, theme),
+                             (("55W", theme["text"]), ("74°C", theme["text"])))
+            self.assertEqual(widget.sensor_values(0, None, theme), (("0W", theme["text"]), missing))
             for temp, key in [(79, "text"), (80, "orange"), (89, "orange"), (90, "red"), (102, "red")]:
-                self.assertEqual(widget.cpu_values(*load, None, temp, theme),
-                                 [load, (f"{temp}°C", theme[key])])
+                self.assertEqual(widget.sensor_values(None, temp, theme), (missing, (f"{temp}°C", theme[key])))
 
     def test_light_and_dark_themes_differ(self):
         dark, light = widget.boxes(10.0, False), widget.boxes(10.0, True)
@@ -106,7 +106,71 @@ class ResourceTests(unittest.TestCase):
                 self.assertEqual(cpu[0][2], widget.THEMES[False][key])
                 self.assertEqual(ram[0][2], widget.THEMES[False][key])
 
+
+class DisplayTests(unittest.TestCase):
+    def test_nearest_gap_and_automatic_compact_mode(self):
+        def slot(tiles, anchor=1000, compact=False):
+            return widget.taskbar_slot(tiles, anchor, 232, 164, compact)
+
+        self.assertEqual(slot(None), (1000, False))
+        self.assertEqual(slot([(0, 768), (1000, 1100)]), (1000, False))
+        self.assertEqual(slot([(0, 768)], compact=True), (1000, True))
+        self.assertEqual(slot([(0, 836)]), (1000, True))
+        self.assertEqual(slot([(0, 500), (780, 910), (980, 1100)]), (780, False))
+        self.assertEqual(slot([(200, 900)]), (200, True))
+        self.assertEqual(slot([(40, 900)]), (1000, True))
+
+    def test_expanded_strip_stays_in_place_near_left_edge(self):
+        self.assertEqual(widget.strip_offset(500, 0, 232, 376), 144)
+        self.assertEqual(widget.strip_offset(-1880, -1920, 164, 376), 40)
+        self.assertEqual(widget.strip_offset(500, 0, 164, 164), 0)
+
+    def test_rows_and_statistics_ignore_missing_data(self):
+        row = widget.sample_row(70, 3650, 0, None, (32, 12))
+        self.assertEqual(row, (70, 3.65, 0, None, 62.5))
+        self.assertEqual(widget.sample_row(None, None, None, None, None), (None,) * 5)
+        self.assertIsNone(widget.sample_row(None, 0, None, None, (0, 0))[-1])
+        self.assertEqual(widget.series_stats([0, None, 60]), (30, 60))
+        self.assertEqual(widget.series_stats([None]), (None, None))
+        self.assertEqual(widget.series_stats([]), (None, None))
+
+    def test_sparklines_leave_gaps_align_right_and_limit_history(self):
+        self.assertEqual(widget.plot_runs([0, 50, None, 110], 5, 100),
+                         [[(0.25, 1), (0.5, 0.5)], [(1, 0)]])
+        self.assertEqual(widget.plot_runs([0, -1, 12, 20], 3, 24),
+                         [[(0, 1), (0.5, 0.5), (1, 1 - 20/24)]])
+        self.assertEqual(widget.plot_runs([None, None], 30, 100), [])
+
+
 class ConfigTests(unittest.TestCase):
+    def test_theme_selection_preserves_unrelated_preferences(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            self.assertTrue(widget.save_style(path, widget.DEFAULTS))
+            self.assertEqual(widget.load_config(path), widget.DEFAULTS)
+            path.write_text(json.dumps({"theme": "bad", "compact": 1, "size": 40, "old": "cảnh"}))
+            config = widget.load_config(path)
+            self.assertEqual((config["theme"], config["compact"]), ("auto", False))
+            for theme in widget.STYLES:
+                config.update(theme=theme, compact=True)
+                self.assertTrue(widget.save_style(path, config))
+                self.assertEqual(widget.load_config(path), config)
+                self.assertEqual(json.loads(path.read_text(encoding="utf-8")),
+                                 {"theme": theme, "compact": True, "size": 40, "old": "cảnh"})
+
+    def test_invalid_or_locked_config_is_never_replaced(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            for raw in ("[1]", "{invalid"):
+                path.write_text(raw)
+                self.assertFalse(widget.save_style(path, widget.DEFAULTS))
+                self.assertEqual(path.read_text(), raw)
+            path.write_text("{}")
+            with mock.patch.object(Path, "replace", side_effect=OSError):
+                self.assertFalse(widget.save_style(path, widget.DEFAULTS))
+            self.assertEqual(path.read_text(), "{}")
+            self.assertEqual(list(path.parent.iterdir()), [path])
+
     def test_defaults_and_clamping(self):
         self.assertEqual(widget.load_config(None), widget.DEFAULTS)
         with tempfile.TemporaryDirectory() as directory:

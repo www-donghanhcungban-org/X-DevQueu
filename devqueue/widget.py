@@ -1,4 +1,4 @@
-"""Widget taskbar Windows 11 của DevQueue: hai ô CPU và RAM của Windows.
+"""Widget taskbar Windows 11 của DevQueue: CPU, công suất, nhiệt độ và RAM.
 
 Module này chỉ dùng thư viện chuẩn và độc lập với phần còn lại của gói `devqueue`, nên chạy được bằng
 Python của Windows (bản cài được chép ra `%LOCALAPPDATA%\\DevqWidget`) lẫn từ WSL qua `python3 -m devqueue`.
@@ -9,10 +9,10 @@ Python của Windows (bản cài được chép ra `%LOCALAPPDATA%\\DevqWidget`)
 
 CPU: % toàn máy Windows kèm xung nhịp (GHz), công suất gói (W) và nhiệt độ (°C) nếu có cảm biến.
 RAM: đã dùng/tổng RAM Windows. Hai ô này không phụ thuộc WSL.
-Nền và viền theo taskbar.
+Nhấp trái mở/đóng lịch sử 60 mẫu. Nhấp phải chọn giao diện và chế độ thu gọn.
 Cả taskbar thành một cảnh thiên nhiên động (`widget_nature.py`): cá bơi, chim bay, thú chạy nhảy luồn qua các
 biểu tượng ứng dụng; đổi cảnh mỗi `natureMinutes` phút (dưới nước, bờ biển, rừng, bầu trời, đồng cỏ, thảo
-nguyên). Khi cảnh đang phủ, hai ô trong suốt không viền, nhãn xanh đậm theo màu nền taskbar.
+nguyên). Thanh số liệu nằm phía trước hoạt cảnh.
 Chuột phải: Làm mới, Đổi cảnh, Bật/tắt cảnh thiên nhiên, Thoát. Cấu hình tuỳ chọn: `config.json` cạnh file
 widget (xem DEFAULTS).
 """
@@ -20,29 +20,35 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import math
 import os
 import shutil
 import subprocess
 import sys
+from collections import deque
 from pathlib import Path
 
 DEFAULTS = {"intervalSeconds": 1, "size": 32, "offsetX": 0, "offsetY": 0,
-            "nature": True, "natureMinutes": 5, "natureFps": 20}
+            "nature": True, "natureMinutes": 5, "natureFps": 20, "theme": "auto", "compact": False}
 GIB = 1024 ** 3
+STYLES = {"auto": "Theo Windows", "dark": "Đêm", "light": "Ban ngày"}
+HISTORY = 60
+FULL_WIDTH, COMPACT_WIDTH = 232, 164
+DETAIL_WIDTH, DETAIL_HEIGHT = 376, 222
 
-# Bảng màu theo giao diện taskbar. Khoá "bg" khớp màu taskbar Windows 11 (tối #202020, sáng #F3F3F3).
+# Màu mực và nền riêng để số liệu vẫn rõ trên cả sáu cảnh.
 THEMES = {
-    False: {"bg": (32, 32, 32), "bg_alpha": 242, "border": (255, 255, 255), "border_alpha": 48,
-            "title": (190, 198, 210), "track": (255, 255, 255), "track_alpha": 42, "shine": 24,
-            "green": (56, 220, 134), "yellow": (255, 224, 67),
-            "orange": (255, 140, 0), "red": (255, 91, 102), "blue": (90, 170, 255),
-            "grey": (150, 155, 170), "text": (240, 242, 248)},
-    True: {"bg": (243, 243, 243), "bg_alpha": 242, "border": (0, 0, 0), "border_alpha": 42,
-           "title": (73, 82, 96), "track": (0, 0, 0), "track_alpha": 35, "shine": 0,
-           "green": (0, 140, 76), "yellow": (153, 108, 0),
-           "orange": (255, 140, 0), "red": (200, 30, 50), "blue": (20, 105, 220),
-           "grey": (110, 115, 130), "text": (28, 30, 38)},
+    False: {"top": (25, 39, 58), "bg": (13, 23, 39), "rule": (201, 222, 251),
+            "title": (179, 196, 219), "text": (245, 249, 255), "grey": (148, 166, 195),
+            "cpu": (67, 230, 195), "ram": (186, 165, 255), "power": (255, 202, 98),
+            "green": (97, 230, 188), "yellow": (255, 211, 98), "blue": (116, 197, 255),
+            "orange": (255, 140, 0), "red": (255, 113, 117)},
+    True: {"top": (253, 254, 255), "bg": (228, 237, 249), "rule": (32, 60, 97),
+           "title": (66, 86, 112), "text": (16, 33, 58), "grey": (90, 110, 132),
+           "cpu": (0, 115, 104), "ram": (100, 68, 188), "power": (165, 90, 0),
+           "green": (0, 119, 90), "yellow": (149, 99, 0), "blue": (20, 97, 178),
+           "orange": (255, 140, 0), "red": (186, 35, 61)},
 }
 
 
@@ -59,7 +65,76 @@ def load_config(path: Path | None) -> dict:
     config["size"] = min(max(24, config["size"]), 44)
     config["natureMinutes"] = min(max(1, config["natureMinutes"]), 120)
     config["natureFps"] = min(max(5, config["natureFps"]), 60)
+    if config["theme"] not in STYLES:
+        config["theme"] = "auto"
     return config
+
+
+def save_style(path: Path, config: dict) -> bool:
+    """Chỉ ghi hai lựa chọn giao diện. Giữ cả khóa cũ chưa được load_config nhận diện."""
+    import tempfile
+    tmp = None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        if not isinstance(data, dict):
+            return False
+        data.update(theme=config["theme"], compact=config["compact"])
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+            tmp = Path(stream.name)
+            json.dump(data, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+        tmp.replace(path)
+        return True
+    except (ValueError, OSError):
+        if tmp:
+            tmp.unlink(missing_ok=True)
+        return False
+
+
+def taskbar_slot(tiles, right, full, small, compact):
+    """Chọn khoảng trống gần khay nhất. Tọa độ tính từ mép trái taskbar, đơn vị px."""
+    # Khi khay hoặc biểu tượng đã lấn vào vùng widget, lùi tới mép cụm đó.
+    original = right
+    for lo, hi in reversed(tiles or ()):
+        if lo >= right:
+            continue
+        if right - hi >= small:
+            return right, compact or right - hi < full
+        right = lo
+    if right < small:
+        return original, True
+    return right, compact or right < full
+
+
+def strip_offset(left, screen_left, strip_width, detail_width):
+    """Mở bảng sát mép phải widget, dịch bảng sang phải nếu sắp vượt mép trái màn hình."""
+    return max(0, min(left - screen_left, detail_width - strip_width))
+
+
+def sample_row(cpu, mhz, watts, celsius, mem):
+    total, available = mem or (None, None)
+    ram = None if not total or available is None else min(100, max(0, 100 * (total - available) / total))
+    return cpu, mhz / 1000 if mhz else None, watts, celsius, ram
+
+
+def series_stats(values):
+    valid = [value for value in values if value is not None]
+    return (sum(valid) / len(valid), max(valid)) if valid else (None, None)
+
+
+def plot_runs(values, capacity, limit):
+    """Tọa độ tương đối trên thang 0..limit, giữ đúng khoảng trống khi mất cảm biến."""
+    runs = []
+    current = []
+    for index, value in enumerate(values[-capacity:]):
+        if value is None:
+            current = []
+            continue
+        if not current:
+            runs.append(current)
+        x = (index + max(0, capacity - len(values))) / (capacity - 1)
+        current.append((x, 1 - min(1, max(0, value / limit))))
+    return runs
 
 
 NATURE_FILE = "widget_nature.py"
@@ -106,16 +181,15 @@ def load_color(fraction: float | None, theme: dict) -> tuple[int, int, int]:
             theme["orange"] if fraction <= 0.9 else theme["red"])
 
 
-def cpu_values(load, color, watts: float | None, celsius: float | None, theme: dict):
-    """Giữ màu % theo tải, tô riêng nhiệt độ. Bỏ qua từng cảm biến thiếu dữ liệu."""
-    values = [(load, color)]
-    if watts is not None:
-        values.append((f"{watts:.0f}W", theme["blue"]))
-    if celsius is not None:
-        degrees = round(celsius)
-        key = "red" if degrees >= 90 else "orange" if degrees >= 80 else "text"
-        values.append((f"{degrees}°C", theme[key]))
-    return values
+def sensor_values(watts: float | None, celsius: float | None, theme: dict):
+    """Công suất và nhiệt độ luôn ở hai vị trí cố định, kể cả khi mất một cảm biến."""
+    missing = "—", theme["grey"]
+    power = missing if watts is None else (f"{watts:.0f}W", theme["text"])
+    if celsius is None:
+        return power, missing
+    degrees = round(celsius)
+    key = "red" if degrees >= 90 else "orange" if degrees >= 80 else "text"
+    return power, (f"{degrees}°C", theme[key])
 
 
 def boxes(cpu: float | None, light: bool = False, mhz: float | None = None,
@@ -286,7 +360,7 @@ class PackageTemperature(PdhCounter):
     aggregate = staticmethod(package_celsius)
 
 
-def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
+def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Windows và GUI thật
     import ctypes
     import threading
     import time
@@ -306,6 +380,8 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
         "GdipSetStringFormatLineAlign": [P, I], "GdipDeleteStringFormat": [P], "GdipDrawString": [P, W, I, P, P, P, P],
         "GdipMeasureString": [P, W, I, P, P, P, P, P, P],
         "GdipSetStringFormatTrimming": [P, I],
+        "GdipDrawLines": [P, P, P, I], "GdipSetPenLineJoin": [P, I],
+        "GdipFillPolygon": [P, P, P, I, I], "GdipFillEllipse": [P, P, F, F, F, F],
         "GdipDeleteGraphics": [P], "GdipDisposeImage": [P],
     }
     for name, argtypes in signatures.items():
@@ -335,6 +411,11 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
     g.CreateDIBSection.argtypes = [P, P, w.UINT, P, P, w.DWORD]
     g.SelectObject.restype = P
     g.SelectObject.argtypes = [P, P]
+    g.DeleteObject.argtypes = [P]
+    g.DeleteDC.argtypes = [P]
+    u.SetTimer.argtypes = [w.HWND, ctypes.c_size_t, w.UINT, P]
+    u.KillTimer.argtypes = [w.HWND, ctypes.c_size_t]
+    u.MessageBoxW.argtypes = [w.HWND, W, W, UI]
 
     # Chỉ một bản widget mỗi phiên đăng nhập: bản thứ hai thoát ngay thay vì vẽ chồng và gọi WSL gấp đôi.
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -353,12 +434,13 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
     def px(value: float) -> int:
         return max(1, round(value * scale))
 
-    height, gap = px(config["size"]), px(4)
-    widths = [px(136), px(82)]  # CPU (% / W / °C), RAM
-    width = sum(widths) + gap
-    state = {"cpu": None, "times": None, "mem": None, "pos": (0, 0),
+    height = px(config["size"])
+    canvas_w, canvas_h = px(DETAIL_WIDTH), height + px(DETAIL_HEIGHT + 8)
+    history = deque(maxlen=HISTORY)
+    state = {"cpu": None, "mem": None, "pos": (0, 0), "expanded": False,
+             "compact": config["compact"], "width": px(COMPACT_WIDTH if config["compact"] else FULL_WIDTH),
              "mhz": None, "watts": None, "celsius": None,
-             "light": False, "bg": None}
+             "light": system_is_light(), "bg": None}
 
     class GpInput(ctypes.Structure):
         _fields_ = [("version", ctypes.c_uint32), ("callback", P), ("no_thread", I), ("no_codecs", I)]
@@ -375,12 +457,12 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
     screen = u.GetDC(None)
     memdc = g.CreateCompatibleDC(screen)
     pixels = P()
-    dib = g.CreateDIBSection(memdc, ctypes.byref(BitmapInfo(40, width, -height, 1, 32, 0, 0, 0, 0, 0, 0)),
-                             0, ctypes.byref(pixels), None, 0)
+    info = BitmapInfo(40, canvas_w, -canvas_h, 1, 32, 0, canvas_w * canvas_h * 4, 0, 0, 0, 0)
+    dib = g.CreateDIBSection(memdc, ctypes.byref(info), 0, ctypes.byref(pixels), None, 0)
     u.ReleaseDC(None, screen)
-    g.SelectObject(memdc, dib)
+    old_dib = g.SelectObject(memdc, dib)
     bitmap, gfx = P(), P()
-    gp.GdipCreateBitmapFromScan0(width, height, width * 4, 0x000E200B, pixels, ctypes.byref(bitmap))  # PARGB
+    gp.GdipCreateBitmapFromScan0(canvas_w, canvas_h, canvas_w * 4, 0x000E200B, pixels, ctypes.byref(bitmap))
     gp.GdipGetImageGraphicsContext(bitmap, ctypes.byref(gfx))
     gp.GdipSetSmoothingMode(gfx, 4)  # chống răng cưa
     gp.GdipSetPixelOffsetMode(gfx, 2)
@@ -414,124 +496,205 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
     family, fmt = P(), P()
     gp.GdipCreateFontFamilyFromName("Segoe UI", None, ctypes.byref(family))
     gp.GdipCreateStringFormat(0x1000 | 0x4000, 0, ctypes.byref(fmt))  # NoWrap | NoClip
-    gp.GdipSetStringFormatTrimming(fmt, 0)  # không bỏ bớt ký tự khi chữ chạm mép cột: số liệu luôn hiện đủ
-    gp.GdipSetStringFormatAlign(fmt, 1)  # giữa theo chiều ngang
-    gp.GdipSetStringFormatLineAlign(fmt, 1)  # giữa theo chiều dọc
-    title_font, value_font = P(), P()
-    gp.GdipCreateFont(family, F(height * 0.24), 1, 2, ctypes.byref(title_font))  # bold, pixel
-    gp.GdipCreateFont(family, F(height * 0.44), 1, 2, ctypes.byref(value_font))
+    gp.GdipSetStringFormatTrimming(fmt, 0)
+    gp.GdipSetStringFormatLineAlign(fmt, 1)
+    fonts = {}
 
-    def label(value, font, rgb, x, y, wd, ht, glow=None, *, font_size, style, emboss=False):
-        # Font theo chiều cao nhưng ô có bề rộng cố định: đo để chuỗi dài không tràn qua ô kế tiếp.
-        bounds, layout = (F * 4)(), (F * 4)(0, 0, 10000, ht)
-        gp.GdipMeasureString(gfx, value, -1, font, layout, fmt, bounds, None, None)
-        fitted = P()
-        usable = max(1.0, wd - 4 * scale)
-        if bounds[2] > usable:
-            gp.GdipCreateFont(family, F(font_size * usable / bounds[2]), style, 2, ctypes.byref(fitted))
-        actual = fitted if fitted.value else font
-        if glow:  # quầng sáng quanh chữ: chữ đậm màu vẫn tách khỏi cảnh, kể cả cảnh tối (biển, rừng)
-            for reach, alpha in ((max(1.0, scale * 1.6), 34), (max(1.0, scale * 0.8), 96)):
-                halo = solid(glow, alpha)
-                for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (-0.7, -0.7), (0.7, -0.7), (-0.7, 0.7), (0.7, 0.7)):
-                    gp.GdipDrawString(gfx, value, -1, actual, (F * 4)(x + dx * reach, y + dy * reach, wd, ht), fmt, halo)
-                gp.GdipDeleteBrush(halo)
-        if emboss:
-            # Bóng ngay dưới và ánh sáng ngay trên số tạo cạnh nổi mà không đổi màu biểu thị mức tải.
-            for dy, color, alpha in ((max(0.7, scale * 0.65), (0, 0, 0), 125),
-                                     (-max(0.5, scale * 0.35), (255, 255, 255), 105)):
-                layer = solid(color, alpha)
-                gp.GdipDrawString(gfx, value, -1, actual, (F * 4)(x, y + dy, wd, ht), fmt, layer)
-                gp.GdipDeleteBrush(layer)
-        brush, rect = solid(rgb), (F * 4)(x, y, wd, ht)
-        gp.GdipDrawString(gfx, value, -1, actual, rect, fmt, brush)
+    def text(value, x, y, wd, size, rgb, align=0, bold=True):
+        if not value:
+            return
+        # Font gốc dùng lại giữa các khung, font thu nhỏ chỉ sống trong lần vẽ này.
+        key = size, bold
+        if key not in fonts:
+            fonts[key] = P()
+            gp.GdipCreateFont(family, F(size * scale), int(bold), 2, ctypes.byref(fonts[key]))
+        font = fonts[key]
+        gp.GdipSetStringFormatAlign(fmt, align)
+        bounds = (F * 4)()
+        gp.GdipMeasureString(gfx, value, -1, font, (F * 4)(0, 0, 10000, 1000), fmt, bounds, None, None)
+        fit = P()
+        if bounds[2] > wd * scale:
+            gp.GdipCreateFont(family, F(size * scale * wd * scale / bounds[2]), int(bold), 2, ctypes.byref(fit))
+        brush = solid(rgb)
+        rect = (F * 4)(x * scale, (y - size) * scale, wd * scale, size * scale * 2)
+        gp.GdipDrawString(gfx, value, -1, fit if fit.value else font, rect, fmt, brush)
         gp.GdipDeleteBrush(brush)
-        if fitted.value:
-            gp.GdipDeleteFont(fitted)
+        if fit.value:
+            gp.GdipDeleteFont(fit)
+
+    def pen_for(color, weight, alpha):
+        pen = P()
+        gp.GdipCreatePen1(argb(color, alpha), F(max(1, weight * scale)), 2, ctypes.byref(pen))
+        gp.GdipSetPenLineJoin(pen, 2)
+        return pen
+
+    def path(points, color, weight=1.1, alpha=255, filled=False):
+        coords = (F * (len(points) * 2))(*(n * scale for pt in points for n in pt))
+        if filled:
+            brush = solid(color, alpha)
+            gp.GdipFillPolygon(gfx, brush, coords, len(points), 0)
+            gp.GdipDeleteBrush(brush)
+        else:
+            pen = pen_for(color, weight, alpha)
+            gp.GdipDrawLines(gfx, pen, coords, len(points))
+            gp.GdipDeletePen(pen)
+
+    def dot(x, y, r, color, alpha=255):
+        brush = solid(color, alpha)
+        gp.GdipFillEllipse(gfx, brush, (x - r) * scale, (y - r) * scale, r * 2 * scale, r * 2 * scale)
+        gp.GdipDeleteBrush(brush)
+
+    def capsule(x, y, wd, ht, radius, color, alpha=255):
+        shape = rounded(x * scale, y * scale, wd * scale, ht * scale, radius * scale)
+        fill(shape, solid(color, alpha))
+        gp.GdipDeletePath(shape)
+
+    def surface(x, y, wd, ht, radius, theme):
+        x, y, wd, ht = x * scale, y * scale, wd * scale, ht * scale
+        shape = rounded(x + 0.6, y + 0.6, wd - 1.2, ht - 1.2, radius * scale)
+        fill(shape, gradient(x, y, x, y + ht, (*theme["top"], 248), (*theme["bg"], 246)))
+        pen = pen_for(theme["rule"], 0.65, 52)
+        gp.GdipDrawPath(gfx, pen, shape)
+        gp.GdipDeletePen(pen)
+        gp.GdipDeletePath(shape)
+
+    def glyph(kind, x, y, sz, color):
+        # Biểu tượng nét, không phụ thuộc bộ phông emoji hoặc phông biểu tượng hệ thống.
+        k = sz / 16
+
+        def stroke(pts, fill_it=False):
+            path([(x + a * k, y + b * k) for a, b in pts], color, 1.65 * k, filled=fill_it)
+
+        if kind == "cpu":
+            stroke([(3, 3), (13, 3), (13, 13), (3, 13), (3, 2.3)])
+            capsule(x + 5.5*k, y + 5.5*k, 5*k, 5*k, k, color)
+            for i in (6, 10):
+                for p, q in ((0, 3), (13, 16)):
+                    stroke([(i, p), (i, q)])
+                    stroke([(p, i), (q, i)])
+        elif kind == "ram":
+            stroke([(1, 3.5), (15, 3.5), (15, 12), (1, 12), (1, 2.8)])
+            for i in (4, 8, 12):
+                stroke([(i, 6), (i, 9.5)])
+                stroke([(i, 12), (i, 14.5)])
+        elif kind == "power":
+            stroke([(9.2, 0), (1.8, 9.3), (7.0, 9.3), (5.7, 16),
+                    (14.2, 6.4), (9, 6.4), (10.6, 0)], True)
+        elif kind == "heat":
+            stroke([(5.7, 10), (5.7, 3.1), (6.5, 1.5), (8, 1), (9.5, 1.5),
+                    (10.3, 3.1), (10.3, 10)])
+            dot(x + 8*k, y + 11.8*k, 3.8*k, color)
+            stroke([(8, 6), (8, 12)])
+            stroke([(12, 4), (15, 4)])
+            stroke([(12, 7), (14, 7)])
+        else:
+            stroke([(0, 9), (4, 9), (6.5, 2), (9.5, 14), (12, 7), (16, 7)])
+
+    def trace(values, x, y, wd, ht, limit, color, capacity):
+        for run_points in plot_runs(values, capacity, limit):
+            pts = [(x + u * wd, y + v * ht) for u, v in run_points]
+            if len(pts) > 1:
+                path([(pts[0][0], y + ht), *pts, (pts[-1][0], y + ht)], color, alpha=33, filled=True)
+                path(pts, color, 1.3)
+            if len(pts) == 1 or run_points[-1][0] == 1:
+                dot(*pts[-1], 1.65, color)
+
+    def draw_strip(x, y, wd, ht, theme, compact):
+        surface(x, y, wd, ht, min(ht * 0.285, 11), theme)
+        a, b = (60, 110) if compact else (92, 151)
+        for col in (a, b):
+            path([(x + col, y + ht * 0.17), (x + col, y + ht * 0.83)], theme["rule"], 0.65, 53)
+        light = theme is THEMES[True]
+        (cpu,), (ram,) = boxes(state["cpu"], light, state["mhz"], state["mem"])
+        main, sub = theme["text"], theme["title"]
+        mint, violet = theme["cpu"], theme["ram"]
+        cpu_ink = cpu[2] if (cpu[3] or 0) > 0.7 else mint
+        ram_ink = ram[2] if (ram[3] or 0) > 0.8 else violet
+        head, mid = y + ht * 0.26, y + ht * 0.67
+        fs, big = min(10.5, ht * 0.3), min(18.0, ht * 0.49)
+        if compact:
+            text(cpu[0], x + 2, head, a - 4, fs, sub, 1)
+            text(cpu[1], x + 2, mid, a - 4, big, main if cpu_ink == mint else cpu_ink, 1)
+        else:
+            glyph("cpu", x + 9, head - fs * 0.54, fs * 1.08, mint)
+            text("CPU", x + 21, head, 26, fs, mint)
+            text(ghz_text(state["mhz"]), x + 44, head, a - 49, fs, sub, 2)
+            text(cpu[1], x + 6, mid, 44, big, main)
+            trace([row[0] for row in history], x + 51, mid - ht * 0.16, a - 60, ht * 0.33, 100, cpu_ink, 30)
+        power, heat = sensor_values(state["watts"], state["celsius"], theme)
+        for key, (value, color), at, icon_color in (
+                ("power", power, head, theme["power"]),
+                ("heat", heat, y + ht * 0.72, theme["blue"] if heat[1] == main else heat[1])):
+            sz = min(ht * 0.32, 11 if compact else 13)
+            offset = 4 if compact else 7
+            glyph(key, x + a + offset, at - sz / 2, sz, icon_color)
+            text(value, x + a + offset + sz, at, b - a - offset - sz - 4, min(ht * 0.357, 13), color, 1)
+        if compact:
+            text("RAM", x + b, head, wd - b, fs, ram_ink, 1)
+            text(ram[1], x + b + 1, mid, wd - b - 2, min(14, big), main, 1)
+        else:
+            glyph("ram", x + b + 8, head - fs * 0.6, fs * 1.2, violet)
+            text("RAM", x + b + 22, head, 29, fs, violet)
+            if ram[3] is not None:
+                text(f"{ram[3]:.0%}", x + b + 48, head, wd - b - 54, fs, sub, 2)
+            text(ram[1].replace("G", " GB"), x + b + 6, y + ht * 0.588, wd - b - 12, min(14, ht * 0.38), main)
+            thickness = max(1.5, ht * 0.067)
+            length = wd - b - 18
+            capsule(x + b + 9, y + ht * 0.827, length, thickness, thickness / 2, violet, 55)
+            if ram[3]:
+                capsule(x + b + 9, y + ht * 0.827, max(thickness, length * ram[3]),
+                        thickness, thickness / 2, ram_ink)
+
+    def draw_details(theme):
+        surface(0, 0, DETAIL_WIDTH, DETAIL_HEIGHT, 15, theme)
+        ink, sub, rule = theme["text"], theme["title"], theme["rule"]
+        dot(18, 20, 6, theme["cpu"], 42)
+        dot(18, 20, 3, theme["cpu"])
+        text("Hiệu năng", 28, 19, 118, 16, ink)
+        text(f"{len(history)} mẫu gần nhất", 154, 20, 174, 11, sub, 2, False)
+        for direction in (-1, 1):
+            path([(349, 20 + direction*4), (357, 20 - direction*4)], sub, 1.4)
+        for label_text, left, space, align in (("CẢM BIẾN", 13, 90, 0), ("LỊCH SỬ", 103, 76, 1),
+                                                ("HIỆN TẠI", 182, 67, 2), ("TB", 253, 51, 2),
+                                                ("ĐỈNH", 311, 51, 2)):
+            text(label_text, left, 45, space, 9.4, sub, align)
+        measures = [("Tải CPU", "cpu", "%", 100), ("Xung nhịp", "blue", "GHz", 0),
+                    ("Công suất", "power", "W", 0), ("Nhiệt độ", "red", "°C", 100),
+                    ("RAM", "ram", "%", 100)]
+        for i, (name, accent, unit, limit) in enumerate(measures):
+            cy = 71 + i * 32
+            color = theme[accent]
+            path([(15, cy - 16), (361, cy - 16)], rule, 0.55, 33)
+            dot(19, cy, 3.2, color)
+            text(name, 27, cy, 76, 12.1, ink)
+            values = [row[i] for row in history]
+            mean, peak = series_stats(values)
+            if peak is not None:
+                trace(values, 105, cy - 8, 71, 16, limit or max(1, peak * 1.08), color, HISTORY)
+            for j, value in enumerate((values[-1] if values else None, mean, peak)):
+                val = "—" if value is None else f"{value:.{2 if unit == 'GHz' else 0}f}"
+                if j == 0 and value is not None:
+                    val += unit
+                text(val, (181, 251, 307)[j], cy, (68, 53, 55)[j], 12.8, ink if j == 0 else sub, 2, j == 0)
 
     def render():
-        # Cảnh thiên nhiên dùng kính sáng bán trong suốt; các lớp gờ vẫn nằm trong vùng nhận chuột của từng ô.
-        clear = bool(panel and panel.enabled and panel.shown and not panel.paused)
-        ink, glow = (panel.ink, panel.glow) if clear else (None, None)
-        light = True if clear else state["light"]
+        light = state["light"] if config["theme"] == "auto" else config["theme"] == "light"
         theme = THEMES[light]
         gp.GdipGraphicsClear(gfx, 0)
-        x, radius, pad = 0.0, height * 0.18, height * 0.24
-        cards = boxes(state["cpu"], light, state["mhz"], state["mem"])
-        for card_index, (columns, cell) in enumerate(zip(cards, widths)):
-            # Lớp dưới là cạnh dày của thẻ; lớp alpha 1 giữ cả mép trong vùng nhận chuột.
-            hit = rounded(x + 0.5, 0.5, cell - 1, height - 1, radius)
-            fill(hit, solid((0, 0, 0), 1))
-            fill(hit, gradient(0, 0, 0, height, (26, 42, 52, 35 if light else 70),
-                               (12, 22, 32, 115 if clear else 150)))
-            gp.GdipDeletePath(hit)
-            face_bottom = max(2.0, height * 0.075)
-            card = rounded(x + 1, 0.5, cell - 2, height - face_bottom - 1, radius)
-            if clear:
-                # Kính mờ nhiều lớp tạo mặt nổi nhưng vẫn để cảnh phía sau hiện qua.
-                fill(card, gradient(0, 0, 0, height, (255, 255, 255, 185), (214, 231, 237, 115)))
-            else:
-                fill(card, solid(state["bg"] or theme["bg"], 255 if state["bg"] else theme["bg_alpha"]))  # nền = màu taskbar
-                fill(card, gradient(0, 0, 0, height, (255, 255, 255, 48 if not light else 80),
-                                    (0, 0, 0, 32 if not light else 18)))
-            if clear:
-                pen = P()
-                gp.GdipCreatePen1(argb((255, 255, 255), 180), F(max(1.0, scale)), 2, ctypes.byref(pen))
-                gp.GdipDrawPath(gfx, pen, card)
-                gp.GdipDeletePen(pen)
-            else:
-                pen = P()
-                gp.GdipCreatePen1(argb(theme["border"], theme["border_alpha"]), F(max(1.0, scale * 1.2)), 2,
-                                  ctypes.byref(pen))
-                gp.GdipDrawPath(gfx, pen, card)  # viền
-                gp.GdipDeletePen(pen)
-            gp.GdipDeletePath(card)
-            # Vệt phản sáng ngắn nằm sát mép trên, tránh đè lên nhãn và số.
-            shine = P()
-            gp.GdipCreatePen1(argb((255, 255, 255), 135 if clear else 105 if not light else 165),
-                              F(max(1.0, scale * 0.7)), 2, ctypes.byref(shine))
-            gp.GdipDrawLine(gfx, shine, F(x + radius + 2), F(max(1.0, scale)),
-                            F(x + cell - radius - 2), F(max(1.0, scale)))
-            gp.GdipDeletePen(shine)
-            column_w = cell / len(columns)
-            for index, (title, value, rgb, fraction) in enumerate(columns):
-                left = x + index * column_w
-                if index and not clear:  # đường kẻ ngăn giữa hai cột
-                    divider = P()
-                    gp.GdipCreatePen1(argb(theme["border"], theme["border_alpha"] // 2), F(max(1.0, scale)), 2,
-                                      ctypes.byref(divider))
-                    gp.GdipDrawLine(gfx, divider, F(left), F(height * 0.16), F(left), F(height * 0.84))
-                    gp.GdipDeletePen(divider)
-                # Số cao ~0.72 em, tâm ở 0.54 → đỉnh số ≈ 0.38; tiêu đề đặt tâm ở trung điểm giữa đỉnh box (0) và đỉnh số.
-                label(title, title_font, ink or theme["title"], left, height * 0.01, column_w, height * 0.36, glow,
-                      font_size=height * 0.24, style=1, emboss=True)
-                values = [(value, rgb)]
-                if card_index == 0:
-                    values = cpu_values(value, rgb, state["watts"], state["celsius"], theme)
-                part_w = column_w / len(values)
-                for part, (text, color) in enumerate(values):
-                    if clear and color in (theme["grey"], theme["text"]):
-                        color = ink
-                    label(text, value_font, color, left + part * part_w, height * 0.34, part_w, height * 0.40, glow,
-                          font_size=height * 0.44, style=1, emboss=True)
-                bar_h, bar_y, bar_w = max(2.0, height * 0.09), height * 0.78, column_w - pad * 2
-                track = rounded(left + pad, bar_y, bar_w, bar_h, bar_h / 2)
-                # Rãnh lõm tối ở trên và sáng ở dưới làm thanh tải nổi rõ trên cả kính lẫn taskbar.
-                fill(track, gradient(0, bar_y, 0, bar_y + bar_h, (12, 24, 34, 100 if clear else 90),
-                                     (255, 255, 255, 145 if clear else 65)))
-                gp.GdipDeletePath(track)
-                if fraction is not None and fraction > 0:
-                    span = max(bar_h, bar_w * fraction)
-                    bar = rounded(left + pad, bar_y, span, bar_h, bar_h / 2)
-                    highlight = tuple(min(255, c + 65) for c in rgb)
-                    shadow = tuple(round(c * 0.72) for c in rgb)
-                    fill(bar, gradient(0, bar_y, 0, bar_y + bar_h, (*highlight, 255), (*shadow, 255)))
-                    gp.GdipDeletePath(bar)
-            x += cell + gap
-        blend = (ctypes.c_ubyte * 4)(0, 0, 255, 1)  # AC_SRC_OVER, alpha từng điểm ảnh
-        pos, size = (ctypes.c_long * 2)(*state["pos"]), (ctypes.c_long * 2)(width, height)
-        origin = (ctypes.c_long * 2)(0, 0)
-        u.UpdateLayeredWindow(hwnd, None, pos, size, memdc, origin, 0, blend, 2)  # ULW_ALPHA
+        expanded = state["expanded"]
+        width = px(DETAIL_WIDTH) if expanded else state["width"]
+        offset = px(DETAIL_HEIGHT + 8) if expanded else 0
+        if expanded:
+            draw_details(theme)
+        left, top = state["pos"]
+        dx = strip_offset(left, state.get("bar", (0,))[0], state["width"], width)
+        draw_strip(dx / scale, offset / scale, state["width"] / scale,
+                   height / scale, theme, state["compact"])
+        blend = (ctypes.c_ubyte * 4)(0, 0, 255, 1)
+        pos = (ctypes.c_long * 2)(left - dx, top - offset)
+        size, origin = (ctypes.c_long * 2)(width, height + offset), (ctypes.c_long * 2)(0, 0)
+        u.UpdateLayeredWindow(hwnd, None, pos, size, memdc, origin, 0, blend, 2)
+
 
     def place():
         bar = u.FindWindowW("Shell_TrayWnd", None)
@@ -545,14 +708,23 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
             right = t.left  # neo sát mép trái khay hệ thống
         state["bar_top"] = r.top
         state["bar"] = (r.left, r.top, r.right, r.bottom)
-        state["pos"] = (right - width - round(config["offsetX"] * scale),
+        tiles = None
+        if panel and panel.enabled and panel.shown and panel.rect == (r.left, r.top, r.right - r.left, r.bottom - r.top):
+            tiles = panel.tiles
+        anchor = right - r.left - round(config["offsetX"] * scale)
+        edge, compact = taskbar_slot(tiles, anchor, px(FULL_WIDTH), px(COMPACT_WIDTH), config["compact"])
+        state["compact"] = compact
+        state["width"] = px(COMPACT_WIDTH if compact else FULL_WIDTH)
+        state["pos"] = (r.left + edge - state["width"],
                         r.top + (r.bottom - r.top - height) // 2 + round(config["offsetY"] * scale))
 
     stop, wake = threading.Event(), threading.Event()
+    pending = deque(maxlen=1)
 
     def worker():
         """Luồng nền: lấy dữ liệu mỗi `intervalSeconds` giây rồi báo luồng giao diện vẽ lại."""
         counters = {}
+        previous = None
         try:
             for key, reader in (("mhz", ActualFrequency), ("watts", PackagePower), ("celsius", PackageTemperature)):
                 try:
@@ -562,15 +734,15 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
             while not stop.is_set():
                 started = time.monotonic()
                 times = system_cpu_times()  # CPU, RAM, GHz là của Windows
-                state["cpu"], state["times"] = cpu_busy(state["times"], times), times
-                state["mem"] = system_memory()
+                snapshot = {"cpu": cpu_busy(previous, times), "mem": system_memory(), "mhz": None,
+                            "watts": None, "celsius": None}
+                previous = times
                 for key, counter in counters.items():
                     try:
-                        state[key] = counter.sample()
+                        snapshot[key] = counter.sample()
                     except OSError:
-                        state[key] = None
-                if state["bg"] is None:  # chưa lấy được màu taskbar thì theo giao diện hệ thống
-                    state["light"] = system_is_light()
+                        pass
+                pending.append(snapshot)
                 u.PostMessageW(hwnd, 0x8001, 0, 0)  # WM_APP + 1
                 wake.wait(max(0.0, config["intervalSeconds"] - (time.monotonic() - started)))
                 wake.clear()
@@ -599,7 +771,7 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
     def refresh():
         place()
         # Lớp phủ cảnh che màu taskbar trên màn hình: lấy màu nền từ ảnh chụp riêng taskbar của nó.
-        state["bg"] = (panel.taskbar_color if panel else None) or sample_taskbar() or state["bg"]
+        state["bg"] = (panel.taskbar_color if panel and panel.shown else None) or sample_taskbar() or state["bg"]
         if state["bg"]:
             state["light"] = is_light(state["bg"])
         render()
@@ -609,6 +781,12 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
 
     def menu():
         pop = u.CreatePopupMenu()
+        u.AppendMenuW(pop, 0, 5, "Đóng chi tiết" if state["expanded"] else "Xem chi tiết")
+        u.AppendMenuW(pop, 8 if config["compact"] else 0, 6, "Thu gọn")
+        u.AppendMenuW(pop, 0x800, 0, None)
+        for i, (key, title) in enumerate(STYLES.items()):
+            u.AppendMenuW(pop, 8 if key == config["theme"] else 0, 7 + i, "Giao diện · " + title)
+        u.AppendMenuW(pop, 0x800, 0, None)
         u.AppendMenuW(pop, 0, 1, "Làm mới")
         if panel:
             if panel.enabled:
@@ -629,12 +807,37 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
         elif choice == 4:
             panel.toggle()
             refresh()
+        elif choice == 5:
+            toggle_details()
+        elif 6 <= choice <= 9:
+            if choice == 6:
+                config["compact"] = not config["compact"]
+            else:
+                config["theme"] = tuple(STYLES)[choice - 7]
+            if not save_style(config_path, config):
+                u.MessageBoxW(hwnd, "Không ghi được cấu hình. Lựa chọn chỉ áp dụng trong phiên này.", "X-DevQueu", 0x30)
+            refresh()
+
+    def toggle_details():
+        state["expanded"] = not state["expanded"]
+        if state["expanded"]:
+            u.SetTimer(hwnd, 17, 30000, None)
+        else:
+            u.KillTimer(hwnd, 17)
+        refresh()
 
     wndproc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
 
     def proc(handle, msg, wparam, lparam):
         if msg == 0x8001:  # có dữ liệu mới từ luồng nền
+            if pending:
+                sample = pending.pop()
+                state.update(sample)
+                history.append(sample_row(**sample))
             refresh()
+            return 0
+        if msg == 0x0202 or (msg == 0x0113 and wparam == 17 and state["expanded"]):
+            toggle_details()
             return 0
         if msg == 0x0205:  # WM_RBUTTONUP
             menu()
@@ -653,10 +856,11 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
 
     inst = k.GetModuleHandleW(None)
     u.LoadCursorW.restype = w.HANDLE
-    cursor = u.LoadCursorW(None, ctypes.cast(32512, w.LPCWSTR))  # IDC_ARROW
+    cursor = u.LoadCursorW(None, ctypes.cast(32649, w.LPCWSTR))  # IDC_HAND
     u.RegisterClassW(ctypes.byref(WndClass(0, callback, 0, 0, inst, None, cursor, None, None, "DevqWidget")))
     ex_style = 0x00000080 | 0x00000008 | 0x08000000 | 0x00080000  # TOOLWINDOW|TOPMOST|NOACTIVATE|LAYERED
-    hwnd = u.CreateWindowExW(ex_style, "DevqWidget", "devq", 0x80000000, 0, 0, width, height, None, None, inst, None)
+    hwnd = u.CreateWindowExW(ex_style, "DevqWidget", "devq", 0x80000000, 0, 0, state["width"], height,
+                             None, None, inst, None)
     if not hwnd:
         return 1
     panel = None
@@ -665,6 +869,7 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
             nature = load_nature()
             panel = nature.Panel(config, scale, hwnd) if nature else None
         except Exception:
+            logging.getLogger(__name__).debug("Không thể khởi tạo cảnh thiên nhiên", exc_info=True)
             panel = None
     refresh()
     threading.Thread(target=worker, daemon=True).start()
@@ -676,8 +881,15 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
     wake.set()
     if panel:
         panel.close()
+    for font in fonts.values():
+        gp.GdipDeleteFont(font)
+    gp.GdipDeleteFontFamily(family)
+    gp.GdipDeleteStringFormat(fmt)
     gp.GdipDeleteGraphics(gfx)
     gp.GdipDisposeImage(bitmap)
+    g.SelectObject(memdc, old_dib)
+    g.DeleteObject(dib)
+    g.DeleteDC(memdc)
     gp.GdiplusShutdown(token.value)
     return 0
 
@@ -840,7 +1052,9 @@ def cli(argv: list[str], *, windows: bool | None = None, registry=None, dest: Pa
         return forwarder(argv)
     dest, pythonw = dest or default_dest(), pythonw or pythonw_path()
     if args.action == "run":
-        return (runner or run)(load_config(args.config or Path(__file__).with_name("config.json")))
+        config_path = args.config or Path(__file__).with_name("config.json")
+        config = load_config(config_path)
+        return runner(config) if runner else run(config, config_path)
     if args.action == "install":
         stopped = stop()  # đóng bản cũ để ghi đè được file
         if stopped:

@@ -4,16 +4,13 @@ Một module duy nhất, `devqueue/widget.py`, chỉ dùng thư viện chuẩn (
 
 ## Giao diện
 
-- Hai ô chữ nhật bo góc nhỏ, có viền, cao 32 px (theo DPI), luôn nổi trên cùng, không chiếm focus. Chuột phải mở menu **Làm mới / Đổi cảnh / Bật-tắt cảnh / Thoát**.
-- Khi cảnh thiên nhiên đang phủ taskbar, hai ô là kính bán trong suốt với viền sáng và chuyển sắc tạo chiều sâu; cảnh vẫn hiện xuyên qua. Nhãn và giá trị chưa có dữ liệu dùng màu nền taskbar (`Panel.ink`); số liệu có màu theo mức tải, kèm quầng sáng và bóng tạo độ nổi. Tắt cảnh (hay khi toàn màn hình) thì ô trở lại nền màu taskbar có viền.
-- Vẽ bằng GDI+ trên cửa sổ trong suốt từng điểm ảnh, khai báo DPI từng màn hình nên chữ và cạnh sắc nét. Tiêu đề, số và thanh trong mọi cột đều căn giữa.
-- Ô có góc bo mềm, cạnh nổi và vệt sáng; nhãn CPU/RAM và số liệu in đậm có bóng. Chữ tự thu để không tràn khỏi ô. Thanh tải có đầu tròn và chuyển sắc; mức 0% để trống hoàn toàn.
-- Nền ô lấy mẫu màu taskbar thật ở mép trên taskbar, bên trái widget (không trúng biểu tượng ứng dụng); sáng/tối suy ra từ độ sáng của màu đó (dự phòng: giao diện hệ thống).
-- Widget tự neo sát mép trái khay (`TrayNotifyWnd`); `offsetX` là khoảng hở thêm.
-- Ô **CPU** và **RAM** theo dõi **Windows**, không phải WSL: CPU % toàn máy (`GetSystemTimes`), tiêu đề kèm xung nhịp tổng hợp của Windows theo PDH `Actual Frequency` (GHz với hai số thập phân, trung bình trong khoảng lấy mẫu). Nếu không có `_Total`, dùng trung bình các bộ xử lý hợp lệ; nếu không có dữ liệu thì không hiện GHz. RAM đã dùng/tổng G làm tròn số nguyên (`GlobalMemoryStatusEx`). Chữ số và thanh tải cùng màu: xanh lá đến 70%, vàng trên 70% đến 80%, cam 🟠 (`#FF8C00`) trên 80% đến 90%, đỏ trên 90%.
-
-- Ô **CPU** hiển thị GHz ở tiêu đề. Hàng dưới gồm mức tải, công suất gói CPU màu xanh dương và nhiệt độ. Nhiệt độ chuyển cam từ 80°C và đỏ từ 90°C theo giá trị hiển thị. Thanh bên dưới chỉ biểu thị mức tải CPU. Widget chỉ đọc số liệu, không điều chỉnh điện, xung hay quạt.
-- Công suất lấy từ PDH `Energy Meter`, bộ đếm `Power` của `RAPL_Package0_PKG`, đổi mW sang W. Nhiệt độ lấy từ `EsifDeviceInformation` của Intel, kênh PCI kết thúc bằng `_0` trả về °C trên máy hỗ trợ. Thiếu dữ liệu nào thì ẩn riêng số đó. Các truy vấn chạy trong luồng nền bằng thư viện chuẩn của Python trên Windows.
+- Thanh bo góc nền chuyển sắc vẽ bằng GDI+ trên cửa sổ trong suốt, chiều cao mặc định 32 px trước khi nhân với tỉ lệ DPI. Chữ tự thu theo khoảng trống. Giao diện mặc định theo màu nền taskbar, dự phòng theo thiết lập hệ thống.
+- Widget neo bên trái khay hệ thống. Khi lớp cảnh đã đo được các cụm biểu tượng, widget tìm chỗ trống gần khay và tự thu từ 232 xuống 164 px nếu cần. Nếu mọi khoảng đều quá hẹp hoặc không đo được, widget có thể che biểu tượng. Dùng `offsetX` để chỉnh vị trí.
+- **Nhấp trái** để mở hoặc đóng bảng hiệu năng. Bảng tự đóng sau 30 giây. Mỗi hàng hiển thị lịch sử, hiện tại, trung bình và đỉnh của tối đa 60 mẫu trong bộ nhớ. Khoảng trống biểu thị dữ liệu thiếu, được bỏ qua khi tính trung bình và đỉnh. Dấu gạch ngang biểu thị giá trị chưa có.
+- **Nhấp phải** để xem chi tiết, thu gọn, chọn giao diện theo Windows, đêm hoặc ban ngày, làm mới, đổi cảnh, bật/tắt cảnh hoặc thoát. Thay đổi giao diện và thu gọn chỉ ghi hai khóa tương ứng vào `config.json`. Nếu không ghi được, widget báo và vẫn áp dụng trong phiên hiện tại.
+- **CPU** hiển thị tải toàn máy Windows từ `GetSystemTimes` và xung nhịp tổng hợp từ PDH `Actual Frequency`, đơn vị GHz. Nếu thiếu `_Total`, widget lấy trung bình các bộ xử lý có số liệu hợp lệ. Biểu đồ nhỏ dùng 30 mẫu tải gần nhất và đổi màu vàng trên 70%, cam trên 80%, đỏ trên 90%.
+- **Công suất và nhiệt độ** nằm ở hai hàng giữa. Biểu tượng tia chớp chỉ công suất gói CPU từ PDH `Energy Meter`, bộ đếm `Power` của `RAPL_Package0_PKG` đổi mW sang W. Nhiệt kế dùng kênh PCI có đuôi `_0` trong `EsifDeviceInformation` trên máy Intel hỗ trợ. Số đo chuyển cam từ 80°C và đỏ từ 90°C theo số hiển thị. Widget chỉ đọc số liệu, không chỉnh giới hạn điện, xung hoặc quạt.
+- **RAM** hiển thị dung lượng dùng/tổng của Windows từ `GlobalMemoryStatusEx`, làm tròn theo GiB. Thanh mức dùng chuyển cam trên 80%, đỏ trên 90%. Chế độ thu gọn giữ số liệu chính và ẩn biểu đồ nhỏ, phần trăm RAM và thanh mức dùng.
 
 ## Cảnh thiên nhiên
 
@@ -66,7 +63,7 @@ Cả taskbar thành một cảnh thiên nhiên tràn viền: cá bơi, chim bay,
 
 - Mọi số liệu lấy ở luồng nền mỗi `intervalSeconds` giây (mặc định 1) để giao diện không bị giật; widget không gọi WSL.
 - Chỉ một bản widget chạy mỗi phiên đăng nhập (khoá `Local\DevqWidget`); bản thứ hai tự thoát.
-- Cấu hình tuỳ chọn `config.json` cạnh file widget: `intervalSeconds`, `size` (24–44), `offsetX`, `offsetY`, `nature` (bật cảnh thiên nhiên, mặc định `true`), `natureMinutes` (1–120, mặc định 5), `natureFps` (5–60, mặc định 20). Thiếu file thì dùng mặc định.
+- Cấu hình tuỳ chọn `config.json` cạnh file widget: `intervalSeconds`, `size` (24–44), `theme` (`auto`, `dark` hoặc `light`), `compact` (mặc định `false`), `offsetX`, `offsetY`, `nature` (bật cảnh thiên nhiên, mặc định `true`), `natureMinutes` (1–120, mặc định 5), `natureFps` (5–60, mặc định 20). Thiếu file thì dùng mặc định.
 
 ## Cài đặt
 
@@ -76,10 +73,8 @@ Từ WSL, lệnh được chuyển cho `python.exe` của Windows (qua `wslpath 
 
 ## Kiểm thử
 
-- `tests/test_widget.py`: màu, GHz, CPU/RAM, cấu hình và nạp module cảnh.
+- `tests/test_widget.py`: màu, GHz, W, °C, CPU/RAM, thống kê, đồ thị, vị trí, cấu hình và nạp module cảnh.
 - `tests/test_widget_nature.py`: lịch đổi cảnh, đo chỗ trống taskbar, hình học (Bézier, dải, động học chân), mô phỏng 60 giây mọi cảnh vẽ vào `Recorder` (lưu/khôi phục cân bằng, màu hợp lệ, khoá ảnh đệm băm được), hành vi từng loài, mọi loài thú × mọi dáng đi, mọi loài chim, và tách biểu tượng trên ảnh chụp tổng hợp (khoét lõi, mép mờ, bỏ ô sáng, chữ trắng thành xanh có quầng).
 - `tests/test_widget_install.py`: cài/gỡ, lối vào `python -m devqueue` và chuyển lệnh sang Windows.
 - `tests/test_nature_windows.py`: trên Windows, dùng GDI+ kiểm lỗ khoét và màu biểu tượng vẽ lại qua cả sáu chuyển cảnh ở hai kích thước; kiểm thứ tự biểu tượng với con vật gần và xa bằng cảnh tổng hợp.
 - Độ phủ nhánh 100% của gói `devqueue` vẫn giữ; phần cần Windows thật (cửa sổ GDI+, registry, `ctypes`) đánh dấu `# pragma: no cover` và chỉ kiểm bằng tay.
-
-Chưa có: tooltip, sparkline.
