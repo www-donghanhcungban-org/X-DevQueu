@@ -2,7 +2,9 @@
 from pathlib import Path
 
 
-class Lake:  # pragma: no cover - OpenGL trên Windows
+class Renderer:  # pragma: no cover - OpenGL trên Windows
+    """Bộ đệm ngoài màn hình dùng chung cho hồ và các cảnh ảnh chụp."""
+
     def __init__(self, width, height, light=0):
         import ctypes as c
         from ctypes import wintypes as w
@@ -55,21 +57,12 @@ class Lake:  # pragma: no cover - OpenGL trên Windows
             gl.glGetString.restype = S
             gl.glReadPixels.argtypes = [I, I, I, I, U, U, P]
             self.device = gl.glGetString(0x1F01).decode(errors="replace")
-            self.code = Path(__file__).with_name("lake.glsl").read_bytes()
+            self.code = Path(__file__).with_name(self.fragment).read_bytes()
             self.vertex = self.shader(0x8B31, b"#version 330 compatibility\nvoid main(){gl_Position=gl_Vertex;}")
             self.fbo = U()
             self.GenFramebuffers(1, c.byref(self.fbo))
             self.BindFramebuffer(0x8D40, self.fbo)
-            self.field = self.texture(2048, 2048, True)
-            self.scenery = self.texture(width, height)
-            self.frame = self.texture(width, height)
-            self.program("FIELD")
-            self.draw(self.field, 2048, 2048)
-            self.program("TERRAIN")
-            self.sampler(b"terrain", 0, self.field)
-            self.draw(self.scenery, width, height, tiled=True)
-            self.program("WATER")
-            self.sampler(b"lake", 0, self.scenery)
+            self.setup(width, height)
             self.seconds = self.GetUniformLocation(self.active, b"time")
         except Exception:
             self.close()
@@ -134,10 +127,7 @@ class Lake:  # pragma: no cover - OpenGL trên Windows
         if gl.glGetError():
             raise OSError("Lỗi dựng cảnh OpenGL")
 
-    def render(self, seconds, pixels, light=None):
-        if light is not None and light != self.light:
-            self.light = light
-            self.Uniform1i(self.GetUniformLocation(self.active, b"season"), light)
+    def present(self, seconds, pixels):
         self.Uniform1f(self.seconds, seconds)
         self.draw(self.frame, self.width, self.height)
         self.gl.glReadPixels(0, 0, self.width, self.height, 0x80E1, 0x1401, pixels)
@@ -155,3 +145,25 @@ class Lake:  # pragma: no cover - OpenGL trên Windows
         if self.window:
             self.u.DestroyWindow(self.window)
             self.window = None
+
+
+class Lake(Renderer):  # pragma: no cover - OpenGL trên Windows
+    fragment = "lake.glsl"
+
+    def setup(self, width, height):
+        self.field = self.texture(2048, 2048, True)
+        self.scenery = self.texture(width, height)
+        self.frame = self.texture(width, height)
+        self.program("FIELD")
+        self.draw(self.field, 2048, 2048)
+        self.program("TERRAIN")
+        self.sampler(b"terrain", 0, self.field)
+        self.draw(self.scenery, width, height, tiled=True)
+        self.program("WATER")
+        self.sampler(b"lake", 0, self.scenery)
+
+    def render(self, seconds, pixels, light=None):
+        if light is not None and light != self.light:
+            self.light = light
+            self.Uniform1i(self.GetUniformLocation(self.active, b"season"), light)
+        self.present(seconds, pixels)

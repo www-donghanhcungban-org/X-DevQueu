@@ -30,7 +30,7 @@ from pathlib import Path
 
 LANDSCAPE = {"nature": True, "natureScene": "auto", "natureOffset": 0, "natureMinutes": 5, "natureFps": 20,
              "natureDesktop": False, "desktopStill": False, "natureStill": False, "natureOpacity": 100,
-             "iconsFront": True}
+             "iconsFront": True, "natureEpoch": 0, "naturePlaylist": ""}
 DEFAULTS = {"intervalSeconds": 1, "size": 32, "offsetX": 0, "offsetY": 0, "theme": "auto", "compact": False,
             "autoPower": False, "systemTray": True, **LANDSCAPE}
 PANEL_HEIGHT = 518
@@ -299,7 +299,8 @@ def plot_runs(values, capacity, limit):
 
 NATURE_FILE = "widget_nature.py"
 TRAY_FILE = "widget_tray.py"
-SCENE_FILES = (NATURE_FILE, TRAY_FILE, "widget_desktop.py", "widget_lake.py", "lake.glsl", "scenes.png")
+SCENE_FILES = (NATURE_FILE, TRAY_FILE, "widget_desktop.py", "widget_lake.py", "lake.glsl", "scenes.png",
+               "widget_vistas.py", "widget_fauna.py", "vistas.glsl", "wildlife.glsl", "Vistas.cs", "Vistas.ico")
 
 
 def scene_options(config):
@@ -316,10 +317,11 @@ def scene_options(config):
         active = values.index(current) if current in values else None
         changes = [{key: value} for value in values]
         if key == "natureMinutes":
-            if config["natureScene"] != "auto":
+            if config["natureScene"] not in ("auto", "cinema"):
                 active = None
             for change in changes:
-                change.update(natureScene="auto", natureOffset=0)
+                change.update(natureScene="cinema" if config["natureScene"] == "cinema" else "auto",
+                              natureOffset=0, natureEpoch=0)
         yield title, labels, active, changes
 
 
@@ -686,6 +688,8 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
     hits = []
     clicks = ClickTracker()
     gallery = P()
+    posters = {}
+    last_config = None
     history = deque(maxlen=HISTORY)
     state = {"cpu": None, "mem": None, "pos": (0, 0), "view": "close", "hover": None, "metric": 0,
              "power": device.read(), "notice": "", "error": "", "tracking": False, "previous": None,
@@ -974,7 +978,18 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         if not gallery:
             gp.GdipLoadImageFromFile(str(Path(__file__).with_name("scenes.png")), ctypes.byref(gallery))
         capsule(x, y, wd, ht, radius, (21, 42, 65))
-        if not gallery:
+        is_photo = i >= len(nature.CLASSICS) if nature else False
+        if is_photo and i not in posters:
+            if len(posters) >= 12:
+                old = posters.pop(next(iter(posters)))
+                if old:
+                    gp.GdipDisposeImage(old)
+            key = tuple(nature.GALLERY)[i]
+            path = Path(__file__).with_name("vistas") / (key+".small.jpg")
+            posters[i] = P()
+            gp.GdipLoadImageFromFile(str(path), ctypes.byref(posters[i]))
+        image = posters[i] if is_photo else gallery
+        if not image:
             return
         saved = UI()
         gp.GdipSaveGraphics(gfx, ctypes.byref(saved))
@@ -984,8 +999,12 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         gp.GdipSetInterpolationMode(gfx, 7)
         sh = min(124, round(286*ht/wd))
         sw = min(286, round(124*wd/ht))
-        gp.GdipDrawImageRectRectI(gfx, gallery, round(x*scale), round(y*scale), px(wd), px(ht),
-                                  i%3*288+(288-sw)//2, i//3*126+(1 if wd>300 else (126-sh)//2),
+        left, top = i%3*288+(288-sw)//2, i//3*126+(1 if wd>300 else (126-sh)//2)
+        if is_photo:
+            sw, sh = 720, round(720*ht/wd)
+            left, top = 0, (450-sh)//2
+        gp.GdipDrawImageRectRectI(gfx, image, round(x*scale), round(y*scale), px(wd), px(ht),
+                                  left, top,
                                   sw, sh, 2, None, None, None)
         gp.GdipRestoreGraphics(gfx, saved)
 
@@ -1007,7 +1026,7 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         glyph("land", 21, 21, 16, mint)
         text("X-DEVQUEU", 41, 28, 118, 10.5, white)
         title = nature.GALLERY[active] if panel else "Điều khiển"
-        text(title, 17, 64, 158, 22, white)
+        text(title, 17, 64, 158, min(22, 260/len(title)), white)
         if panel:
             dot(191, 66, 12, white, 82 if hot("next") else 41)
             path([(189, 62), (193, 66), (189, 70)], white, 1.6)
@@ -1074,6 +1093,7 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         toggle(316, 289, config["autoPower"], "autoPower", theme)
         hits.append((14, 265, 348, 48, "autoPower"))
         text("Giao diện", 13, 333, 143, 13.5, main)
+        studio_link(200, 333, theme)
         for i, (style, title) in enumerate(STYLES.items()):
             x = 14 + i*118
             action = "style:" + style
@@ -1151,17 +1171,44 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
             hits.append((14, y-17, 348, 35, action))
         text("Chọn một chỉ số để xem biểu đồ", 16, 495, 344, 10.7, sub, 1, False)
 
+    def studio_link(x, y, theme):
+        capsule(x, y-12, 161, 25, 8, theme["cpu"], 56 if hot("studio") else 28)
+        glyph("land", x+10, y-7, 15, theme["cpu"])
+        text("Mở thư viện 4K  ↗", x+30, y, 124, 11.6, theme["cpu"], 1)
+        hits.append((x, y-12, 161, 25, "studio"))
+
     def draw_gallery(theme):
         main, sub, accent = theme["text"], theme["title"], theme["cpu"]
         active = nature.scene_choice(config, time.time())[0]
         white = (255, 255, 255)
-        for i, (name, title) in enumerate(nature.GALLERY.items()):
+        photos = tuple(nature.VISTAS)
+        pages = (len(photos)+7)//8
+        page = state.get("catalog_page", 0)
+        if pages:
+            capsule(224, 51, 130, 28, 10, (6, 17, 33), 178)
+            for x, sign, action in ((243, -1, "page-back"), (336, 1, "page-next")):
+                if hot(action):
+                    dot(x, 65, 11, white, 47)
+                path([(x-sign*2, 61), (x+sign*2, 65), (x-sign*2, 69)], white, 1.4)
+                hits.append((x-18, 50, 36, 30, action))
+            label = "Cổ điển" if page == pages else f"4K  {page+1}/{pages}"
+            text(label, 259, 64, 61, 11, white, 1)
+        if page < pages:
+            names = photos[page*8:page*8+8]
+            wash(251, 276, 110, 54, 9, (*accent, 54), (*accent, 30))
+            glyph("land", 297, 283, 18, accent)
+            text("Xem tất cả  ↗", 253, 316, 106, 11, accent, 1)
+            hits.append((251, 276, 110, 54, "studio"))
+        else:
+            names = nature.CLASSICS
+        for i, name in enumerate(names):
+            title = nature.GALLERY[name]
             x, y = 15 + i%3*118, 152 + i//3*62
             chosen = name == active
             action = {"natureScene": name}
-            picture(i, x, y, 110, 54, 9)
+            picture(tuple(nature.GALLERY).index(name), x, y, 110, 54, 9)
             wash(x, y, 110, 54, 9, (6, 14, 28, 0), (3, 11, 26, 229))
-            text(title, x+4, y+41, 102, 11, white, 1)
+            text(title, x+4, y+41, 102, min(11, 174/len(title)), white, 1)
             if chosen or hot(action):
                 outline(x-.8, y-.8, 111.6, 55.6, 10, accent, 255 if chosen else 147, 1.65)
             if chosen:
@@ -1182,16 +1229,15 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         toggle(15, 497, config["iconsFront"], action, theme)
         text("Ưu tiên biểu tượng", 53, 496, 146, 10.8, main)
         hits.append((11, 484, 188, 26, action))
-        label = {"error": "Lỗi desktop", "starting": "Đang tải", "waiting": "Chờ Explorer",
-                 "covered": "Tạm dừng nền", "off": "Desktop tắt", "still": "Nền tĩnh"}.get(desktop.status)
-        if panel.failed:
-            label = "Lỗi GPU taskbar"
-        if not label and panel.config["natureFps"] < config["natureFps"]:
-            label = "Tiết kiệm · 6 fps"
-        label = label or ("Đồng bộ" if config["nature"] and not config["natureStill"] else "Nền động")
-        ink = theme["red"] if label.startswith("Lỗi") else accent
-        dot(252, 497, 2.7, ink)
-        text(label, 259, 496, 102, 10.5, ink, 2)
+        if page < pages and not panel.failed and desktop.status != "error":
+            action = "classics"
+            capsule(208, 484, 151, 25, 8, accent, 47 if hot(action) else 23)
+            text("Bộ cảnh cổ điển", 209, 496, 149, 11, accent, 1)
+            hits.append((208, 484, 151, 25, action))
+        elif panel.failed or desktop.status == "error":
+            text("Lỗi GPU taskbar" if panel.failed else "Lỗi desktop", 200, 496, 159, 11, theme["red"], 2)
+        else:
+            studio_link(200, 496, theme)
 
     def draw_controls(x, y, ht, theme, language):
         cy, rule = y+ht/2, theme["rule"]
@@ -1503,6 +1549,15 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
             apply_power(wanted, False)
 
     def refresh():
+        nonlocal last_config
+        try:
+            stamp = config_path.stat().st_mtime_ns
+            if stamp != last_config:
+                saved = load_config(config_path)
+                config.update({key: saved[key] for key in LANDSCAPE})
+                last_config = stamp
+        except OSError:
+            pass
         sync_power()
         runtime = scene_runtime(config, state["power"])
         current = {key: runtime[key] for key in LANDSCAPE}
@@ -1558,9 +1613,22 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         if state["view"] != "close":
             u.SetTimer(hwnd, 17, 30000 if state["view"] == "details" else 90000, None)
         if isinstance(action, dict):
+            if "natureMinutes" in action:
+                action = dict(action, natureEpoch=int(time.time()))
+                if config["natureScene"] in nature.VISTAS:
+                    action.update(natureScene="cinema", naturePlaylist="")
             update_settings(action)
         elif action in ("menu", "details", "gallery", "close"):
+            if action == "gallery":
+                photos = tuple(nature.VISTAS)
+                active = nature.scene_choice(config, time.time())[0]
+                state["catalog_page"] = photos.index(active)//8 if active in photos else 0
             show_view(action)
+        elif action in ("page-next", "page-back", "classics"):
+            pages = (len(nature.VISTAS)+7)//8
+            delta = 1 if action == "page-next" else -1
+            state["catalog_page"] = pages if action == "classics" else (state.get("catalog_page", 0)+delta) % (pages+1)
+            render()
         elif action.startswith(("mode:", "switch:")):
             apply_power(action.split(":")[1], action.startswith("switch:"))
             if state["view"] in ("details", "gallery"):
@@ -1582,9 +1650,15 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         elif action.startswith("toggle:"):
             key = action.split(":")[1]
             update_settings({key: not config[key]})
+        elif action == "studio":
+            show_view("close")
+            try:
+                subprocess.Popen([str(Path(__file__).with_name("X-DevQueu.exe"))])
+            except OSError:
+                u.MessageBoxW(hwnd, "Không mở được thư viện 4K. Hãy cài lại ứng dụng.", "X-DevQueu", 0x30)
         elif action == "next":
-            if config["natureScene"] == "auto":
-                update_settings({"natureOffset": (config["natureOffset"] + 1) % len(nature.GALLERY)})
+            if config["natureScene"] in ("auto", "cinema"):
+                update_settings({"natureOffset": (config["natureOffset"] + 1) % len(nature.rotation(config))})
             else:
                 names = tuple(nature.GALLERY)
                 index = names.index(nature.scene_choice(config, time.time())[0])
@@ -1726,6 +1800,9 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
     desktop.close()
     if gallery:
         gp.GdipDisposeImage(gallery)
+    for poster in posters.values():
+        if poster:
+            gp.GdipDisposeImage(poster)
     if panel:
         panel.close()
     for font in fonts.values():
@@ -1827,6 +1904,22 @@ def start(dest: Path, pythonw: str) -> None:  # pragma: no cover - chỉ có tr�
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def build_studio(dest, pythonw):  # pragma: no cover - WPF chỉ có trên Windows
+    framework = Path(os.environ["WINDIR"]) / "Microsoft.NET" / "Framework64" / "v4.0.30319"
+    refs = ["System", "System.Core", "System.Xaml", "System.Web.Extensions", "Microsoft.CSharp"]
+    refs.extend("WPF/" + name for name in ("PresentationCore", "PresentationFramework", "WindowsBase"))
+    app = dest / "X-DevQueu.exe"
+    build = dest / "Vistas.build.exe"
+    subprocess.run([str(framework / "csc.exe"), "/nologo", "/target:winexe", "/optimize+", "/codepage:65001",
+                    "/out:" + str(build), "/win32icon:" + str(dest / "Vistas.ico"),
+                    *["/r:" + str(framework / (ref+".dll")) for ref in refs], str(dest / "Vistas.cs")],
+                   check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    build.replace(app)
+    (dest / "pythonw.txt").write_text(pythonw, encoding="utf-8")
+    subprocess.run([str(app), "--link"], check=True)
+
+
+
 def install(dest: Path, registry, pythonw: str, source: Path | None = None, reset_config: bool = False) -> str:
     """Chép chính file này sang `dest`, tạo config.json mặc định nếu chưa có, rồi bật tự khởi động."""
     source = (source or Path(__file__)).resolve()
@@ -1838,6 +1931,9 @@ def install(dest: Path, registry, pythonw: str, source: Path | None = None, rese
         extra, target = source.with_name(filename), dest / filename
         if extra.is_file() and (not target.exists() or not extra.samefile(target)):
             shutil.copyfile(extra, target)
+    assets = source.with_name("vistas")
+    if assets.is_dir() and assets.resolve() != (dest / "vistas").resolve():
+        shutil.copytree(assets, dest / "vistas", dirs_exist_ok=True)
     config = dest / "config.json"
     if reset_config or not config.exists():
         config.write_text(json.dumps(DEFAULTS, indent=2) + "\n", encoding="utf-8")
@@ -1916,6 +2012,11 @@ def cli(argv: list[str], *, windows: bool | None = None, registry=None, dest: Pa
         if stopped:
             wait()
         command = install(dest, registry, pythonw, reset_config=args.reset_config)
+        if sys.platform == "win32" and isinstance(registry, WinRegistry):  # pragma: no cover - Windows
+            try:
+                build_studio(dest, pythonw)
+            except (OSError, subprocess.CalledProcessError) as error:
+                print(f"Lỗi cài thư viện 4K: {error}", file=sys.stderr)
         print(f"Đã cài vào {dest}\nTự khởi động: {command}")
         if args.start or stopped:
             launch(dest, pythonw)
@@ -1923,6 +2024,10 @@ def cli(argv: list[str], *, windows: bool | None = None, registry=None, dest: Pa
     elif args.action == "uninstall":
         if stop():
             wait()
+        if sys.platform == "win32" and isinstance(registry, WinRegistry):  # pragma: no cover - Windows
+            app = dest / "X-DevQueu.exe"
+            if app.is_file():
+                subprocess.run([str(app), "--unlink"], check=True)
         removed_key, removed_dir = uninstall(dest, registry, args.purge)
         print(f"Khoá tự khởi động: {'đã xoá' if removed_key else 'không có'}; "
               f"thư mục cài: {'đã xoá' if removed_dir else 'giữ nguyên'}")

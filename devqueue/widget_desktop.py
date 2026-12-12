@@ -209,15 +209,24 @@ class Wallpaper:  # pragma: no cover - Explorer và GDI+ trên Windows
             self.status("still" if config["desktopStill"] else "covered")
             self.last = now
             return .42
-        if name in n.LAKES:
+        photo = name in n.VISTAS
+        if photo or name in n.LAKES:
+            if self.lake and self.is_photo != photo:
+                self.lake.close()
+                self.lake = None
             if self.stage:
                 self.stage.close()
                 self.surface.close()
                 self.surface = self.stage = None
             if not self.lake:
                 from widget_lake import Lake
-                self.lake = Lake(*self.rect)
-            self.lake.render(now, self.pixels, n.LAKES.index(name))
+                from widget_vistas import Vista
+                self.is_photo = photo
+                self.lake = Vista(self.gp, *self.rect) if photo else Lake(*self.rect)
+            if photo:
+                self.lake.render(now, self.pixels, name, not config["desktopStill"])
+            else:
+                self.lake.render(now, self.pixels, n.LAKES.index(name))
         else:
             if self.lake:
                 self.lake.close()

@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/www-donghanhcungban-org/X-DevQueu/actions/workflows/tests.yml/badge.svg)](https://github.com/www-donghanhcungban-org/X-DevQueu/actions/workflows/tests.yml)
 
-Repo này chỉ còn widget taskbar Windows 11: thanh **CPU** (%, GHz, W và °C khi máy hỗ trợ) và **RAM** của Windows, cùng cảnh thiên nhiên cho taskbar và desktop. Daemon, hàng đợi `devq`, shim, hook, dashboard và ô hàng đợi RUN | WAIT | OUT đã được gỡ; widget không còn gọi WSL.
+X-DevQueu cho Windows 11 cung cấp thư viện phong cảnh 4K và thanh tác vụ có các chỉ số **CPU** (%, GHz, W và °C khi máy hỗ trợ) và **RAM** của Windows, cùng cảnh thiên nhiên cho taskbar và desktop. Daemon, hàng đợi `devq`, shim, hook, dashboard và ô hàng đợi RUN | WAIT | OUT đã được gỡ; widget không còn gọi WSL.
 
 ## Dùng
 
@@ -26,14 +26,15 @@ Chạy lại `install` để cập nhật; `config.json` đã chỉnh được g
 
 ### Cảnh nền và Desktop
 
-Nhấp phải widget và chọn thẻ **Cảnh nền**. Nhấn mũi tên ở ảnh đầu bảng để chuyển nhanh sang cảnh tiếp theo.
+Mở **X-DevQueu - Vistas 4K** từ Start hoặc nhấp phải thanh CPU/RAM và chọn **Mở thư viện 4K**. Trình cài dùng WPF và trình biên dịch .NET Framework 4 của Windows 64 bit. Đóng thư viện trước khi cập nhật.
 
-- Chọn một trong chín ảnh để ghim cảnh. Ba ảnh đầu dùng cùng địa hình hồ núi 3D với ba kiểu ánh sáng. Các ảnh còn lại là sáu cảnh thiên nhiên minh họa. Chọn 1, 5 hoặc 15 phút để tự luân phiên cả chín.
-- Chọn **Tắt**, **Tĩnh** hoặc **Động** riêng cho taskbar và desktop. Hai lớp dùng chung cảnh. Tắt Desktop sẽ làm hiện lại hình nền Windows. Bản cài mới để Desktop tắt cho đến khi bạn bật.
-- **Độ phủ taskbar** điều chỉnh độ đậm của cảnh. **Ưu tiên biểu tượng** giữ biểu tượng ở trước hoạt cảnh. Chọn **Tiết kiệm** để giảm tốc độ vẽ hoặc **Cân bằng** để giữ chuyển động vừa phải.
-- Hồ 3D cần driver OpenGL 3.3 tương thích. Nếu không dùng được lớp nền của Explorer, widget báo trạng thái ở góc bảng cảnh.
+- 48 ảnh gốc đủ lớn để cắt thành 3840 × 2400. Tìm kiếm có hoặc không có dấu. Bấm trái tim để lưu vào **Yêu thích**. **Xem động** dựng thử ở 2560 × 1600 mà vẫn giữ nền hiện tại.
+- **Ghim cảnh** giữ một cảnh. **Luân phiên** dùng nhóm cảnh hiện ra sau khi lọc, bắt đầu từ cảnh đang chọn. Mở **Tất cả** và chọn **Mỗi 5 phút** để chạy trọn bộ 4K trong bốn giờ. Đổi bộ lọc sau đó không thay đổi danh sách đang chạy cho đến khi bạn áp dụng lại.
+- Trong **Cảnh nền** trên taskbar, duyệt sáu trang ảnh hoặc dùng **Bộ cảnh cổ điển** cho ba cảnh hồ OpenGL và sáu cảnh minh họa. Bấm mũi tên cạnh tên cảnh để chuyển nhanh.
+- Chọn **Tắt**, **Tĩnh** hoặc **Động** cho từng lớp. Taskbar và desktop dùng chung lịch. Tắt Desktop để hiện lại hình nền Windows. Bản cài mới mặc định tắt Desktop.
+- Độ phủ taskbar điều chỉnh độ đậm. Ưu tiên biểu tượng giữ biểu tượng ở phía trước. Trên máy có OpenGL 3.3, các hiệu ứng và mô hình 3D chạy trực tiếp trên ảnh chụp. Một số cảnh có động vật trong ảnh đứng yên. Khi thiếu OpenGL, bộ 4K dùng ảnh tĩnh.
 
-Xem [cách đọc số liệu và các giới hạn](docs/specs/taskbar-widget.md).
+[Nguồn ảnh và giấy phép](devqueue/vistas/CREDITS.md) · Xem [cách đọc số liệu và các giới hạn](docs/specs/taskbar-widget.md).
 
 ## Phát triển
 

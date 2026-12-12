@@ -2,8 +2,8 @@
 
 ## Ô CPU/RAM
 
-- Dải ghép đã cài, AC hiệu năng cao, DC cân bằng. US mặc định. Đã sửa mã chống nhảy mũi tên và ENG khi hiện chuông.
-- Đã cài 11ea8b9, giữ cấu hình. Kiểm tra vị trí ở DPI 250%, chưa bấm thử trên bản mới.
+- Dải ghép, AC nhanh, DC cân bằng, US mặc định. Chưa bấm thử ENG ở 250%.
+- Đã cài Vistas 4K, 48 cảnh đồng bộ mỗi 5 phút. Đạt 11 test Windows, đã dựng đủ 48 cảnh. Kiểm thêm DPI khi đổi màn.
 
 ## Làm đẹp widget taskbar
 

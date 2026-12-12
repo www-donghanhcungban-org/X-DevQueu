@@ -1,8 +1,8 @@
 """Cảnh thiên nhiên động phủ cả taskbar: cá bơi, chim bay, thú chạy nhảy luồn qua các biểu tượng ứng dụng.
 
-Sáu cảnh GDI+ và ba lựa chọn ánh sáng của hồ núi OpenGL, có thể ghim hoặc tự đổi cảnh.
+Bộ ảnh 4K, sáu cảnh GDI+ và ba lựa chọn ánh sáng của hồ núi OpenGL.
 Hình vector và lưới 3D chiếu phối cảnh được vẽ bằng GDI+,
-không cần ảnh hay thư viện ngoài. Biểu tượng ứng dụng trên taskbar được khoét đúng hình (không ô, không
+cảnh 4K dùng ảnh cục bộ và OpenGL. Biểu tượng ứng dụng trên taskbar được khoét đúng hình (không ô, không
 viền) để biểu tượng thật vẫn hiện và vẫn bấm được; chữ và biểu tượng trắng (khay, đồng hồ) được vẽ lại bằng màu
 xanh. Con vật ở xa lượn sau biểu tượng, con vật ở gần lướt trước. Phần mô tả cảnh (hình dạng, chuyển động) chỉ
 nói chuyện với lớp `Canvas` nên test được trên mọi hệ điều hành; phần vẽ thật (`GdipCanvas`, `Panel`) chỉ chạy
@@ -13,6 +13,7 @@ trên Windows.
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import random
 import sys
@@ -28,7 +29,26 @@ TITLES = {"ocean": "Dưới nước", "shore": "Bờ biển", "forest": "Rừng"
           "savanna": "Thảo nguyên"}
 FADE_SECONDS = 2.5
 LAKES = ("alpine", "dawn", "moon")
-GALLERY = {"alpine": "Hoàng hôn", "dawn": "Ban mai", "moon": "Trăng xanh", **TITLES}
+CLASSICS = {"alpine": "Hoàng hôn", "dawn": "Ban mai", "moon": "Trăng xanh", **TITLES}
+
+
+def read_vistas(folder: Path) -> dict:
+    try:
+        rows = json.loads((folder / "catalog.json").read_text(encoding="utf-8"))
+        return {row["id"]: row["title"] for row in rows}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+VISTAS = read_vistas(Path(__file__).with_name("vistas"))
+GALLERY = {**CLASSICS, **VISTAS}
+
+
+def rotation(config):
+    if config.get("natureScene") == "cinema" and VISTAS:
+        ids = config.get("naturePlaylist", "").split(",")
+        return tuple(dict.fromkeys(k for k in ids if k in VISTAS)) or tuple(VISTAS)
+    return SCENES + LAKES + tuple(VISTAS)
 
 
 def scene_choice(config: dict, now: float) -> tuple[str, int]:
@@ -36,8 +56,9 @@ def scene_choice(config: dict, now: float) -> tuple[str, int]:
     key = config.get("natureScene", "auto")
     if key in GALLERY:
         return key, 7 + tuple(GALLERY).index(key)
-    cycle, _, _ = schedule(now, config["natureMinutes"], config.get("natureOffset", 0))
-    playlist = SCENES + LAKES
+    epoch = config.get("natureEpoch", 0)
+    cycle, _, _ = schedule(max(0, now-epoch), config["natureMinutes"], config.get("natureOffset", 0))
+    playlist = rotation(config)
     return playlist[cycle % len(playlist)], cycle
 
 
@@ -6848,7 +6869,8 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
             self.scanned, found = now, self.scan(bar)
             if found:
                 self.tiles, self.taskbar_color, _ = found
-                self.ink = ICE if self.config.get("natureScene") in LAKES else ink_color(self.taskbar_color)
+                current = scene_choice(self.config, self.clock.time())[0]
+                self.ink = ICE if current in LAKES or current in VISTAS else ink_color(self.taskbar_color)
             else:
                 self.tiles = None
         if self.tiles is None or width < 100 or height < 8:
@@ -6953,27 +6975,38 @@ class Panel:  # pragma: no cover - cần Windows và GUI thật
         token = (name, seed, self.layout) if fixed else None
         if fixed and self.frozen == token:
             return
-        if name in LAKES and not self.failed:
+        photo = name in VISTAS
+        gpu = photo or name in LAKES
+        if gpu and not self.failed:
             try:
+                if self.lake and self.is_photo != photo:
+                    self.lake.close()
+                    self.lake = None
                 if not self.lake:
+                    self.is_photo = photo
                     try:
                         from widget_lake import Lake
+                        from widget_vistas import Vista
                     except ModuleNotFoundError:
                         from devqueue.widget_lake import Lake
-                    self.lake = Lake(*self.rect[2:])
+                        from devqueue.widget_vistas import Vista
+                    self.lake = Vista(self.gp, *self.rect[2:]) if photo else Lake(*self.rect[2:])
                     self.stage.close()
                     self.stage = Stage(self.gp, self.surface)
-                self.lake.render(self.still_time if fixed else now, self.pixels, LAKES.index(name))
+                if photo:
+                    self.lake.render(now, self.pixels, name, not fixed)
+                else:
+                    self.lake.render(self.still_time if fixed else now, self.pixels, LAKES.index(name))
                 for layer in (self.middle, self.top):
                     if layer:
                         layer.apply(self.surface.canvas)
             except (OSError, ImportError):
                 self.failed = True
-        if name not in LAKES or self.failed:
+        if not gpu or self.failed:
             if self.lake:
                 self.lake.close()
                 self.lake = None
-            self.stage.show("sky" if name in LAKES else name, seed, animate=not fixed)
+            self.stage.show("sky" if gpu else name, seed, animate=not fixed)
             if fixed and self.stage.previous:
                 self.stage.drop(self.stage.previous)
                 self.stage.previous = None
