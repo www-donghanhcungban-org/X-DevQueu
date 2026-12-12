@@ -2,8 +2,8 @@
 
 ## Ô CPU/RAM
 
-- Đã làm nổi ô và chữ, chỉnh ngưỡng màu CPU/RAM; GHz đọc PDH `Actual Frequency`. Đã cài lại, thử đọc 3,93 GHz.
-- Gate xanh: 113 test (2 bỏ qua), 15 test Windows đạt, coverage nhánh 100%; xem PNG GDI+ nhiều kích thước.
+- Đã cài ô CPU thêm W và °C qua PDH, giữ GHz, %, cấu hình và cảnh cũ. Thiếu cảm biến thì ẩn số đó.
+- 19 test Windows đạt, nhánh 100%. Chưa kiểm sau đăng nhập lại.
 
 ## Làm đẹp widget taskbar
 

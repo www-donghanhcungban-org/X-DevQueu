@@ -7,7 +7,8 @@ Python của Windows (bản cài được chép ra `%LOCALAPPDATA%\\DevqWidget`)
     python -m devqueue status | uninstall [--purge]        # xem trạng thái / thoát widget, tắt tự khởi động
     python devqueue/widget.py [run [config.json]]    # (Windows) chạy widget trực tiếp
 
-CPU: % toàn máy Windows kèm xung nhịp (GHz). RAM: đã dùng/tổng RAM Windows. Hai ô này không phụ thuộc WSL.
+CPU: % toàn máy Windows kèm xung nhịp (GHz), công suất gói (W) và nhiệt độ (°C) nếu có cảm biến.
+RAM: đã dùng/tổng RAM Windows. Hai ô này không phụ thuộc WSL.
 Nền và viền theo taskbar.
 Cả taskbar thành một cảnh thiên nhiên động (`widget_nature.py`): cá bơi, chim bay, thú chạy nhảy luồn qua các
 biểu tượng ứng dụng; đổi cảnh mỗi `natureMinutes` phút (dưới nước, bờ biển, rừng, bầu trời, đồng cỏ, thảo
@@ -19,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -104,6 +106,18 @@ def load_color(fraction: float | None, theme: dict) -> tuple[int, int, int]:
             theme["orange"] if fraction <= 0.9 else theme["red"])
 
 
+def cpu_values(load, color, watts: float | None, celsius: float | None, theme: dict):
+    """Giữ màu % theo tải, tô riêng nhiệt độ. Bỏ qua từng cảm biến thiếu dữ liệu."""
+    values = [(load, color)]
+    if watts is not None:
+        values.append((f"{watts:.0f}W", theme["blue"]))
+    if celsius is not None:
+        degrees = round(celsius)
+        key = "red" if degrees >= 90 else "orange" if degrees >= 80 else "text"
+        values.append((f"{degrees}°C", theme[key]))
+    return values
+
+
 def boxes(cpu: float | None, light: bool = False, mhz: float | None = None,
           mem: tuple[float, float] | None = None) -> list[list[tuple[str, str, tuple[int, int, int], float | None]]]:
     """Hai ô, mỗi ô là danh sách cột (tiêu đề, giá trị, màu, tỉ lệ thanh tải 0..1 hoặc None).
@@ -163,8 +177,6 @@ def system_memory() -> tuple[float, float] | None:  # pragma: no cover - chỉ c
 
 def aggregate_actual_frequency(samples) -> float | None:
     """Ưu tiên giá trị tổng Windows; nếu thiếu thì tính trung bình các bộ xử lý hợp lệ."""
-    import math
-
     total, values = None, []
     for name, status, value in samples:
         if not name or status not in (0, 1) or not math.isfinite(value) or value <= 0:
@@ -176,8 +188,26 @@ def aggregate_actual_frequency(samples) -> float | None:
     return total if total is not None else math.fsum(values) / len(values) if values else None
 
 
-class ActualFrequency:  # pragma: no cover - PDH chỉ có trên Windows
-    """Đọc Actual Frequency bằng PDH; hai mẫu liên tiếp mới cho tốc độ đo trong khoảng đó."""
+def package_watts(samples) -> float | None:
+    """Energy Meter trả mW. Chỉ lấy gói CPU, không cộng lại các miền con PP0, PP1."""
+    for name, status, value in samples:
+        if (name and name.lower() == "rapl_package0_pkg" and status in (0, 1)
+                and math.isfinite(value) and value >= 0):
+            return value / 1000
+    return None
+
+
+def package_celsius(samples) -> float | None:
+    """Dùng cảm biến gói Intel ESIF (_0), tránh lấy nhầm GPU, vỏ máy hoặc giá trị ngoài thang °C."""
+    for name, status, value in samples:
+        if (name and name.upper().startswith(r"PCI\VEN_8086&DEV_") and name.endswith("_0")
+                and status in (0, 1) and 0 < value <= 125):
+            return value
+    return None
+
+
+class PdhCounter:  # pragma: no cover - PDH chỉ có trên Windows
+    """Tách truy vấn để lỗi một nguồn dữ liệu không ảnh hưởng các nguồn còn lại."""
 
     def __init__(self):
         import ctypes
@@ -186,6 +216,14 @@ class ActualFrequency:  # pragma: no cover - PDH chỉ có trên Windows
         self.ct, self.w = ctypes, w
         self.query, self.counter, self.primed = ctypes.c_void_p(), ctypes.c_void_p(), False
         self.pdh = ctypes.WinDLL("pdh")
+
+        class Value(ctypes.Structure):
+            _fields_ = [("status", w.DWORD), ("value", ctypes.c_double)]
+
+        class Item(ctypes.Structure):
+            _fields_ = [("name", w.LPWSTR), ("value", Value)]
+
+        self.Item = Item
         P = ctypes.c_void_p
         signatures = {
             "PdhOpenQueryW": [w.LPCWSTR, ctypes.c_size_t, P],
@@ -199,8 +237,7 @@ class ActualFrequency:  # pragma: no cover - PDH chỉ có trên Windows
             fn.argtypes, fn.restype = args, ctypes.c_uint32
         if self.pdh.PdhOpenQueryW(None, 0, ctypes.byref(self.query)) != 0:
             return
-        if self.pdh.PdhAddEnglishCounterW(self.query, r"\Processor Information(*)\Actual Frequency", 0,
-                                          ctypes.byref(self.counter)) != 0:
+        if self.pdh.PdhAddEnglishCounterW(self.query, self.path, 0, ctypes.byref(self.counter)) != 0:
             self.close()
 
     def sample(self) -> float | None:
@@ -210,12 +247,6 @@ class ActualFrequency:  # pragma: no cover - PDH chỉ có trên Windows
         if not self.primed:
             self.primed = True
             return None
-
-        class Value(ct.Structure):
-            _fields_ = [("status", w.DWORD), ("value", ct.c_double)]
-
-        class Item(ct.Structure):
-            _fields_ = [("name", w.LPWSTR), ("value", Value)]
 
         size, count = w.DWORD(), w.DWORD()
         more_data, fmt = 0x800007D2, 0x00000200 | 0x00008000  # PDH_MORE_DATA, DOUBLE | NOCAP100
@@ -229,15 +260,30 @@ class ActualFrequency:  # pragma: no cover - PDH chỉ có trên Windows
                 continue
             if status != 0:
                 return None
-            items = ct.cast(buffer, ct.POINTER(Item))
-            return aggregate_actual_frequency((items[i].name, items[i].value.status, items[i].value.value)
-                                              for i in range(count.value))
+            items = ct.cast(buffer, ct.POINTER(self.Item))
+            return self.aggregate((items[i].name, items[i].value.status, items[i].value.value)
+                                  for i in range(count.value))
         return None
 
     def close(self) -> None:
         if self.query.value:
             self.pdh.PdhCloseQuery(self.query)
             self.query = self.ct.c_void_p()
+
+
+class ActualFrequency(PdhCounter):
+    path = r"\Processor Information(*)\Actual Frequency"
+    aggregate = staticmethod(aggregate_actual_frequency)
+
+
+class PackagePower(PdhCounter):
+    path = r"\Energy Meter(*)\Power"
+    aggregate = staticmethod(package_watts)
+
+
+class PackageTemperature(PdhCounter):
+    path = r"\EsifDeviceInformation(*)\Temperature"
+    aggregate = staticmethod(package_celsius)
 
 
 def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
@@ -308,10 +354,10 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
         return max(1, round(value * scale))
 
     height, gap = px(config["size"]), px(4)
-    widths = [px(62), px(82)]  # CPU, RAM; font tự thu khi chuỗi dài hơn bề rộng ô
+    widths = [px(136), px(82)]  # CPU (% / W / °C), RAM
     width = sum(widths) + gap
     state = {"cpu": None, "times": None, "mem": None, "pos": (0, 0),
-             "mhz": None,
+             "mhz": None, "watts": None, "celsius": None,
              "light": False, "bg": None}
 
     class GpInput(ctypes.Structure):
@@ -411,7 +457,8 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
         theme = THEMES[light]
         gp.GdipGraphicsClear(gfx, 0)
         x, radius, pad = 0.0, height * 0.18, height * 0.24
-        for columns, cell in zip(boxes(state["cpu"], light, state["mhz"], state["mem"]), widths):
+        cards = boxes(state["cpu"], light, state["mhz"], state["mem"])
+        for card_index, (columns, cell) in enumerate(zip(cards, widths)):
             # Lớp dưới là cạnh dày của thẻ; lớp alpha 1 giữ cả mép trong vùng nhận chuột.
             hit = rounded(x + 0.5, 0.5, cell - 1, height - 1, radius)
             fill(hit, solid((0, 0, 0), 1))
@@ -458,11 +505,14 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
                 # Số cao ~0.72 em, tâm ở 0.54 → đỉnh số ≈ 0.38; tiêu đề đặt tâm ở trung điểm giữa đỉnh box (0) và đỉnh số.
                 label(title, title_font, ink or theme["title"], left, height * 0.01, column_w, height * 0.36, glow,
                       font_size=height * 0.24, style=1, emboss=True)
-                if clear and rgb == theme["grey"]:  # số chưa có dữ liệu đổi sang xanh như nhãn
-                    label(value, value_font, ink, left, height * 0.34, column_w, height * 0.40, glow,
-                          font_size=height * 0.44, style=1, emboss=True)
-                else:
-                    label(value, value_font, rgb, left, height * 0.34, column_w, height * 0.40, glow,
+                values = [(value, rgb)]
+                if card_index == 0:
+                    values = cpu_values(value, rgb, state["watts"], state["celsius"], theme)
+                part_w = column_w / len(values)
+                for part, (text, color) in enumerate(values):
+                    if clear and color in (theme["grey"], theme["text"]):
+                        color = ink
+                    label(text, value_font, color, left + part * part_w, height * 0.34, part_w, height * 0.40, glow,
                           font_size=height * 0.44, style=1, emboss=True)
                 bar_h, bar_y, bar_w = max(2.0, height * 0.09), height * 0.78, column_w - pad * 2
                 track = rounded(left + pad, bar_y, bar_w, bar_h, bar_h / 2)
@@ -502,25 +552,31 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
 
     def worker():
         """Luồng nền: lấy dữ liệu mỗi `intervalSeconds` giây rồi báo luồng giao diện vẽ lại."""
+        counters = {}
         try:
-            frequency = ActualFrequency()
-        except (OSError, AttributeError):
-            frequency = None
-        try:
+            for key, reader in (("mhz", ActualFrequency), ("watts", PackagePower), ("celsius", PackageTemperature)):
+                try:
+                    counters[key] = reader()
+                except (OSError, AttributeError):
+                    pass
             while not stop.is_set():
                 started = time.monotonic()
                 times = system_cpu_times()  # CPU, RAM, GHz là của Windows
                 state["cpu"], state["times"] = cpu_busy(state["times"], times), times
                 state["mem"] = system_memory()
-                state["mhz"] = frequency.sample() if frequency else None
+                for key, counter in counters.items():
+                    try:
+                        state[key] = counter.sample()
+                    except OSError:
+                        state[key] = None
                 if state["bg"] is None:  # chưa lấy được màu taskbar thì theo giao diện hệ thống
                     state["light"] = system_is_light()
                 u.PostMessageW(hwnd, 0x8001, 0, 0)  # WM_APP + 1
                 wake.wait(max(0.0, config["intervalSeconds"] - (time.monotonic() - started)))
                 wake.clear()
         finally:
-            if frequency:
-                frequency.close()
+            for counter in counters.values():
+                counter.close()
 
     g.GetPixel.argtypes = [P, I, I]
     g.GetPixel.restype = w.DWORD
@@ -622,7 +678,7 @@ def run(config: dict) -> int:  # pragma: no cover - cần Windows và GUI thật
         panel.close()
     gp.GdipDeleteGraphics(gfx)
     gp.GdipDisposeImage(bitmap)
-    gp.GdiplusShutdown(token)
+    gp.GdiplusShutdown(token.value)
     return 0
 
 

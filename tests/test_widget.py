@@ -41,6 +41,34 @@ class ResourceTests(unittest.TestCase):
         self.assertEqual(widget.boxes(5.0, mhz=None)[0][0][0], "CPU")
         self.assertEqual((widget.ghz_text(0), widget.ghz_text(None), widget.ghz_text(2000)), ("", "", "2.00GHz"))
 
+    def test_package_energy_meter_selects_package_and_converts_milliwatts(self):
+        pkg = "RAPL_Package0_PKG"
+        bad = [("_Total", 0, 0), (None, 0, 1200), ("RAPL_Package0_PP0", 0, 43000),
+               ("RAPL_Package1_PKG", 0, 25000), (pkg, 2, 54000), (pkg, 1, -1),
+               (pkg, 0, float("inf")), (pkg, 0, float("nan"))]
+        self.assertIsNone(widget.PackagePower.aggregate(bad))
+        self.assertEqual(widget.PackagePower.aggregate(bad + [(pkg.lower(), 1, 55320)]), 55.32)
+        self.assertEqual(widget.package_watts([(pkg, 0, 0)]), 0)
+
+    def test_esif_selects_intel_cpu_only_and_rejects_invalid_temperature(self):
+        cpu = r"PCI\VEN_8086&DEV_A71D&SUBSYS_0C111028\3&123&0&20_0"
+        bad = [("", 0, 72), ("ACPI_TZ_0", 0, 48), (cpu[:-1] + "10", 0, 42), (cpu, 2, 87),
+               (cpu, 0, 0), (cpu, 1, 3450), (cpu, 0, float("nan"))]
+        self.assertIsNone(widget.PackageTemperature.aggregate(bad))
+        self.assertEqual(widget.package_celsius(bad + [(cpu.lower(), 0, 74)]), 74)
+        self.assertEqual(widget.package_celsius([(cpu, 1, 102)]), 102)
+
+    def test_cpu_values_keep_load_color_and_show_available_sensors(self):
+        for theme in widget.THEMES.values():
+            load = ("100%", theme["red"])
+            self.assertEqual(widget.cpu_values(*load, None, None, theme), [load])
+            self.assertEqual(widget.cpu_values(*load, 55.17, 74, theme),
+                             [load, ("55W", theme["blue"]), ("74°C", theme["text"])])
+            self.assertEqual(widget.cpu_values(*load, 0, None, theme), [load, ("0W", theme["blue"])])
+            for temp, key in [(79, "text"), (80, "orange"), (89, "orange"), (90, "red"), (102, "red")]:
+                self.assertEqual(widget.cpu_values(*load, None, temp, theme),
+                                 [load, (f"{temp}°C", theme[key])])
+
     def test_light_and_dark_themes_differ(self):
         dark, light = widget.boxes(10.0, False), widget.boxes(10.0, True)
         self.assertNotEqual(dark[0][0][2], light[0][0][2])
@@ -114,7 +142,8 @@ class NatureLoaderTests(unittest.TestCase):
 class SystemReadersTests(unittest.TestCase):
     def test_worker_dependencies_exist(self):
         # `run()` gọi các hàm này ở luồng nền; thiếu một hàm thì hai ô CPU/RAM kẹt ở "--".
-        for name in ("system_cpu_times", "system_memory", "ActualFrequency", "system_is_light"):
+        for name in ("system_cpu_times", "system_memory", "ActualFrequency", "PackagePower",
+                     "PackageTemperature", "system_is_light"):
             self.assertTrue(callable(getattr(widget, name, None)), name)
 
     @unittest.skipUnless(__import__("sys").platform == "win32", "chỉ có trên Windows")
@@ -140,3 +169,23 @@ class SystemReadersTests(unittest.TestCase):
             self.assertGreater(value, 0)
         finally:
             reader.close()
+
+    @unittest.skipUnless(__import__("sys").platform == "win32", "chỉ có trên Windows")
+    def test_optional_pdh_sensors_on_windows(self):
+        import time
+
+        for kind in (widget.PackagePower, widget.PackageTemperature):
+            with self.subTest(reader=kind.__name__):
+                reader = kind()
+                try:
+                    self.assertIsNone(reader.sample())
+                    time.sleep(0.3)
+                    sample = reader.sample()
+                    if sample is None:
+                        self.skipTest("Không có cảm biến tương ứng")
+                    self.assertGreaterEqual(sample, 0)
+                    if kind is widget.PackageTemperature:
+                        self.assertTrue(0 < sample <= 125)
+                finally:
+                    reader.close()
+                self.assertIsNone(reader.sample())

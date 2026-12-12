@@ -12,6 +12,9 @@ Một module duy nhất, `devqueue/widget.py`, chỉ dùng thư viện chuẩn (
 - Widget tự neo sát mép trái khay (`TrayNotifyWnd`); `offsetX` là khoảng hở thêm.
 - Ô **CPU** và **RAM** theo dõi **Windows**, không phải WSL: CPU % toàn máy (`GetSystemTimes`), tiêu đề kèm xung nhịp tổng hợp của Windows theo PDH `Actual Frequency` (GHz với hai số thập phân, trung bình trong khoảng lấy mẫu). Nếu không có `_Total`, dùng trung bình các bộ xử lý hợp lệ; nếu không có dữ liệu thì không hiện GHz. RAM đã dùng/tổng G làm tròn số nguyên (`GlobalMemoryStatusEx`). Chữ số và thanh tải cùng màu: xanh lá đến 70%, vàng trên 70% đến 80%, cam 🟠 (`#FF8C00`) trên 80% đến 90%, đỏ trên 90%.
 
+- Ô **CPU** hiển thị GHz ở tiêu đề. Hàng dưới gồm mức tải, công suất gói CPU màu xanh dương và nhiệt độ. Nhiệt độ chuyển cam từ 80°C và đỏ từ 90°C theo giá trị hiển thị. Thanh bên dưới chỉ biểu thị mức tải CPU. Widget chỉ đọc số liệu, không điều chỉnh điện, xung hay quạt.
+- Công suất lấy từ PDH `Energy Meter`, bộ đếm `Power` của `RAPL_Package0_PKG`, đổi mW sang W. Nhiệt độ lấy từ `EsifDeviceInformation` của Intel, kênh PCI kết thúc bằng `_0` trả về °C trên máy hỗ trợ. Thiếu dữ liệu nào thì ẩn riêng số đó. Các truy vấn chạy trong luồng nền bằng thư viện chuẩn của Python trên Windows.
+
 ## Cảnh thiên nhiên
 
 Cả taskbar thành một cảnh thiên nhiên tràn viền: cá bơi, chim bay, thú chạy nhảy luồn qua các biểu tượng ứng dụng. Module riêng `devqueue/widget_nature.py` (cũng chỉ thư viện chuẩn + GDI+), widget nạp nó từ cùng thư mục; thiếu file hay lỗi khi tạo thì widget vẫn chạy như cũ.

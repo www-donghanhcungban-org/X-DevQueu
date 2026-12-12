@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/www-donghanhcungban-org/X-DevQueu/actions/workflows/tests.yml/badge.svg)](https://github.com/www-donghanhcungban-org/X-DevQueu/actions/workflows/tests.yml)
 
-Repo này chỉ còn widget taskbar Windows 11: hai ô **CPU** (kèm GHz) và **RAM** của Windows, cùng cảnh thiên nhiên động phủ taskbar. Daemon, hàng đợi `devq`, shim, hook, dashboard và ô hàng đợi RUN | WAIT | OUT đã được gỡ; widget không còn gọi WSL.
+Repo này chỉ còn widget taskbar Windows 11: hai ô **CPU** (%, GHz, W và °C khi máy hỗ trợ) và **RAM** của Windows, cùng cảnh thiên nhiên động phủ taskbar. Daemon, hàng đợi `devq`, shim, hook, dashboard và ô hàng đợi RUN | WAIT | OUT đã được gỡ; widget không còn gọi WSL.
 
 ## Dùng
 
