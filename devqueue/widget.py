@@ -39,6 +39,9 @@ STYLES = {"auto": "Theo Windows", "dark": "Đêm", "light": "Ban ngày"}
 HISTORY = 60
 POWER_WIDTH = 66
 CONTROLS_WIDTH = 68
+BELL_WIDTH = 28
+DESKTOP_EDGE = 16
+TRAY_TARGETS = ((1, 28, "overflow"), (28, CONTROLS_WIDTH, "language"))
 FULL_WIDTH, COMPACT_WIDTH = 232 + POWER_WIDTH, 164 + POWER_WIDTH
 DETAIL_WIDTH = 376
 POWER_MODES = {"eco": "Tiết kiệm pin", "balanced": "Cân bằng", "fast": "Hiệu năng cao"}
@@ -117,6 +120,26 @@ def hit_action(hits, x, y):
         if left <= x < left + wd and top <= y < top + ht:
             return action
     return None
+
+
+class ClickTracker:
+    """Chỉ nhận một lần nhả trên đúng đích đã nhấn, kể cả khi Explorer đổi bố cục."""
+
+    def __init__(self):
+        self.pressed = None
+        self.busy = False
+        self.next_tray_click = 0
+
+    def release(self, target, now):
+        pressed, self.pressed = self.pressed, None
+        if pressed is None or pressed != target:
+            return False
+        if target in ("overflow", "language"):
+            if self.busy or now < self.next_tray_click:
+                return False
+            self.busy = True
+            self.next_tray_click = now + .35
+        return True
 
 
 class WindowsPower:  # pragma: no cover - cần hệ thống nguồn Windows
@@ -218,6 +241,29 @@ def available_space(tiles, tray_left, wifi_left):
     """Số pixel cho dải ghép, dừng trước ứng dụng cuối cùng bên trái khay."""
     last = max((hi for lo, hi in tiles or () if lo < tray_left and hi <= tray_left), default=0)
     return wifi_left - last
+
+
+def compatible_tray(old, new, scale):
+    """Chấp nhận dịch chuyển trong bề rộng chuông khi đợi mẫu mới từ cùng taskbar."""
+    return bool(new and old[1:] == new[1:] and abs(old[0]-new[0]) <= round(BELL_WIDTH*scale)+1)
+
+
+def joined_slot(tiles, tray_left, tray_right, wifi_left, clock_right, scale, compact, scanned_left=None):
+    """Neo mũi tên và mã bàn phím, cho cột số liệu co giãn khi chuông xuất hiện."""
+    # Windows dành 16 DIP sát mép phải cho Show Desktop và thêm 28 DIP khi hiện chuông.
+    tail = tray_right - clock_right
+    extra = max(0, min(round(BELL_WIDTH*scale), round((DESKTOP_EDGE+BELL_WIDTH)*scale)-tail))
+    # Lớp cảnh cập nhật chậm hơn khay. Mũi tên cũ không phải biểu tượng ứng dụng.
+    if scanned_left is not None:
+        tray_left = min(tray_left, scanned_left)
+    room = available_space(tiles, tray_left, wifi_left)
+    wide = round((FULL_WIDTH+CONTROLS_WIDTH)*scale)
+    small = round((COMPACT_WIDTH+CONTROLS_WIDTH)*scale)
+    if room < small:
+        return None
+    compact = compact or room < wide + extra
+    width = min(room, (small if compact else wide)+extra)
+    return wifi_left-width, width, compact
 
 
 def strip_offset(left, screen_left, strip_width, detail_width):
@@ -633,10 +679,12 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         return max(1, round(value * scale))
 
     height = px(config["size"])
-    canvas_w, canvas_h = px(DETAIL_WIDTH + 300), px(PANEL_HEIGHT + 100)
+    canvas_w = max(px(DETAIL_WIDTH), px(FULL_WIDTH+CONTROLS_WIDTH)+px(BELL_WIDTH)) + px(300)
+    canvas_h = px(PANEL_HEIGHT + 100)
     desktop = DesktopProcess()
     device = WindowsPower()
     hits = []
+    clicks = ClickTracker()
     gallery = P()
     history = deque(maxlen=HISTORY)
     state = {"cpu": None, "mem": None, "pos": (0, 0), "view": "close", "hover": None, "metric": 0,
@@ -845,8 +893,10 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
     def draw_strip(x, y, wd, ht, theme, compact):
         if not state.get("joined"):
             surface(x, y, wd, ht, min(ht * 0.285, 11), theme)
+        extra = max(0, wd - (COMPACT_WIDTH if compact else FULL_WIDTH))
         wd -= POWER_WIDTH
         a, b = (60, 110) if compact else (92, 151)
+        a, b = a + extra/3, b + 2*extra/3
         for col in (a, b, wd):
             path([(x + col, y + ht * 0.17), (x + col, y + ht * 0.83)], theme["rule"], 0.65, 53)
         light = theme is THEMES[True]
@@ -1145,7 +1195,7 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
 
     def draw_controls(x, y, ht, theme, language):
         cy, rule = y+ht/2, theme["rule"]
-        for start, stop, action in ((1, 28, "overflow"), (28, CONTROLS_WIDTH, "language")):
+        for start, stop, action in TRAY_TARGETS:
             hits.append((x+start, y, stop-start, ht, action))
             if hot(action):
                 capsule(x+start+1, cy-13, stop-start-2, 26, 7, theme["blue"], 43)
@@ -1244,7 +1294,7 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         if not hint and state["hover"] in ("switch:eco", "switch:fast"):
             key = state["hover"].split(":")[1]
             hint = POWER_MODES[key] + ("  ·  Nhấn để về Cân bằng" if key == state["power"]["selected"] else "")
-        width = px(DETAIL_WIDTH) if expanded else state["width"]
+        width = max(px(DETAIL_WIDTH), state["width"]) if expanded else state["width"]
         hits.clear()
         offset = px(PANEL_HEIGHT+8) if expanded else px(33) if hint else 0
         state["offset"] = offset
@@ -1299,6 +1349,7 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         t = w.RECT()
         if tray and u.GetWindowRect(tray, ctypes.byref(t)) and r.left < t.left < r.right:
             right = t.left  # neo sát mép trái khay hệ thống
+        state["tray_left"] = right-r.left
         state["bar_top"] = r.top
         state["bar"] = (r.left, r.top, r.right, r.bottom)
         tiles = None
@@ -1308,15 +1359,14 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         height = px(config["size"])
         sample = state["tray"]
         if sample and sample[-1] and not config["offsetX"] and not config["offsetY"]:
-            tx = sample[1][0][0]
-            # Đo từ ứng dụng cuối đến Wi-Fi, kể cả chỗ cũ của mũi tên và ngôn ngữ.
-            space = available_space(tiles, right-r.left, tx-r.left)
-            compact = config["compact"] or space < px(FULL_WIDTH+CONTROLS_WIDTH)
-            width = px((COMPACT_WIDTH if compact else FULL_WIDTH)+CONTROLS_WIDTH)
-            if space >= width:
+            tx, _, tw, _ = sample[1][0]
+            slot = joined_slot(tiles, right-r.left, r.right-r.left, tx-r.left, tx+tw-r.left,
+                               scale, config["compact"], state.get("scanned_left"))
+            if slot:
+                left, width, compact = slot
                 height = min(r.bottom-r.top, max(px(40), height))
                 state.update(joined=True, width=width, compact=compact,
-                             pos=(tx-width, r.top+(r.bottom-r.top-height)//2))
+                             pos=(r.left+left, r.top+(r.bottom-r.top-height)//2))
                 return
         anchor = right - r.left - round(config["offsetX"] * scale)
         edge, compact = taskbar_slot(tiles, anchor, px(FULL_WIDTH), px(COMPACT_WIDTH), config["compact"])
@@ -1346,20 +1396,23 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
                     tray_wake.wait()
                     continue
                 try:
-                    if tray_actions:
-                        action = tray_actions.pop()
-                        bar = u.FindWindowW("Shell_TrayWnd", None)
-                        try:
-                            opened = bar and provider.buttons(bar, action)
-                        except (OSError, AttributeError):
-                            opened = False
-                        if not opened:
-                            u.PostMessageW(hwnd, 0x8003, 0, 0)
-                        provider.rescan = 0
+                    action = tray_actions.pop()
+                except IndexError:
+                    action = None
+                if action:
+                    bar = u.FindWindowW("Shell_TrayWnd", None)
+                    try:
+                        opened = bar and provider.buttons(bar, action)
+                    except (OSError, AttributeError):
+                        opened = False
+                    u.PostMessageW(hwnd, 0x8003, int(bool(opened)), 0)
+                try:
                     reading = provider.snapshot(scale)
                 except (OSError, AttributeError):
                     reading = None
-                tray_samples.append((time.monotonic(), reading))
+                # Không xóa mẫu tốt vì một lần Explorer đang mở/đóng bảng bị thiếu dữ liệu.
+                if reading:
+                    tray_samples.append((time.monotonic(), reading))
                 u.PostMessageW(hwnd, 0x8002, 0, 0)
                 tray_wake.wait(max(.2, 1-time.time()%1))
         finally:
@@ -1370,7 +1423,8 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         if not tray_window or not config["systemTray"] or not sample or time.monotonic()-stamp > 3:
             return None
         (original, bounds), (rect, _), *_ = sample
-        if original != bar or bounds != tray_module.NativeTray.bounds(bar) or rect[2] > px(300):
+        current = tray_module.NativeTray.bounds(bar)
+        if original != bar or rect[2] > px(300) or not compatible_tray(bounds, current, scale):
             return None
         return sample
 
@@ -1464,13 +1518,19 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         render()
         u.SetWindowPos(hwnd, w.HWND(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040)
         if panel and "bar" in state:
+            previous_tiles = panel.tiles
             panel.place(state["bar"], state["light"])
+            if panel.tiles is not previous_tiles:
+                state["scanned_left"] = state["tray_left"]
 
     def update_settings(changes):
         config.update(changes)
         if not save_style(config_path, config, changes):
             u.MessageBoxW(hwnd, "Không lưu được cấu hình. Lựa chọn chỉ áp dụng trong phiên này.", "X-DevQueu", 0x30)
         if "systemTray" in changes:
+            if not config["systemTray"]:
+                clicks.busy = False
+                tray_actions.clear()
             tray_wake.set()
         if changes.get("autoPower"):
             state["previous"] = None
@@ -1486,12 +1546,15 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
             u.KillTimer(hwnd, 18)
         refresh()
 
-    def click(x, y):
+    def target_at(lparam):
+        x = (lparam & 0xffff) / scale
+        y = ((lparam >> 16) & 0xffff) / scale
         action = hit_action(hits, x, y)
-        if not action:
-            if y*scale >= state["offset"]:
-                show_view("details" if state["view"] == "close" else "close")
-            return
+        if action is None and y*scale >= state["offset"]:
+            return "details" if state["view"] == "close" else "close"
+        return action
+
+    def click(action):
         if state["view"] != "close":
             u.SetTimer(hwnd, 17, 30000 if state["view"] == "details" else 90000, None)
         if isinstance(action, dict):
@@ -1553,7 +1616,8 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         if ident == 18 and (u.GetAsyncKeyState(1) & 0x8000 or u.GetAsyncKeyState(2) & 0x8000):
             point = w.POINT()
             valid = u.GetCursorPos(ctypes.byref(point)) and u.ScreenToClient(hwnd, ctypes.byref(point))
-            if valid and not (0 <= point.x < px(DETAIL_WIDTH) and 0 <= point.y < state["offset"]+height):
+            width = max(px(DETAIL_WIDTH), state["width"])
+            if valid and not (0 <= point.x < width and 0 <= point.y < state["offset"]+height):
                 show_view("close")
 
     wndproc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
@@ -1564,7 +1628,9 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
             render()
             return 0
         if msg == 0x8003:
-            notify("Không mở được nút khay Windows")
+            clicks.busy = False
+            if not wparam:
+                notify("Không mở được nút khay Windows")
             return 0
         if msg == 0x8001:
             if pending:
@@ -1582,12 +1648,19 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
                 state["tracking"] = bool(u.TrackMouseEvent(ctypes.byref(track)))
             hover(hit_action(hits, (lparam & 0xffff)/scale, ((lparam >> 16) & 0xffff)/scale))
             return 0
-        if msg == 0x02A3:  # WM_MOUSELEAVE
-            state["tracking"] = False
-            hover(None)
+        if msg in (0x001F, 0x0215, 0x02A3):  # WM_CANCELMODE, WM_CAPTURECHANGED, WM_MOUSELEAVE
+            clicks.pressed = None
+            if msg == 0x02A3:
+                state["tracking"] = False
+                hover(None)
+                return 0
+        if msg == 0x0201:  # WM_LBUTTONDOWN
+            clicks.pressed = target_at(lparam)
             return 0
-        if msg == 0x0202:
-            click((lparam & 0xffff) / scale, ((lparam >> 16) & 0xffff) / scale)
+        if msg == 0x0202:  # WM_LBUTTONUP
+            target = target_at(lparam)
+            if clicks.release(target, time.monotonic()):
+                click(target)
             return 0
         if msg == 0x0113:
             timer(wparam)

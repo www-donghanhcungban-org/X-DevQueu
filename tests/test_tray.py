@@ -78,3 +78,67 @@ class TrayTests(unittest.TestCase):
             self.assertIn(widget.TRAY_FILE, widget.SCENE_FILES)
             self.assertIsNone(widget.load_sidecar(widget.TRAY_FILE, target))
             self.assertTrue(callable(widget.load_sidecar(widget.TRAY_FILE).NativeTray))
+
+
+class TrayClickTests(unittest.TestCase):
+    def test_buttons_stay_put_through_every_frame_of_bell_animation(self):
+        # Tọa độ quan sát ở DPI 250%. Khi chuông hiện, Wi-Fi đi từ 3330 tới 3260.
+        for compact in (True, False):
+            left = 2515 if compact else 2345
+            for delta in range(71):
+                slot = widget.joined_slot([(0, 1238)], 3130-delta, 3840, 3330-delta, 3800-delta, 2.5, compact)
+                self.assertEqual(slot, (left, 3330-delta-left, compact))
+                targets = [(slot[0]+a*2.5, 0, (b-a)*2.5, 100, name) for a, b, name in widget.TRAY_TARGETS]
+                self.assertEqual(widget.hit_action(targets, left+35, 50), "overflow")
+                self.assertEqual(widget.hit_action(targets, left+117, 50), "language")
+                self.assertTrue(widget.compatible_tray((3130, 2280, 3840, 2400),
+                                                        (3130-delta, 2280, 3840, 2400), 2.5))
+
+    def test_delayed_tile_scan_does_not_split_the_strip_when_bell_closes(self):
+        old_tiles = [(0, 1238), (3075, 3125), (3155, 3235)]
+        slot = widget.joined_slot(old_tiles, 3130, 3840, 3330, 3800, 2.5, True, scanned_left=3060)
+        self.assertEqual(slot, (2515, 815, True))
+        new_tiles = [(0, 1238), (3145, 3195), (3225, 3305)]
+        self.assertEqual(widget.joined_slot(new_tiles, 3130, 3840, 3330, 3800, 2.5, True, scanned_left=3130), slot)
+
+    def test_dpi_and_crowded_tray(self):
+        for scale in (1, 1.25, 1.5, 2, 2.5, 3):
+            before = widget.joined_slot([], 920*scale, 1200*scale, 996*scale, 1184*scale, scale, True)
+            after = widget.joined_slot([], 892*scale, 1200*scale, 968*scale, 1156*scale, scale, True)
+            self.assertEqual(before[0], after[0])
+            self.assertEqual(before[1]-after[1], 28*scale)
+        self.assertEqual(widget.joined_slot([(0, 580)], 800, 1100, 900, 1084, 1, False), (580, 320, True))
+        self.assertIsNone(widget.joined_slot([(0, 620)], 800, 1100, 900, 1084, 1, False))
+
+    def test_hidden_or_relocated_taskbar_drops_previous_geometry(self):
+        tray = (3130, 2280, 3840, 2400)
+        self.assertTrue(widget.compatible_tray(tray, tray, 2.5))
+        for new in (None, (3130, 0, 3840, 120), (3030, 2280, 3840, 2400), (3130, 2280, 3770, 2400)):
+            self.assertFalse(widget.compatible_tray(tray, new, 2.5))
+        self.assertEqual(widget_tray.control("Show Hidden Icons Hide"), "overflow")
+        self.assertEqual(widget_tray.control("Hide hidden icons"), "overflow")
+
+    def test_down_and_up_must_match_even_when_controls_move(self):
+        clicks = widget.ClickTracker()
+        self.assertFalse(clicks.release("overflow", 1))
+        for pressed, released in (("overflow", "language"), ("language", "switch:fast"),
+                                  ("switch:eco", "details"), ("language", None)):
+            clicks.pressed = pressed
+            self.assertFalse(clicks.release(released, 2))
+            self.assertFalse(clicks.release(pressed, 3))
+        clicks.pressed = {"natureScene": "moon"}
+        self.assertTrue(clicks.release({"natureScene": "moon"}, 4))
+
+    def test_one_in_flight_and_no_immediate_reopen(self):
+        clicks = widget.ClickTracker()
+        clicks.pressed = "overflow"
+        self.assertTrue(clicks.release("overflow", 10))
+        clicks.busy = False
+        clicks.pressed = "overflow"
+        self.assertFalse(clicks.release("overflow", 10.1))
+        clicks.pressed = "language"
+        self.assertTrue(clicks.release("language", 10.5))
+        clicks.pressed = "language"
+        self.assertFalse(clicks.release("language", 11.5))
+        clicks.pressed = "menu"
+        self.assertTrue(clicks.release("menu", 11.5))

@@ -2,8 +2,8 @@
 
 ## Ô CPU/RAM
 
-- Đã cài dải ghép, mũi tên và ENG bên trái CPU. Đã kiểm DPI 250%, vị trí và chuột xuyên qua. AC hiệu năng cao, DC cân bằng.
-- Cần thử mở khay, đổi phím, rút sạc thật, nhiều màn hình và Explorer.
+- Dải ghép đã cài, AC hiệu năng cao, DC cân bằng. US mặc định. Đã sửa mã chống nhảy mũi tên và ENG khi hiện chuông.
+- Chưa cài bản sửa theo yêu cầu. Chỉ thử Windows khi được phép.
 
 ## Làm đẹp widget taskbar
 

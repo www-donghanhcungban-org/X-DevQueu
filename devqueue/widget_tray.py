@@ -39,7 +39,8 @@ def layout(rows, tray, scale):
 
 def control(name):
     label = name.strip().casefold()
-    if label.startswith(("show hidden icons", "hiển thị biểu tượng ẩn", "hiển thị các biểu tượng ẩn")):
+    if label.startswith(("show hidden icons", "hide hidden icons", "hiển thị biểu tượng ẩn",
+                         "hiển thị các biểu tượng ẩn", "ẩn các biểu tượng ẩn")):
         return "overflow"
     if label.startswith(("tray input indicator", "chỉ báo đầu vào", "chỉ báo nhập")):
         return "language"
