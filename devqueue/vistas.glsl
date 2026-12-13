@@ -1,6 +1,8 @@
 // All image coordinates have their origin at the top of the desktop.
 uniform sampler2D picture, prior, live;
-uniform int posed;
+uniform int posed, media;
+uniform sampler2D lumaPlane, uvPlane;
+uniform vec2 filmOrigin, filmSpan;
 uniform vec2 sharkOffset;
 uniform vec2 size, origin, span, source;
 uniform int style;
@@ -161,6 +163,24 @@ vec3 sea(vec2 p,vec2 d,float t){
     return vec3(.44,.90,1.)*(veil+flux+bubbles);
 }
 
+// NV12, BT.709 limited range. Lấy mẫu ở kích thước nguồn, không qua ảnh thu nhỏ.
+vec3 filmColor(vec2 pos){
+    vec2 uv=filmOrigin+pos*filmSpan;
+    float y=texture(lumaPlane,uv).r;
+    vec2 shift=vec2(1.)/vec2(textureSize(lumaPlane,0));
+    float neighbors=texture(lumaPlane,uv+vec2(shift.x,0.)).r+
+                    texture(lumaPlane,uv-vec2(shift.x,0.)).r+
+                    texture(lumaPlane,uv+vec2(0.,shift.y)).r+
+                    texture(lumaPlane,uv-vec2(0.,shift.y)).r;
+    y+=clamp(.095*(4.*y-neighbors),-.022,.022);
+    vec2 cbcr=(texture(uvPlane,uv).rg*255.-128.)/224.;
+    return vec3((255.*y-16.)/219.)+vec3(1.5748*cbcr.y,-.187324*cbcr.x-.468124*cbcr.y,1.8556*cbcr.x);
+}
+void finishFrame(vec3 color,vec2 screen,bool bar){
+    if(bar) color=mix(color*vec3(.60,.66,.74),vec3(.019,.043,.096),.31+.16*screen.y);
+    if(fadeIn<1.) color=mix(texture(prior,screen).rgb,color,fadeIn);
+    gl_FragColor=vec4(clamp(color,0.,1.),1.);
+}
 void main(){
     vec2 screen=gl_FragCoord.xy/size;
     vec2 uv=origin+span*screen;
@@ -168,6 +188,10 @@ void main(){
     vec2 delta=(uv-source)*vec2(1.6,1.);
     float t=time;
     bool bar=size.x/size.y>5.;
+    if(media!=0){
+        finishFrame(media==2?filmColor(screen):texture(picture,uv).rgb,screen,bar);
+        return;
+    }
     vec3 color=posed==1?texture(live,screen).rgb:texture(picture,uv).rgb;
     if(sharkOffset.x!=0. && uv.y>.69){
         float edge=length((uv-vec2(.56,.835))*vec2(1.84,4.63));
@@ -233,11 +257,6 @@ void main(){
     vec2 edge=screen-.5;
     color*=1.-.19*dot(edge,edge);
     color=mix(vec3(luminance(color)),color,1.045);
-    if(bar){
-        color=mix(color*vec3(.60,.66,.74),vec3(.019,.043,.096),.31+.16*screen.y);
-    }else{
-        color*=1.-.105*(1.-smoothstep(0.,.28,screen.x));
-    }
-    if(fadeIn<1.) color=mix(texture(prior,screen).rgb,color,fadeIn);
-    gl_FragColor=vec4(clamp(color,0.,1.),1.);
+    if(!bar) color*=1.-.105*(1.-smoothstep(0.,.28,screen.x));
+    finishFrame(color,screen,bar);
 }

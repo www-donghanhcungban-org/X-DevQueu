@@ -111,27 +111,35 @@ def actors(name, seconds, strip=False):
         for i in range(count):
             distance = (i % 3)*.19 + (i//3)*.08
             duration = (19. if species == GULL else 24.)*(1.+distance*.14)
-            u = (seconds/duration + .27 - .065*i) % 1.
-            phase = seconds*(2.15 if species == GULL else 1.65)*tau + i*3.19
-            flap = .5+.5*sin(seconds*.72+i*2.53)
+            # Lượn theo luồng gió, vỗ cánh thành đợt. Tốc độ và cao độ trôi
+            # theo thời gian, không lặp nguyên đường bay sau mỗi lần qua màn.
+            wind = .38*seconds + .24*i
+            climb = .67*seconds + i*2.53
+            u = ((seconds+.54*sin(wind))/duration + .27 - .065*i) % 1.
+            beat = (2.15 if species == GULL else 1.65) + .033*i
+            phase = tau*(seconds*beat + .093*sin(climb)) + i*3.19
+            flap = min(1., max(0., .34+.78*sin(climb)+.26*cos(wind)))
             a = u*tau+i*.63
             x = 1.34*u-.17
-            y = level+.07*sin(a)+.04*sin(1.7*a+i)+.022*(i%2)
+            y = level+.064*sin(a)+.033*sin(wind)+.022*(i%2)+.023*cos(climb)
             y += .004*flap*sin(phase-.35)
-            size = (.091 if species == GULL else .102)*(1.-distance)
+            size = (.091 if species == GULL else .102)*(1.-distance)*(1.+.082*cos(wind))
             if strip:
-                y, size = .48+.14*sin(a), .41*(1.-distance)
-            yield Pose(species, x, y, size, .49+.55*cos(a), .06*cos(a*1.42),
-                       .41*sin(a*1.83)+.33, phase, flap**2, opacity=.94-distance*.44)
+                y, size = .48+.14*sin(a)+.06*sin(wind), .41*(1.-distance)
+            slope = .064*cos(a)*tau/duration+.01254*cos(wind)-.01541*sin(climb)
+            yield Pose(species, x, y, size, .38+.44*cos(a)+.18*sin(wind),
+                       atan2(-slope, 1.6*1.34/duration)*.52, .33*sin(a)+.19*cos(wind),
+                       phase, flap, opacity=.94-distance*.44)
     if name in GARDENS:
         species, level = GARDENS[name]
         for i in range(4):
-            phase = (3.18+i*.116)*tau*seconds+i*1.8
             a = seconds*(.46+i*.052)+2.72*i
+            drift = seconds*.83+i*2.39
+            phase = (3.18+i*.116)*tau*seconds+i*1.8+.72*sin(drift*2.)
             u = (seconds/(22.+i*2.)+.13+i*.27) % 1.
-            x = u*1.28-.14+.036*sin(a*1.73)
-            y = level+.115*sin(a)+.046*cos(a*2.2)+.008*sin(phase)
-            size = (.073-.011*i)*(1+.17*cos(a))
+            x = u*1.36-.18+.043*sin(a*1.73)+.023*sin(drift)
+            y = level+.092*sin(a)+.039*cos(a*2.2)+.021*cos(drift)+.008*sin(phase)
+            size = (.073-.011*i)*(1+.17*cos(a)+.085*sin(drift))
             if strip:
                 y, size = .5+.22*sin(a), .54-.071*i
             yield Pose(species if i != 2 else MONARCH, x, y, size, .78*sin(a),
@@ -144,7 +152,9 @@ def actors(name, seconds, strip=False):
                 yield animal
     if name in FIELDS and not strip:
         for i in range(2):
-            t = seconds-i*.72
+            # Một đồng hồ cho cả sải chân và quãng đường. Đổi nhịp khi
+            # tăng tốc, không cho thân trượt đều khi chân đang tì đất.
+            t = seconds-i*.72+.53*sin(.43*seconds+i)+.11*sin(1.37*seconds+.4*i)
             u = (t/31.+.047*i) % 1.
             if u > .53:
                 continue
@@ -154,6 +164,7 @@ def actors(name, seconds, strip=False):
             rise = 4*air*(1.-air)
             ground = FIELDS[name]-.036*i+.006*sin(u*17.)
             size = .070-.014*i
-            x = 2.28*u-.10
-            y = ground-size*(.32+.35*rise)
-            yield Pose(HARE, x, y, size, -.16, .19*(1.-2*air), .02, stride*tau, rise, ground)
+            x = 2.28*u-.10-.0014*sin(tau*(stride+.115))
+            y = ground-size*(.32+(.35+.058*sin(t*1.57))*rise)
+            pitch = .19*(1.-2*air+2*max(0., stride-.77)/.23)
+            yield Pose(HARE, x, y, size, -.16, pitch, .02, stride*tau, rise, ground)

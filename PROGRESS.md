@@ -3,7 +3,7 @@
 ## Ô CPU/RAM
 
 - Dải ghép, AC nhanh, DC cân bằng, US mặc định. Chưa bấm thử ENG ở 250%.
-- Vistas 4K đổi 48 cảnh mỗi 5 phút. Đã dựng động vật trong 18 ảnh, xem động 3840 × 2400. Đạt 15 test Windows. Kiểm thêm viền lông và cánh khuất.
+- Đã cài 20 phim 4K riêng trong DevqWidget/films, giữ ảnh gốc. Đã kiểm cả desktop và dải, 30 test Windows đạt. Giữ phim ngoài Git.
 
 ## Làm đẹp widget taskbar
 

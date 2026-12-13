@@ -300,7 +300,7 @@ def plot_runs(values, capacity, limit):
 NATURE_FILE = "widget_nature.py"
 TRAY_FILE = "widget_tray.py"
 SCENE_FILES = (NATURE_FILE, TRAY_FILE, "widget_desktop.py", "widget_lake.py", "lake.glsl", "scenes.png",
-               "widget_vistas.py", "widget_fauna.py", "widget_pose.py", "relief.glsl",
+               "widget_vistas.py", "widget_film.py", "widget_fauna.py", "widget_pose.py", "relief.glsl",
                "vistas.glsl", "wildlife.glsl", "Vistas.cs", "Vistas.ico")
 
 
@@ -1932,9 +1932,10 @@ def install(dest: Path, registry, pythonw: str, source: Path | None = None, rese
         extra, target = source.with_name(filename), dest / filename
         if extra.is_file() and (not target.exists() or not extra.samefile(target)):
             shutil.copyfile(extra, target)
-    assets = source.with_name("vistas")
-    if assets.is_dir() and assets.resolve() != (dest / "vistas").resolve():
-        shutil.copytree(assets, dest / "vistas", dirs_exist_ok=True)
+    for folder in ("vistas", "films"):
+        assets = source.with_name(folder)
+        if assets.is_dir() and assets.resolve() != (dest / folder).resolve():
+            shutil.copytree(assets, dest / folder, dirs_exist_ok=True)
     config = dest / "config.json"
     if reset_config or not config.exists():
         config.write_text(json.dumps(DEFAULTS, indent=2) + "\n", encoding="utf-8")

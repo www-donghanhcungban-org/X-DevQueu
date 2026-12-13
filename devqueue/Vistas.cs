@@ -28,7 +28,8 @@ public class Scene {
 public sealed class Vistas : Window {
     const string Mint="#80E2C0", Light="#F1F6F6", Soft="#A1B2BC", Dim="#8497A3",
                  Ink="#0D171D", Panel="#13232C", Line="#273941";
-    const string All="Tất cả", Star="Yêu thích";
+    const string All="Tất cả", Star="Yêu thích", Cinema="Phim 4K";
+    readonly HashSet<string> films=new HashSet<string>();
     static readonly string Root=AppDomain.CurrentDomain.BaseDirectory;
     static readonly string Assets=Path.Combine(Root,"vistas");
     static readonly JavaScriptSerializer Json=new JavaScriptSerializer();
@@ -51,6 +52,7 @@ public sealed class Vistas : Window {
     readonly Dictionary<string,BitmapSource> thumbs=new Dictionary<string,BitmapSource>();
     readonly HashSet<string> fav=new HashSet<string>();
     Dictionary<string,object> cfg;
+    readonly TextBlock format=Text("",12,Dim,true);
     readonly Grid root=new Grid(), hero=new Grid();
     readonly StackPanel navigation=new StackPanel(), actions=new StackPanel();
     readonly TextBox search=new TextBox();
@@ -71,6 +73,8 @@ public sealed class Vistas : Window {
     public Vistas(string file,bool test){
         path=file; testing=test;
         catalog=Json.Deserialize<List<Scene>>(File.ReadAllText(Path.Combine(Assets,"catalog.json")));
+        foreach(var s in catalog)
+            if(File.Exists(Path.Combine(Root,"films",s.id+".mp4"))) films.Add(s.id);
         Read();
         current=Playing();
         selected=catalog.FirstOrDefault(x=>x.id==current)??catalog[0];
@@ -173,7 +177,8 @@ public sealed class Vistas : Window {
     void Filter(bool reset){
         if(!built)return;
         var query=Clean(search.Text.Trim());
-        visible=catalog.Where(x=>(category==All || x.group==category || (category==Star&&fav.Contains(x.id))) &&
+        visible=catalog.Where(x=>(category==All || x.group==category ||
+            (category==Cinema&&films.Contains(x.id)) || (category==Star&&fav.Contains(x.id))) &&
             Clean(x.title+" "+x.group+" "+x.detail).Contains(query)).ToList();
         if(visible.Count>0&&!visible.Contains(selected))selected=visible[0];
         if(reset)list.ScrollToTop();
@@ -243,14 +248,17 @@ public sealed class Vistas : Window {
         g.RowDefinitions.Add(new RowDefinition{Height=value<0?new GridLength(1,GridUnitType.Star):new GridLength(value)});
     }
     BitmapSource Photo(Scene s,bool small){
-        if(small&&thumbs.ContainsKey(s.id))return thumbs[s.id];
-        if(!small&&heroId==s.id)return heroImage;
+        var file=s.id+(small?".small":"")+".jpg";
+        var poster=Path.Combine(Root,"films",file);
+        var key=category==Cinema&&File.Exists(poster)?poster:Path.Combine(Assets,file);
+        if(small&&thumbs.ContainsKey(key))return thumbs[key];
+        if(!small&&heroId==key)return heroImage;
         var b=new BitmapImage();
         b.BeginInit(); b.CacheOption=BitmapCacheOption.OnLoad;
-        b.UriSource=new Uri(Path.Combine(Assets,s.id+(small?".small":"")+".jpg"));
+        b.UriSource=new Uri(key);
         b.EndInit(); b.Freeze();
-        if(small)thumbs.Add(s.id,b);
-        else{heroId=s.id;heroImage=b;}
+        if(small)thumbs.Add(key,b);
+        else{heroId=key;heroImage=b;}
         return b;
     }
     static ImageBrush Fill(BitmapSource bitmap){
@@ -297,7 +305,6 @@ public sealed class Vistas : Window {
         var bar=new Grid();
         var bucket=Stack(true);bucket.Children.Add(listTitle);count.Margin=new Thickness(11,3,0,0);bucket.Children.Add(count);
         Add(bar,Pos(bucket,HorizontalAlignment.Left,VerticalAlignment.Center));
-        var format=Text("3840 × 2400   ·   16∶10",12,Dim,true);
         Add(bar,Pos(format,HorizontalAlignment.Right,VerticalAlignment.Center));
         Add(main,bar,2);
         list.Content=cards;list.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
@@ -376,6 +383,7 @@ public sealed class Vistas : Window {
         navigation.Children.Clear(); actions.Children.Clear();
         Heading("BỘ SƯU TẬP");
         Nav(All,"\uECA5",catalog.Count);Nav(Star,"\uEB51",fav.Count);
+        if(films.Count>0)Nav(Cinema,"\uE714",films.Count);
         Heading("KHÁM PHÁ");
         var groups=new[]{"Núi & hồ","Rừng & hoa","Biển & đảo","Dưới biển","Muông thú","Trời sao"};
         var icons=new[]{"\uE91B","\uE8BE","\uE81E","\uE90C","\uE8FA","\uE708"};
@@ -423,7 +431,8 @@ public sealed class Vistas : Window {
         Add(hero,Box(Fade("#000A1822","#BC09141D",90),19));
         var meta=Stack(true);
         var tag=Box(B("#95102029"),8);tag.Padding=new Thickness(12,6,12,6);
-        tag.Child=Text("4K    /    "+selected.group.ToUpperInvariant(),11.4,Light,true);
+        bool hasFilm=films.Contains(selected.id);
+        tag.Child=Text((hasFilm?"▶   PHIM 4K":"4K")+"    /    "+selected.group.ToUpperInvariant(),11.4,hasFilm?Mint:Light,true);
         meta.Children.Add(tag);
         if(selected.id==current && (Get("nature",true)||Get("natureDesktop",false))){
             var active=Box(B("#CF133C38"),8);active.Padding=new Thickness(11,6,11,6);
@@ -436,13 +445,14 @@ public sealed class Vistas : Window {
         Add(hero,Pos(heart,HorizontalAlignment.Right,VerticalAlignment.Top,0,20,22));
         var bodyPane=Stack();
         var title=Text(selected.title,37,"White",true);bodyPane.Children.Add(title);
-        var desc=Text(selected.detail,14,"#E1EBF1");desc.Margin=new Thickness(1,5,0,0);
+        var caption=category==Cinema?"Cảnh quay thật  •  Phát ngoại tuyến  •  Chế độ tĩnh giữ ảnh gốc":selected.detail;
+        var desc=Text(caption,14,"#E1EBF1");desc.Margin=new Thickness(1,5,0,0);
         bodyPane.Children.Add(desc);
         var buttons=Stack(true);buttons.Margin=new Thickness(0,21,0,0);
         var apply=ActionButton("Ghim cảnh","\uE718",Mint,"#08251F",delegate{Apply(false,Period());});
         apply.ToolTip="Giữ cảnh này cho đến khi bạn bật lại luân phiên";
         buttons.Children.Add(apply);
-        var play=ActionButton("Xem động","\uE768","#B9263944",Light,PreviewScene);
+        var play=ActionButton(hasFilm?"Xem phim":"Xem động","\uE768","#B9263944",Light,PreviewScene);
         play.Margin=new Thickness(9,0,0,0);buttons.Children.Add(play);
         var rotate=ActionButton("Luân phiên  ·  "+visible.Count,"\uE8EE","#B9263944",Light,delegate{Apply(true,Period());});
         rotate.ToolTip="Chạy lần lượt các cảnh đang lọc, bắt đầu từ cảnh này";
@@ -460,6 +470,7 @@ public sealed class Vistas : Window {
         cards.Children.Clear();
         listTitle.Text=search.Text!=""?"Kết quả tìm kiếm":category==All?"Tất cả phong cảnh":category;
         count.Text=visible.Count+" cảnh";
+        format.Text=category==Cinema?"3840 × 2160   ·   16∶9":"3840 × 2400   ·   16∶10";
         foreach(var s in visible){
             var card=new Grid{Height=137};
             var photo=Box(Fill(Photo(s,true)),12);
@@ -470,6 +481,11 @@ public sealed class Vistas : Window {
             Add(card,Box(shade,12));
             Add(card,Pos(Text(s.title,14,"White",true),HorizontalAlignment.Stretch,VerticalAlignment.Bottom,14,0,9,14));
             if(fav.Contains(s.id))Add(card,Pos(Glyph("\uEB52",15,"#FF91AC"),HorizontalAlignment.Right,VerticalAlignment.Top,0,12,12));
+            if(films.Contains(s.id)&&s.id!=current){
+                var mark=Box(B("#C30A191F"),7);mark.Padding=new Thickness(8,4,8,4);
+                mark.Child=Text("▶  4K",10,Mint,true);
+                Add(card,Pos(mark,HorizontalAlignment.Left,VerticalAlignment.Top,10,10));
+            }
             if(s.id==current){
                 var badge=Box(B("#CE102F2E"),8);badge.Padding=new Thickness(8,4,8,4);
                 badge.Child=Text("●  Đang dùng",10,Mint,true);
@@ -560,6 +576,13 @@ public sealed class Vistas : Window {
         if(catalog.Count!=48 || visible.Count!=48)throw new Exception("Danh mục");
         foreach(var s in catalog){
             if(Photo(s,false).PixelWidth!=3840 || Photo(s,false).PixelHeight!=2400)throw new Exception(s.id);
+        }
+        if(films.Count>0){
+            Choose(Cinema);
+            if(visible.Count!=films.Count || visible.Any(s=>!films.Contains(s.id)))throw new Exception("Phim");
+            Apply(true,5);
+            if(Playing()!=selected.id)throw new Exception("Danh sách phim");
+            Choose(All);
         }
         search.Text="rua";
         if(!visible.Any(x=>x.id=="turtle")||visible.Count<3)throw new Exception("Tìm kiếm");

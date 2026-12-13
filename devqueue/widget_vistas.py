@@ -5,10 +5,12 @@ from contextlib import contextmanager
 from pathlib import Path
 
 if __package__:
+    from . import widget_film as films
     from . import widget_pose as motion
     from .widget_fauna import DOLPHIN, HARE, LEAPS, PARTS, SEA, TROUT, actors
     from .widget_lake import Renderer
 else:  # pragma: no cover - bản cài độc lập
+    import widget_film as films
     import widget_pose as motion
     from widget_fauna import DOLPHIN, HARE, LEAPS, PARTS, SEA, TROUT, actors
     from widget_lake import Renderer
@@ -119,6 +121,8 @@ class Landscape(Renderer):  # pragma: no cover - OpenGL trên Windows
         self.gl.glTexSubImage2D.argtypes = [c.c_uint, *([c.c_int]*5), c.c_uint, c.c_uint, c.c_void_p]
         self.gl.glCopyTexSubImage2D.argtypes = [c.c_uint, *([c.c_int]*7)]
         self.fade = self.GetUniformLocation(self.active, b"fadeIn")
+        self.mode = self.GetUniformLocation(self.active, b"media")
+        self.film = self.planes = self.film_size = None
         self.scene = None
         self.start = None
         self.wildlife()
@@ -284,13 +288,74 @@ class Landscape(Renderer):  # pragma: no cover - OpenGL trên Windows
         if name == "shark":
             self.Uniform2f(self.shadow, *bodies[0].bones[0][8:10])
 
+    def close(self):
+        if getattr(self, "film", None):
+            self.film.close()
+            self.film = None
+        super().close()
+
+    def dissolve(self, seconds, duration):
+        # Lưu đúng hình đang hiện, cả khi đổi cảnh giữa lúc đang chuyển mờ.
+        self.ActiveTexture(0x84C1)
+        self.gl.glBindTexture(0x0DE1, self.prior)
+        self.gl.glCopyTexSubImage2D(0x0DE1, 0, 0, 0, 0, 0, self.width, self.height)
+        self.start, self.transition = seconds, duration
+
+    def upload(self, width, height, data):
+        gl = self.gl
+        if self.planes is None:
+            gl.glTexImage2D.argtypes = gl.glTexSubImage2D.argtypes
+            self.planes = []
+            for i, key in enumerate((b"lumaPlane", b"uvPlane")):
+                self.ActiveTexture(0x84C6+i)
+                tex = self.texture(1, 1)
+                self.sampler(key, 6+i, tex)
+                self.planes.append(tex)
+        resized = self.film_size != (width, height)
+        if resized:
+            self.film_size = width, height
+            rect = films.framing(self.width, self.height, width, height)
+            for key, pair in ((b"filmOrigin", rect[:2]), (b"filmSpan", rect[2:])):
+                self.Uniform2f(self.GetUniformLocation(self.active, key), *pair)
+        # NV12 từ bộ giải mã giữ nguyên độ phân giải. Không chuyển RGB trên CPU.
+        base = c.cast(c.c_char_p(data), c.c_void_p).value
+        for i, (fmt, channels, ptr) in enumerate(((0x8229, 0x1903, base), (0x822B, 0x8227, base+width*height))):
+            self.ActiveTexture(0x84C6+i)
+            gl.glBindTexture(0x0DE1, self.planes[i])
+            w, h = width >> i, height >> i
+            if resized:
+                gl.glTexImage2D(0x0DE1, 0, fmt, w, h, 0, channels, 0x1401, ptr)
+            else:
+                gl.glTexSubImage2D(0x0DE1, 0, 0, 0, w, h, channels, 0x1401, ptr)
+
+    def video(self, seconds):
+        if not self.film or self.film.failed:
+            return False
+        sample = self.film.frame(seconds)
+        if sample is None:
+            return False
+        cycle, stamp, w, h, data = sample
+        if self.last_sample != (cycle, stamp):
+            if self.last_sample is None:
+                self.dissolve(seconds, .7)
+            elif self.last_sample[0] != cycle:
+                self.dissolve(seconds, .42)
+            self.upload(w, h, data)
+            self.last_sample = cycle, stamp
+        return True
+
     def select(self, gp, name, seconds, animate):
-        # Ghi lại khung đã ghép để việc bấm liên tục vẫn nối từ hình đang hiện.
+        if self.film:
+            self.film.close()
+            self.film = None
+        self.last_sample = None
+        self.animated = animate
+        self.clip = films.movie_path(name, self.width > 5*self.height) if animate else None
+        if self.clip:
+            self.film = films.Film(self.clip)
+            self.film.frame(seconds)
         if self.scene and animate:
-            self.ActiveTexture(0x84C1)
-            self.gl.glBindTexture(0x0DE1, self.prior)
-            self.gl.glCopyTexSubImage2D(0x0DE1, 0, 0, 0, 0, 0, self.width, self.height)
-            self.start = seconds
+            self.dissolve(seconds, FADE)
         else:
             self.start = None
         image = raster(gp, name, 3840, 2400, (0, 0, 1, 1))
@@ -304,7 +369,7 @@ class Landscape(Renderer):  # pragma: no cover - OpenGL trên Windows
             self.Uniform2f(self.GetUniformLocation(self.active, key), a, b)
         self.Uniform2f(self.GetUniformLocation(self.active, b"jumpPath"), *(
             (LEAPS[name][2], LEAPS[name][4]) if name in LEAPS else (0., 0.)))
-        self.can_pose = name in motion.SCENES
+        self.can_pose = not self.clip and name in motion.SCENES and not films.LIBRARY.is_dir()
         if self.can_pose:
             try:
                 self.load_skin(name, (left, top, sx, sy))
@@ -314,12 +379,18 @@ class Landscape(Renderer):  # pragma: no cover - OpenGL trên Windows
         self.scene = name
 
     def render(self, gp, seconds, pixels, name, animate):
-        if name != self.scene:
+        changed = name != self.scene or animate != self.animated
+        if changed:
             self.select(gp, name, seconds, animate)
-        if not animate:
-            self.start = None
-        alpha = 1. if self.start is None else fade_amount(seconds-self.start)
+        # Luôn vẽ ít nhất một hình gốc trước khi dùng nó để chuyển qua phim.
+        movie = not changed and self.video(seconds)
+        alpha = 1. if self.start is None else fade_amount((seconds-self.start)*FADE/self.transition)
         self.Uniform1f(self.fade, alpha)
+        original = not animate or self.clip or (name in motion.SCENES and not self.can_pose)
+        self.Uniform1i(self.mode, 2 if movie else 1 if original else 0)
+        if original:
+            self.present(seconds, pixels)
+            return
         t = seconds if animate else 42.
         strip = self.width > 5*self.height
         animals = tuple(actors(name, t, strip)) if name not in ("shoal", "goldfish") else ()
