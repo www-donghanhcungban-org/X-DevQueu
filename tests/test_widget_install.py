@@ -67,6 +67,24 @@ class InstallTests(unittest.TestCase):
         self.assertEqual((self.dest / widget.NATURE_FILE).read_text(encoding="utf-8"),
                          Path(widget.__file__).with_name(widget.NATURE_FILE).read_text(encoding="utf-8"))
 
+    def test_update_keeps_personal_stills_with_new_catalog(self):
+        assets = self.source.with_name("vistas")
+        assets.mkdir()
+        (assets / "catalog.json").write_text('[{"id":"base"}]', encoding="utf-8")
+        self.install()
+        library = self.dest / "vistas"
+        personal = '[{"id":"base"},{"id":"personal"}]'
+        (library / "stills.json").write_text(personal, encoding="utf-8")
+        (library / "personal.jpg").write_bytes(b"local")
+        updated = '[{"id":"base"},{"id":"new"}]'
+        (assets / "catalog.json").write_text(updated, encoding="utf-8")
+        (assets / "new.jpg").write_bytes(b"added")
+        self.install()
+        self.assertEqual((library / "catalog.json").read_text(encoding="utf-8"), updated)
+        self.assertEqual((library / "new.jpg").read_bytes(), b"added")
+        self.assertEqual((library / "stills.json").read_text(encoding="utf-8"), personal)
+        self.assertEqual((library / "personal.jpg").read_bytes(), b"local")
+
     def test_scene_module_is_copied_beside_the_widget_and_updated(self):
         nature = self.source.with_name(widget.NATURE_FILE)
         nature.write_text("scenes-v1", encoding="utf-8")

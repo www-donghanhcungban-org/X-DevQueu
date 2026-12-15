@@ -30,13 +30,21 @@ def jpeg_size(path):
 class Vistas(unittest.TestCase):
     def test_assets_match_catalog_and_fit_without_upsampling(self):
         entries = json.loads((v.ROOT/"catalog.json").read_text(encoding="utf-8"))
-        self.assertEqual(len(entries), 48)
+        self.assertEqual(len(entries), 152)
         self.assertEqual(len(nature.VISTAS), len(entries))
-        self.assertEqual(len({row["group"] for row in entries}), 6)
-        self.assertEqual(set(nature.VISTAS), set(v.PROFILES))
+        self.assertEqual(len({row["group"] for row in entries}), 23)
+        self.assertEqual(len({row["source"] for row in entries}), len(entries))
+        self.assertEqual(len(v.PROFILES), 48)
+        self.assertEqual({row["id"] for row in entries if not row.get("photoOnly")}, set(v.PROFILES))
         self.assertFalse(set(nature.VISTAS) & set(nature.CLASSICS))
+        self.assertEqual({p.name for p in v.ROOT.glob("*.jpg")},
+                         {key+suffix for key in nature.VISTAS for suffix in (".jpg", ".small.jpg")})
+        credits = (v.ROOT/"CREDITS.md").read_text(encoding="utf-8")
         for row in entries:
             key = row["id"]
+            self.assertIn(row["source"], credits)
+            if "credit" in row:
+                self.assertIn(row["credit"], credits)
             self.assertGreaterEqual(row["sourceWidth"], 3840)
             self.assertGreaterEqual(row["sourceHeight"], 2400)
             self.assertEqual(jpeg_size(v.ROOT/(key+".jpg")), (3840, 2400))
@@ -53,7 +61,7 @@ class Vistas(unittest.TestCase):
 
         self.assertEqual(clock(1300.9), "moraine")
         self.assertEqual(clock(1301), "woodland")
-        self.assertEqual(clock(1001+48*300), "moraine")
+        self.assertEqual(clock(1001+len(nature.VISTAS)*300), "moraine")
         cfg.update(naturePlaylist="reef,missing,reef,moon,milkyway", natureOffset=1)
         self.assertEqual(nature.rotation(cfg), ("reef", "milkyway"))
         self.assertEqual(clock(1040), "milkyway")

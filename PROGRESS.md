@@ -3,7 +3,7 @@
 ## Ô CPU/RAM
 
 - Dải ghép, AC nhanh, DC cân bằng, US mặc định. Chưa bấm thử ENG ở 250%.
-- Đã cài 200 ảnh tĩnh 3840 × 2400, 24 nhóm. Trộn 3 phút/ảnh, lưu vòng qua khởi động. Đã thử 3 vòng. Video tắt, taskbar xanh đen. Ảnh ở DevqWidget/vistas.
+- Bản công khai có 152 ảnh 4K và 48 liên kết Pexels. Đã kiểm 304 JPEG. Bản cá nhân giữ 200 ảnh, trộn 3 phút/ảnh. Video tắt.
 
 ## Làm đẹp widget taskbar
 
