@@ -1,0 +1,52 @@
+# Nguồn ảnh phong cảnh
+
+Ảnh chụp từ [Unsplash](https://unsplash.com/license). Mỗi ảnh có một bản nền 3840 × 2400 và một hình thu nhỏ cho bộ chọn cảnh.
+
+- [Hồ gương ban mai](https://images.unsplash.com/photo-1493246507139-91e8fad9978e) · 5472 × 3648
+- [Rừng thức giấc](https://images.unsplash.com/photo-1448375240586-882707db888b) · 6000 × 4000
+- [Dưới tầng nắng](https://images.unsplash.com/photo-1530053969600-caed2596d242) · 4000 × 3000
+- [Vũ điệu cực quang](https://images.unsplash.com/photo-1483347756197-71ef80e95f73) · 7360 × 4912
+- [Cáo đỏ](https://images.unsplash.com/photo-1474511320723-9a56873867b5) · 4928 × 3280
+- [Bãi cát bình minh](https://images.unsplash.com/photo-1507525428034-b723cf961d3e) · 4621 × 3072
+- [Đồng hoa dại](https://images.unsplash.com/photo-1470240731273-7821a6eeb6bd) · 5745 × 3830
+- [Rùa biển xanh](https://images.unsplash.com/photo-1518467166778-b88f373ffec7) · 4993 × 2809
+- [Chúa sơn lâm](https://images.unsplash.com/photo-1500463959177-e0869687df26) · 4932 × 3288
+- [Dải Ngân Hà](https://images.unsplash.com/photo-1519681393784-d120267933ba) · 4096 × 2733
+- [Nhà bên hồ](https://images.unsplash.com/photo-1470770841072-f978cf4d019e) · 4513 × 3009
+- [Chim toucan](https://images.unsplash.com/photo-1551085254-e96b210db58a) · 4817 × 4114
+- [Mùa oải hương](https://images.unsplash.com/photo-1499002238440-d264edd596ec) · 6000 × 4000
+- [Vùng cá mập](https://images.unsplash.com/photo-1560275619-4662e36fa65c) · 4675 × 3016
+- [Đồi cổ tích](https://images.unsplash.com/photo-1472214103451-9374bd1c798e) · 7932 × 5291
+- [Cáo tuyết](https://images.unsplash.com/photo-1470093851219-69951fcbb533) · 4800 × 3200
+- [Bờ biển tím](https://images.unsplash.com/photo-1511300636408-a63a89df3482) · 6700 × 4467
+- [Vòm tre](https://images.unsplash.com/photo-1440342359743-84fcb8c21f21) · 5760 × 3840
+- [Đàn cá bạc](https://images.unsplash.com/photo-1544551763-77ef2d0cfc6c) · 4863 × 3242
+- [Voi đồng cỏ](https://images.unsplash.com/photo-1557050543-4d5f4e07ef46) · 5893 × 3315
+- [Đêm trên đỉnh](https://images.unsplash.com/photo-1485470733090-0aae1788d5af) · 4717 × 2984
+- [Đỉnh tuyết](https://images.unsplash.com/photo-1512273222628-4daea6e55abb) · 3972 × 2648
+- [Gấu trúc](https://images.unsplash.com/photo-1564349683136-77e08dba1ef7) · 4290 × 2856
+- [Thác bên vịnh](https://images.unsplash.com/photo-1510414842594-a61c69b5ae57) · 5472 × 3648
+- [Mưa anh đào](https://images.unsplash.com/photo-1462275646964-a0e3386b89fa) · 4896 × 3060
+- [Vườn san hô](https://images.unsplash.com/photo-1546026423-cc4642628d2b) · 4048 × 3036
+- [Hươu cao cổ](https://images.unsplash.com/photo-1534567153574-2b12153a87f0) · 6094 × 4065
+- [Đất đỏ miền Tây](https://images.unsplash.com/photo-1509316785289-025f5b846b35) · 4928 × 3264
+- [Thông đón nắng](https://images.unsplash.com/photo-1511497584788-876760111969) · 6000 × 3375
+- [Mùa di trú](https://images.unsplash.com/photo-1484704324500-528d0ae4dc7d) · 5184 × 3456
+- [Làn nước ngọc](https://images.unsplash.com/photo-1501785888041-af3ef285b470) · 5979 × 3986
+- [Cá đuôi gai](https://images.unsplash.com/photo-1524704796725-9fc3044a58b2) · 5366 × 3439
+- [Sư tử đêm](https://images.unsplash.com/photo-1504173010664-32509aeebb62) · 4807 × 3372
+- [Tinh vân xanh](https://images.unsplash.com/photo-1462331940025-496dfbfc7564) · 7857 × 7462
+- [Thung lũng thu](https://images.unsplash.com/photo-1516687401797-25297ff1462c) · 7839 × 5228
+- [Suối trong rừng](https://images.unsplash.com/photo-1473448912268-2022ce9509d8) · 4561 × 3148
+- [Ngựa vằn](https://images.unsplash.com/photo-1518709594023-6eab9bab7b23) · 4836 × 3869
+- [Ngọn sóng](https://images.unsplash.com/photo-1559827260-dc66d52bef19) · 4957 × 3305
+- [Nắng đầu ngày](https://images.unsplash.com/photo-1470252649378-9c29740c9fa8) · 4159 × 2773
+- [Cá hề](https://images.unsplash.com/photo-1535591273668-578e31182c4f) · 6000 × 4000
+- [Bò cao nguyên](https://images.unsplash.com/photo-1493962853295-0fd70327578a) · 6000 × 4000
+- [Miền cao nguyên](https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05) · 7372 × 4392
+- [Rừng trong mây](https://images.unsplash.com/photo-1482192596544-9eb780fc7f66) · 7952 × 5304
+- [Lụa đỏ](https://images.unsplash.com/photo-1522069169874-c58ec4b76be5) · 5142 × 7242
+- [Sóc nhỏ](https://images.unsplash.com/photo-1504006833117-8886a355efbf) · 5197 × 3465
+- [Trại trên mây](https://images.unsplash.com/photo-1510312305653-8ed496efae75) · 4608 × 3456
+- [Vách đá đón gió](https://images.unsplash.com/photo-1426604966848-d7adac402bff) · 5616 × 3744
+- [Rừng vàng](https://images.unsplash.com/photo-1490682143684-14369e18dce8) · 5472 × 3648

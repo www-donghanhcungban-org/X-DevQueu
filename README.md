@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/www-donghanhcungban-org/X-DevQueu/actions/workflows/tests.yml/badge.svg)](https://github.com/www-donghanhcungban-org/X-DevQueu/actions/workflows/tests.yml)
 
-Repo này chỉ còn widget taskbar Windows 11: hai ô **CPU** (kèm GHz) và **RAM** của Windows, cùng cảnh thiên nhiên động phủ taskbar. Daemon, hàng đợi `devq`, shim, hook, dashboard và ô hàng đợi RUN | WAIT | OUT đã được gỡ; widget không còn gọi WSL.
+X-DevQueu cho Windows 11 cung cấp thư viện phong cảnh 4K và thanh tác vụ có các chỉ số **CPU** (%, GHz, W và °C khi máy hỗ trợ) và **RAM** của Windows, cùng cảnh thiên nhiên cho taskbar và desktop. Daemon, hàng đợi `devq`, shim, hook, dashboard và ô hàng đợi RUN | WAIT | OUT đã được gỡ; widget không còn gọi WSL.
 
 ## Dùng
 
@@ -14,7 +14,27 @@ python3 -m devqueue status
 python3 -m devqueue uninstall [--purge] # thoát widget, tắt tự khởi động; --purge xoá luôn thư mục cài
 ```
 
-Chạy lại `install` để cập nhật; `config.json` đã chỉnh được giữ nguyên (trừ khi có `--reset-config`). Chuột phải vào widget để làm mới, đổi cảnh hoặc thoát. Chi tiết và giới hạn: [docs/specs/taskbar-widget.md](docs/specs/taskbar-widget.md).
+Chạy lại `install` để cập nhật; `config.json` đã chỉnh được giữ nguyên (trừ khi có `--reset-config`).
+
+### Điều khiển thanh tác vụ
+
+- **Khay hệ thống** gộp các chỉ báo vào thanh CPU/RAM. Nhấn mũi tên ở đầu trái để mở khay ẩn, nhấn mã ngôn ngữ để chọn bàn phím. Ở đầu phải, nhấn Wi-Fi, loa hoặc pin để mở cài đặt nhanh, nhấn giờ để mở lịch. Nhấp phải thanh CPU/RAM → **Điều khiển** → **Khay hệ thống** để bật hoặc tắt. Tắt công tắc hay thoát widget sẽ hiện lại các mục gốc.
+- Nhấn **lá** để chọn Tiết kiệm pin hoặc **tia sét** để chọn Hiệu năng cao. Nhấn lại nút đang chọn để về Cân bằng. Nút nằm ở mép phải thanh số liệu, kể cả khi thu gọn.
+- Nhấp phải để mở **Điều khiển**. Công tắc **Tự đổi khi cắm hoặc rút sạc** chọn Hiệu năng cao khi cắm sạc và Cân bằng khi dùng pin. Bạn vẫn có thể đổi thủ công cho tới khi đổi nguồn hoặc khởi động lại widget. Khi tắt tự động, Windows giữ lựa chọn riêng cho mỗi nguồn.
+- Dấu chọn cho biết chế độ đã lưu. Chấm đỏ báo Windows đang áp dụng chế độ khác. Xem dòng dưới ba nút nguồn để biết trạng thái. Tiết kiệm pin chọn chế độ Best Power Efficiency và giới hạn hoạt cảnh ở 6 khung/giây. Công tắc Energy Saver riêng của Windows giữ nguyên.
+- Nhấp trái lên số liệu để mở **Hiệu năng**. Nhấn một hàng để đổi biểu đồ trong 60 mẫu gần nhất. Nhấn lại thanh số liệu, nút đóng hoặc nhấp ngoài bảng để đóng.
+
+### Cảnh nền và Desktop
+
+Mở **X-DevQueu - Vistas 4K** từ Start hoặc nhấp phải thanh CPU/RAM và chọn **Mở thư viện 4K**. Trình cài dùng WPF và trình biên dịch .NET Framework 4 của Windows 64 bit. Đóng thư viện trước khi cập nhật.
+
+- 48 ảnh gốc đủ lớn để cắt thành 3840 × 2400. Tìm kiếm có hoặc không có dấu. Bấm trái tim để lưu vào **Yêu thích**. **Xem động** dựng thử ở 3840 × 2400 mà vẫn giữ nền hiện tại.
+- **Ghim cảnh** giữ một cảnh. **Luân phiên** dùng nhóm cảnh hiện ra sau khi lọc, bắt đầu từ cảnh đang chọn. Mở **Tất cả** và chọn **Mỗi 5 phút** để chạy trọn bộ 4K trong bốn giờ. Đổi bộ lọc sau đó không thay đổi danh sách đang chạy cho đến khi bạn áp dụng lại.
+- Trong **Cảnh nền** trên taskbar, duyệt sáu trang ảnh hoặc dùng **Bộ cảnh cổ điển** cho ba cảnh hồ OpenGL và sáu cảnh minh họa. Bấm mũi tên cạnh tên cảnh để chuyển nhanh.
+- Chọn **Tắt**, **Tĩnh** hoặc **Động** cho từng lớp. Taskbar và desktop dùng chung lịch. Tắt Desktop để hiện lại hình nền Windows. Bản cài mới mặc định tắt Desktop.
+- Độ phủ taskbar điều chỉnh độ đậm. Ưu tiên biểu tượng giữ biểu tượng ở phía trước. Trên máy có OpenGL 3.3, các hiệu ứng và mô hình 3D chạy trực tiếp trên ảnh chụp. 18 ảnh có chuyển động cho chính các con vật trong ảnh, gồm chớp mắt, nhịp thở, chuyển động tai, cánh và vây. Động tác được mô phỏng từ một góc chụp. Cá nhỏ ở xa chuyển động theo đàn. Khi thiếu OpenGL, bộ 4K dùng ảnh tĩnh.
+
+[Nguồn ảnh và giấy phép](devqueue/vistas/CREDITS.md) · Xem [cách đọc số liệu và các giới hạn](docs/specs/taskbar-widget.md).
 
 ## Phát triển
 

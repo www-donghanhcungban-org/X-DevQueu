@@ -39,3 +39,6 @@ Thumbs.db
 
 # Base-AI-Coding local state
 .baseline-state/
+
+# Offline personal film library
+/devqueue/films/

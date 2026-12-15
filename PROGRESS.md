@@ -2,8 +2,8 @@
 
 ## Ô CPU/RAM
 
-- Đã làm nổi ô và chữ, chỉnh ngưỡng màu CPU/RAM; GHz đọc PDH `Actual Frequency`. Đã cài lại, thử đọc 3,93 GHz.
-- Gate xanh: 113 test (2 bỏ qua), 15 test Windows đạt, coverage nhánh 100%; xem PNG GDI+ nhiều kích thước.
+- Dải ghép, AC nhanh, DC cân bằng, US mặc định. Chưa bấm thử ENG ở 250%.
+- Đã cài 200 ảnh tĩnh 3840 × 2400, 24 nhóm. Trộn 3 phút/ảnh, lưu vòng qua khởi động. Đã thử 3 vòng. Video tắt, taskbar xanh đen. Ảnh ở DevqWidget/vistas.
 
 ## Làm đẹp widget taskbar
 

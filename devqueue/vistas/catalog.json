@@ -1,0 +1,386 @@
+[
+  {
+    "id": "moraine",
+    "title": "Hồ gương ban mai",
+    "group": "Núi & hồ",
+    "detail": "Nắng hồng trên đỉnh núi, đại bàng lượn và cá hồi bật khỏi mặt hồ.",
+    "sourceWidth": 5472,
+    "sourceHeight": 3648
+  },
+  {
+    "id": "woodland",
+    "title": "Rừng thức giấc",
+    "group": "Rừng & hoa",
+    "detail": "Vệt nắng xuyên qua tán lá và cánh bướm xanh giữa rừng.",
+    "sourceWidth": 6000,
+    "sourceHeight": 4000
+  },
+  {
+    "id": "abyss",
+    "title": "Dưới tầng nắng",
+    "group": "Dưới biển",
+    "detail": "Cá đuối, sứa và đàn cá bơi dưới những tia nắng xuyên mặt biển.",
+    "sourceWidth": 4000,
+    "sourceHeight": 3000
+  },
+  {
+    "id": "borealis",
+    "title": "Vũ điệu cực quang",
+    "group": "Trời sao",
+    "detail": "Những dải sáng xanh trôi giữa ngàn sao trên rừng thông.",
+    "sourceWidth": 7360,
+    "sourceHeight": 4912
+  },
+  {
+    "id": "fox",
+    "title": "Cáo đỏ",
+    "group": "Muông thú",
+    "detail": "Bộ lông màu lửa giữa miền tuyết trắng.",
+    "sourceWidth": 4928,
+    "sourceHeight": 3280
+  },
+  {
+    "id": "lagoon",
+    "title": "Bãi cát bình minh",
+    "group": "Biển & đảo",
+    "detail": "Hải âu đón nắng và đôi cá heo vượt sóng.",
+    "sourceWidth": 4621,
+    "sourceHeight": 3072
+  },
+  {
+    "id": "prairie",
+    "title": "Đồng hoa dại",
+    "group": "Rừng & hoa",
+    "detail": "Thỏ rừng nhảy giữa cánh đồng hoa vàng và bướm.",
+    "sourceWidth": 5745,
+    "sourceHeight": 3830
+  },
+  {
+    "id": "turtle",
+    "title": "Rùa biển xanh",
+    "group": "Dưới biển",
+    "detail": "Cận cảnh rùa biển trong làn nước trong vắt.",
+    "sourceWidth": 4993,
+    "sourceHeight": 2809
+  },
+  {
+    "id": "tiger",
+    "title": "Chúa sơn lâm",
+    "group": "Muông thú",
+    "detail": "Hổ vằn nghỉ trên gốc cây giữa rừng.",
+    "sourceWidth": 4932,
+    "sourceHeight": 3288
+  },
+  {
+    "id": "milkyway",
+    "title": "Dải Ngân Hà",
+    "group": "Trời sao",
+    "detail": "Vệt sao băng ngang qua sườn núi phủ tuyết.",
+    "sourceWidth": 4096,
+    "sourceHeight": 2733
+  },
+  {
+    "id": "boathouse",
+    "title": "Nhà bên hồ",
+    "group": "Núi & hồ",
+    "detail": "Sương mây dưới vách đá, chim lượn trên mặt nước.",
+    "sourceWidth": 4513,
+    "sourceHeight": 3009
+  },
+  {
+    "id": "toucan",
+    "title": "Chim toucan",
+    "group": "Muông thú",
+    "detail": "Chiếc mỏ bảy màu giữa mưa rừng nhiệt đới.",
+    "sourceWidth": 4817,
+    "sourceHeight": 4114
+  },
+  {
+    "id": "lavender",
+    "title": "Mùa oải hương",
+    "group": "Rừng & hoa",
+    "detail": "Bướm cam bay dọc những luống hoa tím cuối ngày.",
+    "sourceWidth": 6000,
+    "sourceHeight": 4000
+  },
+  {
+    "id": "shark",
+    "title": "Vùng cá mập",
+    "group": "Dưới biển",
+    "detail": "Cá mập và những vân nắng trên đáy biển.",
+    "sourceWidth": 4675,
+    "sourceHeight": 3016
+  },
+  {
+    "id": "hills",
+    "title": "Đồi cổ tích",
+    "group": "Núi & hồ",
+    "detail": "Thỏ chạy qua thảm cỏ giữa những ngọn đồi.",
+    "sourceWidth": 7932,
+    "sourceHeight": 5291
+  },
+  {
+    "id": "arctic",
+    "title": "Cáo tuyết",
+    "group": "Muông thú",
+    "detail": "Bộ lông trắng dưới ánh chiều tím vùng cực.",
+    "sourceWidth": 4800,
+    "sourceHeight": 3200
+  },
+  {
+    "id": "violet",
+    "title": "Bờ biển tím",
+    "group": "Biển & đảo",
+    "detail": "Vách núi phản chiếu trên bãi cát lúc thủy triều xuống.",
+    "sourceWidth": 6700,
+    "sourceHeight": 4467
+  },
+  {
+    "id": "bamboo",
+    "title": "Vòm tre",
+    "group": "Rừng & hoa",
+    "detail": "Nắng đan giữa những ngọn tre xanh.",
+    "sourceWidth": 5760,
+    "sourceHeight": 3840
+  },
+  {
+    "id": "shoal",
+    "title": "Đàn cá bạc",
+    "group": "Dưới biển",
+    "detail": "Đàn cá ánh bạc, rùa và bọt khí li ti trong nước.",
+    "sourceWidth": 4863,
+    "sourceHeight": 3242
+  },
+  {
+    "id": "elephant",
+    "title": "Voi đồng cỏ",
+    "group": "Muông thú",
+    "detail": "Một chú voi lớn giữa đồng cỏ khô và trời mây.",
+    "sourceWidth": 5893,
+    "sourceHeight": 3315
+  },
+  {
+    "id": "polar",
+    "title": "Đêm trên đỉnh",
+    "group": "Trời sao",
+    "detail": "Sao băng vụt qua bầu trời đêm xanh thẳm.",
+    "sourceWidth": 4717,
+    "sourceHeight": 2984
+  },
+  {
+    "id": "frost",
+    "title": "Đỉnh tuyết",
+    "group": "Núi & hồ",
+    "detail": "Đàn đại bàng sải cánh trong tuyết trắng.",
+    "sourceWidth": 3972,
+    "sourceHeight": 2648
+  },
+  {
+    "id": "panda",
+    "title": "Gấu trúc",
+    "group": "Muông thú",
+    "detail": "Bữa trưa dưới tán tre rì rào.",
+    "sourceWidth": 4290,
+    "sourceHeight": 2856
+  },
+  {
+    "id": "cove",
+    "title": "Thác bên vịnh",
+    "group": "Biển & đảo",
+    "detail": "Một dòng thác nhỏ đổ xuống bãi cát khuất sau ghềnh đá.",
+    "sourceWidth": 5472,
+    "sourceHeight": 3648
+  },
+  {
+    "id": "sakura",
+    "title": "Mưa anh đào",
+    "group": "Rừng & hoa",
+    "detail": "Cánh hoa hồng xoay theo gió trên nền trời xanh.",
+    "sourceWidth": 4896,
+    "sourceHeight": 3060
+  },
+  {
+    "id": "reef",
+    "title": "Vườn san hô",
+    "group": "Dưới biển",
+    "detail": "Rùa biển và đàn cá nhiệt đới bơi trên rạn san hô.",
+    "sourceWidth": 4048,
+    "sourceHeight": 3036
+  },
+  {
+    "id": "giraffe",
+    "title": "Hươu cao cổ",
+    "group": "Muông thú",
+    "detail": "Hươu cao cổ và ngựa vằn bên bìa rừng.",
+    "sourceWidth": 6094,
+    "sourceHeight": 4065
+  },
+  {
+    "id": "mesa",
+    "title": "Đất đỏ miền Tây",
+    "group": "Núi & hồ",
+    "detail": "Những cột đá sa mạc và đàn chim lượn trong nắng.",
+    "sourceWidth": 4928,
+    "sourceHeight": 3264
+  },
+  {
+    "id": "summit",
+    "title": "Thông đón nắng",
+    "group": "Rừng & hoa",
+    "detail": "Đom đóm lấp lánh dưới rừng thông lúc chạng vạng.",
+    "sourceWidth": 6000,
+    "sourceHeight": 3375
+  },
+  {
+    "id": "geese",
+    "title": "Mùa di trú",
+    "group": "Muông thú",
+    "detail": "Đàn ngỗng trời sải cánh giữa tầng mây.",
+    "sourceWidth": 5184,
+    "sourceHeight": 3456
+  },
+  {
+    "id": "turquoise",
+    "title": "Làn nước ngọc",
+    "group": "Núi & hồ",
+    "detail": "Thuyền gỗ và cá hồi trên mặt nước xanh ngọc.",
+    "sourceWidth": 5979,
+    "sourceHeight": 3986
+  },
+  {
+    "id": "tang",
+    "title": "Cá đuôi gai",
+    "group": "Dưới biển",
+    "detail": "Cá tím, sứa phát sáng và những hạt nước lấp lánh.",
+    "sourceWidth": 5366,
+    "sourceHeight": 3439
+  },
+  {
+    "id": "pride",
+    "title": "Sư tử đêm",
+    "group": "Muông thú",
+    "detail": "Ánh mắt sư tử giữa thảm lá xanh và đom đóm.",
+    "sourceWidth": 4807,
+    "sourceHeight": 3372
+  },
+  {
+    "id": "nebula",
+    "title": "Tinh vân xanh",
+    "group": "Trời sao",
+    "detail": "Bụi sao, mây khí và những đốm sáng xa.",
+    "sourceWidth": 7857,
+    "sourceHeight": 7462
+  },
+  {
+    "id": "autumn",
+    "title": "Thung lũng thu",
+    "group": "Núi & hồ",
+    "detail": "Mây mờ trên những hàng cây đang thay lá.",
+    "sourceWidth": 7839,
+    "sourceHeight": 5228
+  },
+  {
+    "id": "creek",
+    "title": "Suối trong rừng",
+    "group": "Rừng & hoa",
+    "detail": "Dòng suối xanh lặng giữa rừng thông, cá hồi và bướm.",
+    "sourceWidth": 4561,
+    "sourceHeight": 3148
+  },
+  {
+    "id": "zebra",
+    "title": "Ngựa vằn",
+    "group": "Muông thú",
+    "detail": "Đàn ngựa đi qua đồng cỏ vàng trải dài đến chân trời.",
+    "sourceWidth": 4836,
+    "sourceHeight": 3869
+  },
+  {
+    "id": "breaker",
+    "title": "Ngọn sóng",
+    "group": "Biển & đảo",
+    "detail": "Bọt nước trắng trên những con sóng đại dương.",
+    "sourceWidth": 4957,
+    "sourceHeight": 3305
+  },
+  {
+    "id": "dew",
+    "title": "Nắng đầu ngày",
+    "group": "Rừng & hoa",
+    "detail": "Cánh bướm và thỏ trên sườn đồi phủ sương sớm.",
+    "sourceWidth": 4159,
+    "sourceHeight": 2773
+  },
+  {
+    "id": "clown",
+    "title": "Cá hề",
+    "group": "Dưới biển",
+    "detail": "Lớp vảy màu cam và những sọc trắng giữa rạn san hô.",
+    "sourceWidth": 6000,
+    "sourceHeight": 4000
+  },
+  {
+    "id": "yak",
+    "title": "Bò cao nguyên",
+    "group": "Muông thú",
+    "detail": "Bộ lông nâu dài giữa đồng cỏ đá miền núi.",
+    "sourceWidth": 6000,
+    "sourceHeight": 4000
+  },
+  {
+    "id": "highlands",
+    "title": "Miền cao nguyên",
+    "group": "Núi & hồ",
+    "detail": "Mây mỏng giữa những tầng đồi và bóng chim xa.",
+    "sourceWidth": 7372,
+    "sourceHeight": 4392
+  },
+  {
+    "id": "mists",
+    "title": "Rừng trong mây",
+    "group": "Rừng & hoa",
+    "detail": "Từng lớp sương trôi qua ngọn cây.",
+    "sourceWidth": 7952,
+    "sourceHeight": 5304
+  },
+  {
+    "id": "goldfish",
+    "title": "Lụa đỏ",
+    "group": "Dưới biển",
+    "detail": "Vây cá vàng óng đỏ trên nền nước tối.",
+    "sourceWidth": 5142,
+    "sourceHeight": 7242
+  },
+  {
+    "id": "squirrel",
+    "title": "Sóc nhỏ",
+    "group": "Muông thú",
+    "detail": "Đôi tai bông và những đốm sáng trong đêm.",
+    "sourceWidth": 5197,
+    "sourceHeight": 3465
+  },
+  {
+    "id": "camp",
+    "title": "Trại trên mây",
+    "group": "Núi & hồ",
+    "detail": "Ánh lửa và vệt nắng cuối ngày trên biển mây.",
+    "sourceWidth": 4608,
+    "sourceHeight": 3456
+  },
+  {
+    "id": "valley",
+    "title": "Vách đá đón gió",
+    "group": "Núi & hồ",
+    "detail": "Đồng cỏ dưới chân núi, đại bàng và thỏ rừng.",
+    "sourceWidth": 5616,
+    "sourceHeight": 3744
+  },
+  {
+    "id": "ember",
+    "title": "Rừng vàng",
+    "group": "Rừng & hoa",
+    "detail": "Lớp nắng màu hổ phách giữa hai sườn núi.",
+    "sourceWidth": 5472,
+    "sourceHeight": 3648
+  }
+]
