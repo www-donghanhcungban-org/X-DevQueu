@@ -23,6 +23,8 @@ public class Scene {
     public string title {get;set;}
     public string group {get;set;}
     public string detail {get;set;}
+    public string source {get;set;}
+    public string credit {get;set;}
     public bool photoOnly {get;set;}
 }
 
@@ -124,19 +126,27 @@ public sealed class Vistas : Window {
     static long Now(){return (long)(DateTime.UtcNow-new DateTime(1970,1,1)).TotalSeconds;}
     int Period(){return Math.Max(1,Math.Min(120,Get("natureMinutes",5)));}
     long Age(){return Math.Max(0,Now()-Get("natureEpoch",0));}
+    bool Shuffle { get {return Get("natureShuffle",false);} }
     string Playing(){
         string mode=Get("natureScene","auto");
         if(mode!="cinema")return mode;
+        // Only the widget advances this cursor so resuming from sleep never skips photos.
+        if(Shuffle){
+            var order=Get("natureOrder","").Split(',');
+            int cursor=Get("natureOffset",0);
+            if(cursor>=0 && cursor<order.Length && catalog.Any(x=>x.id==order[cursor]))return order[cursor];
+        }
         var ids=Get("naturePlaylist","").Split(',').Where(s=>catalog.Any(x=>x.id==s)).Distinct().ToList();
         if(ids.Count==0)ids=catalog.Select(x=>x.id).ToList();
-        long offset=Age()/(Period()*60)+Get("natureOffset",0);
+        long offset=(Shuffle?0:Age()/(Period()*60))+Get("natureOffset",0);
         return ids[(int)((offset%ids.Count+ids.Count)%ids.Count)];
     }
     void Label(){
         Scene item=catalog.FirstOrDefault(x=>x.id==current);
         string label=item==null?"Cảnh cổ điển":item.title;
         bool auto=Get("natureScene","auto")=="cinema";
-        var wait=TimeSpan.FromSeconds(60*Period()-Age()%(60*Period()));
+        int period=60*Period();
+        var wait=TimeSpan.FromSeconds(Shuffle?Math.Max(0,period-Age()):period-Age()%period);
         status.Text=(!Get("nature",true)&&!Get("natureDesktop",false))?"Đã tắt nền":
             label+(auto?"  ·  "+((int)wait.TotalMinutes).ToString("00")+":"+wait.Seconds.ToString("00"):"");
     }
@@ -162,15 +172,23 @@ public sealed class Vistas : Window {
             cfg["vistasFavorites"]=String.Join(",",catalog.Where(x=>fav.Contains(x.id)).Select(x=>x.id));
         });
     }
-    void Apply(bool rotate,int minutes){
+    void Apply(bool rotate,int minutes,bool? shuffle=null){
         if(visible.Count==0)return;
         var ids=visible.Select(x=>x.id).ToList();
         Save(delegate{
+            string list=rotate && ids.Count!=catalog.Count?String.Join(",",ids):"";
+            bool mix=shuffle??Shuffle;
+            bool keep=rotate && mix && Shuffle && Get("natureScene","")=="cinema" &&
+                      list==Get("naturePlaylist","") && Get("natureOrder","")!="";
+            if(!keep){
+                cfg["natureOffset"]=Math.Max(0,ids.IndexOf(selected.id));
+                cfg["natureOrder"]="";
+            }
+            cfg["natureShuffle"]=mix;
             cfg["natureScene"]=rotate?"cinema":selected.id;
             cfg["natureMinutes"]=minutes;
-            cfg["natureOffset"]=Math.Max(0,ids.IndexOf(selected.id));
             cfg["natureEpoch"]=(int)Now();
-            cfg["naturePlaylist"]=rotate && ids.Count!=catalog.Count?String.Join(",",ids):"";
+            cfg["naturePlaylist"]=list;
             if(!Get("natureDesktop",false)&&!Get("nature",false))cfg["natureDesktop"]=true;
         });
     }
@@ -334,7 +352,7 @@ public sealed class Vistas : Window {
     void Tools(){
         toolbar.Children.Clear();
         var schedule=ActionButton("Mỗi "+Period()+" phút","\uE823","#1B3439",Mint,delegate{});
-        schedule.ToolTip="Chạy luân phiên các cảnh đang hiển thị";
+        schedule.ToolTip="Chọn thứ tự phát và thời gian đổi ảnh";
         schedule.Margin=new Thickness(12,0,0,0);
         schedule.Click+=delegate{
             var menu=Stack();
@@ -344,7 +362,13 @@ public sealed class Vistas : Window {
                               AllowsTransparency=true,VerticalOffset=6};
             var heading=Text("Luân phiên "+visible.Count+" cảnh",13,Soft,true);
             heading.Margin=new Thickness(10,5,12,9);menu.Children.Add(heading);
-            foreach(int n in new[]{1,5,10,15,30,60}){
+            var shuffle=ActionButton(Shuffle?"Ngẫu nhiên  ✓":"Ngẫu nhiên","\uE8B1",Shuffle?"#213B3C":"Transparent",
+                                     Shuffle?Mint:Light,delegate{fly.IsOpen=false;Apply(true,Period(),!Shuffle);});
+            shuffle.IsEnabled=visible.Count>0;
+            shuffle.ToolTip="Xem hết mỗi ảnh một lần trước khi trộn lại";
+            menu.Children.Add(shuffle);
+            var line=Box(B(Line),0);line.Height=1;line.Margin=new Thickness(7,7,7,6);menu.Children.Add(line);
+            foreach(int n in new[]{1,3,5,10,15,30,60}){
                 var b=ActionButton(n+" phút",Period()==n?"\uE73E":"",n==Period()?"#213B3C":"Transparent",
                                  n==Period()?Mint:Light,delegate{fly.IsOpen=false; Apply(true,n);});
                 b.IsEnabled=visible.Count>0;
@@ -394,7 +418,11 @@ public sealed class Vistas : Window {
             {"Núi & hồ","\uE91B"},{"Rừng & hoa","\uE8BE"},{"Biển & đảo","\uE81E"},
             {"Dưới biển","\uE90C"},{"Muông thú","\uE8FA"},{"Trời sao","\uE708"},
             {"Thành phố","\uEC06"},{"Kiến trúc","\uE80F"},{"Nội thất","\uE7F4"},
-            {"Tốc độ","\uE804"},{"Du lịch","\uE909"},{"Sắc màu","\uE790"}
+            {"Tốc độ","\uE804"},{"Du lịch","\uE909"},{"Sắc màu","\uE790"},
+            {"Thú cưng","\uE8FA"},{"Chim trời","\uE709"},{"Hoa & lá","\uE8BE"},
+            {"Cận cảnh","\uE71E"},{"Phiêu lưu","\uE81D"},{"Vũ trụ","\uE7C1"},
+            {"Trà & cà phê","\uEC32"},{"Âm nhạc","\uE8D6"},{"Ẩm thực","\uED56"},
+            {"Sách & ảnh","\uE82D"},{"Công nghệ","\uE770"},{"Thể thao","\uE805"}
         };
         foreach(var group in catalog.GroupBy(x=>x.group)){
             string icon;
@@ -407,7 +435,11 @@ public sealed class Vistas : Window {
         Layer("Desktop","natureDesktop","desktopStill","\uE7F4");
         Layer("Taskbar","nature","natureStill","\uE737");
         if(Still){
-            var mode=Text("Ảnh tĩnh   ·   3840 × 2400",12,Soft,true);
+            string order=Get("natureOrder","");
+            bool playing=Shuffle&&Get("natureScene","")=="cinema"&&order.Length>0;
+            var mode=Text(playing?"Ngẫu nhiên   ·   "+(Get("natureOffset",0)+1)+" / "+order.Split(',').Length:
+                          "Ảnh tĩnh   ·   3840 × 2400",12,playing?Mint:Soft,true);
+            if(playing)mode.ToolTip="Mỗi ảnh xuất hiện một lần trong một vòng";
             mode.Margin=new Thickness(10,12,0,0);actions.Children.Add(mode);return;
         }
         int fps=Get("natureFps",16);
@@ -451,6 +483,8 @@ public sealed class Vistas : Window {
         bool hasFilm=!Still&&films.Contains(selected.id);
         bool still=Still||selected.photoOnly;
         tag.Child=Text((still?"ẢNH 4K":hasFilm?"▶   PHIM 4K":"4K")+"    /    "+selected.group.ToUpperInvariant(),11.4,hasFilm?Mint:Light,true);
+        if(!String.IsNullOrEmpty(selected.source))
+            tag.ToolTip=(String.IsNullOrEmpty(selected.credit)?"":selected.credit+"\nCC BY 4.0  ·  Cắt khung 16∶10\n")+selected.source;
         meta.Children.Add(tag);
         if(selected.id==current && (Get("nature",true)||Get("natureDesktop",false))){
             var active=Box(B("#CF133C38"),8);active.Padding=new Thickness(11,6,11,6);
@@ -474,8 +508,9 @@ public sealed class Vistas : Window {
                               "#B9263944",Light,delegate{if(still)PreviewPhoto();else PreviewScene();});
         if(still)play.ToolTip="Toàn màn hình   ·   ←  →  chuyển ảnh   ·   Esc để đóng";
         play.Margin=new Thickness(9,0,0,0);buttons.Children.Add(play);
-        var rotate=ActionButton("Luân phiên  ·  "+visible.Count,"\uE8EE","#B9263944",Light,delegate{Apply(true,Period());});
-        rotate.ToolTip="Chạy lần lượt các cảnh đang lọc, bắt đầu từ cảnh này";
+        var rotate=ActionButton((Shuffle?"Trộn ảnh":"Luân phiên")+"  ·  "+visible.Count,Shuffle?"\uE8B1":"\uE8EE","#B9263944",Light,delegate{Apply(true,Period());});
+        rotate.ToolTip=Shuffle?"Trộn nhóm ảnh đang lọc. Giữ tiến độ khi nhóm ảnh không đổi.":
+                               "Chạy lần lượt các cảnh đang lọc, bắt đầu từ cảnh này";
         rotate.Margin=new Thickness(9,0,0,0);buttons.Children.Add(rotate);
         bodyPane.Children.Add(buttons);
         Add(hero,Pos(bodyPane,HorizontalAlignment.Stretch,VerticalAlignment.Bottom,27,0,120,25));
@@ -634,10 +669,16 @@ public sealed class Vistas : Window {
         Apply(false,5);
         if(Playing()!="turtle")throw new Exception("Ghim");
         Choose("Dưới biển"); Step(1); Apply(true,15);
-        if(Get("naturePlaylist","").Split(',').Length!=8||Playing()!=selected.id||Period()!=15)throw new Exception("Chủ đề");
+        if(Get("naturePlaylist","").Split(',').Length!=visible.Count||Playing()!=selected.id||Period()!=15)throw new Exception("Chủ đề");
         Save(delegate{cfg["natureEpoch"]=(int)Now()-900;});
         if(Playing()==selected.id)throw new Exception("Đổi cảnh");
-        Choose(All);Apply(true,5);Read();
+        Apply(true,3,true);
+        string order=String.Join(",",visible.Select(x=>x.id).Reverse());
+        Save(delegate{cfg["natureOrder"]=order;cfg["natureOffset"]=1;cfg["natureEpoch"]=(int)Now()-1800;});
+        if(Playing()!=order.Split(',')[1]||Period()!=3)throw new Exception("Trộn ảnh");
+        Apply(true,10);Read();
+        if(Playing()!=order.Split(',')[1]||Get("natureOrder","")!=order)throw new Exception("Giữ vòng");
+        Choose(All);Apply(true,5,false);Read();
         if(Get("naturePlaylist","?")!=""||Period()!=5||!Get("autoPower",false)||Get("keep",0)!=742)throw new Exception("Cấu hình");
     }
     [STAThread] public static int Main(string[] args){
@@ -656,6 +697,8 @@ public sealed class Vistas : Window {
                     else if(args[0]=="--preview"||args[0]=="--stills"){
                         if(args[0]=="--stills")window.Save(delegate{
                             window.cfg["desktopStill"]=true;window.cfg["natureStill"]=true;
+                            window.cfg["natureShuffle"]=true;window.cfg["natureMinutes"]=3;
+                            window.cfg["natureOrder"]=String.Join(",",window.catalog.Select(x=>x.id));
                         });
                         if(args.Length>=4)window.Choose(args[3]);
                         window.Export(args[1],args.Length>=3?int.Parse(args[2]):1);

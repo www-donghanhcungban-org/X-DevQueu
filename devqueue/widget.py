@@ -30,6 +30,7 @@ from pathlib import Path
 
 LANDSCAPE = {"nature": True, "natureScene": "auto", "natureOffset": 0, "natureMinutes": 5, "natureFps": 20,
              "natureDesktop": False, "desktopStill": False, "natureStill": False, "natureOpacity": 100,
+             "natureShuffle": False, "natureOrder": "",
              "iconsFront": True, "natureEpoch": 0, "naturePlaylist": ""}
 DEFAULTS = {"intervalSeconds": 1, "size": 32, "offsetX": 0, "offsetY": 0, "theme": "auto", "compact": False,
             "autoPower": False, "systemTray": True, **LANDSCAPE}
@@ -314,6 +315,8 @@ def scene_options(config):
             ("Độ phủ taskbar", "natureOpacity", (60, 85, 100), ("60%", "85%", "100%")),
             ("Chuyển động", "natureFps", (8, 16, 24), ("Tiết kiệm", "Cân bằng", "Mượt")),
             ("Đổi cảnh", "natureMinutes", (1, 5, 15), ("1 phút", "5 phút", "15 phút"))):
+        if key == "natureMinutes" and (config.get("natureShuffle") or config[key] == 3):
+            values, labels = (1, 3, 5), ("1 phút", "3 phút", "5 phút")
         current = config[key]
         active = values.index(current) if current in values else None
         changes = [{key: value} for value in values]
@@ -1559,6 +1562,10 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
                 last_config = stamp
         except OSError:
             pass
+        if panel and nature.shuffled(config) and (config["natureDesktop"] or config["nature"]):
+            step = nature.shuffle_step(config, time.time())
+            if step and save_style(config_path, step, step):
+                config.update(step)
         sync_power()
         runtime = scene_runtime(config, state["power"])
         current = {key: runtime[key] for key in LANDSCAPE}
@@ -1616,8 +1623,10 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
         if isinstance(action, dict):
             if "natureMinutes" in action:
                 action = dict(action, natureEpoch=int(time.time()))
-                if config["natureScene"] in nature.VISTAS:
-                    action.update(natureScene="cinema", naturePlaylist="")
+                if nature.shuffled(config):
+                    action["natureOffset"] = config["natureOffset"]
+                elif config["natureScene"] in nature.VISTAS:
+                    action.update(natureScene="cinema", naturePlaylist="", natureOrder="")
             update_settings(action)
         elif action in ("menu", "details", "gallery", "close"):
             if action == "gallery":
@@ -1658,7 +1667,9 @@ def run(config: dict, config_path: Path) -> int:  # pragma: no cover - cần Win
             except OSError:
                 u.MessageBoxW(hwnd, "Không mở được thư viện 4K. Hãy cài lại ứng dụng.", "X-DevQueu", 0x30)
         elif action == "next":
-            if config["natureScene"] in ("auto", "cinema"):
+            if nature.shuffled(config):
+                update_settings(nature.shuffle_step(config, time.time(), advance=True))
+            elif config["natureScene"] in ("auto", "cinema"):
                 update_settings({"natureOffset": (config["natureOffset"] + 1) % len(nature.rotation(config))})
             else:
                 names = tuple(nature.GALLERY)

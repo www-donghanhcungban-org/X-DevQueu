@@ -54,11 +54,59 @@ def rotation(config):
     return SCENES + LAKES + tuple(VISTAS)
 
 
+def shuffled(config):
+    return config.get("natureScene") == "cinema" and config.get("natureShuffle", False)
+
+
+def shuffle_step(config, now, advance=False, rng=None):
+    """Widget là nơi duy nhất tăng vị trí. Khi máy ngủ, không bỏ qua ảnh."""
+    if not shuffled(config) or not VISTAS:
+        return {}
+    ids = rotation(config)
+    order = config.get("natureOrder", "").split(",")
+    cursor = config.get("natureOffset", 0)
+    start = config.get("natureEpoch", 0)
+    period = max(1, config["natureMinutes"])*60
+    valid = len(order) == len(ids) and set(order) == set(ids) and 0 <= cursor < len(ids)
+    if valid and not advance and start <= now < start+period:
+        return {}
+    rng = rng or random.SystemRandom()
+    if not valid:
+        # Giữ các ảnh đã xem ở đầu danh sách khi thư viện được bổ sung.
+        if order != [""] and 0 <= cursor < len(order) and order[cursor] in ids:
+            seen = list(dict.fromkeys(key for key in order[:cursor+1] if key in ids))
+            seen.remove(order[cursor])
+            seen.append(order[cursor])
+        else:
+            seen = [ids[cursor % len(ids)]]
+        displayed = set(seen)
+        remaining = [key for key in ids if key not in displayed]
+        rng.shuffle(remaining)
+        order, cursor = seen+remaining, len(seen)-1
+    elif advance or now >= start+period:
+        cursor += 1
+        if cursor == len(order):
+            last = order[-1]
+            rng.shuffle(order)
+            if len(order) > 1 and order[0] == last:
+                swap = rng.randrange(1, len(order))
+                order[0], order[swap] = order[swap], order[0]
+            cursor = 0
+    return {"natureOrder": ",".join(order), "natureOffset": cursor, "natureEpoch": int(now)}
+
+
 def scene_choice(config: dict, now: float) -> tuple[str, int]:
     """Cùng nguồn thời gian cho desktop và taskbar, cảnh ghim có hạt giống riêng cố định."""
     key = config.get("natureScene", "auto")
     if key in GALLERY:
         return key, 7 + tuple(GALLERY).index(key)
+    if shuffled(config):
+        order = config.get("natureOrder", "").split(",")
+        index = config.get("natureOffset", 0)
+        if 0 <= index < len(order) and order[index] in VISTAS:
+            return order[index], index
+        playlist = rotation(config)
+        return playlist[index % len(playlist)], index
     epoch = config.get("natureEpoch", 0)
     cycle, _, _ = schedule(max(0, now-epoch), config["natureMinutes"], config.get("natureOffset", 0))
     playlist = rotation(config)
