@@ -28,13 +28,13 @@ Chạy lại `install` để cập nhật; `config.json` đã chỉnh được g
 
 Mở **X-DevQueu - Vistas 4K** từ Start hoặc nhấp phải thanh CPU/RAM và chọn **Mở thư viện 4K**. Trình cài dùng WPF và trình biên dịch .NET Framework 4 của Windows 64 bit. Đóng thư viện trước khi cập nhật.
 
-- 48 ảnh gốc đủ lớn để cắt thành 3840 × 2400. Tìm kiếm có hoặc không có dấu. Bấm trái tim để lưu vào **Yêu thích**. **Xem động** dựng thử ở 3840 × 2400 mà vẫn giữ nền hiện tại.
-- **Ghim cảnh** giữ một cảnh. **Luân phiên** dùng nhóm cảnh hiện ra sau khi lọc, bắt đầu từ cảnh đang chọn. Mở **Tất cả** và chọn **Mỗi 5 phút** để chạy trọn bộ 4K trong bốn giờ. Đổi bộ lọc sau đó không thay đổi danh sách đang chạy cho đến khi bạn áp dụng lại.
-- Trong **Cảnh nền** trên taskbar, duyệt sáu trang ảnh hoặc dùng **Bộ cảnh cổ điển** cho ba cảnh hồ OpenGL và sáu cảnh minh họa. Bấm mũi tên cạnh tên cảnh để chuyển nhanh.
+- **152 ảnh 4K** thuộc 23 chủ đề, từ núi rừng, động vật và vũ trụ đến thành phố, âm nhạc và ẩm thực. Cả 152 ảnh đều dùng được ở chế độ tĩnh với độ phân giải 3840 × 2400. Trong đó có 48 cảnh hỗ trợ hiệu ứng động. Tìm kiếm có hoặc không có dấu và bấm trái tim để lưu vào **Yêu thích**.
+- **Ghim cảnh** giữ một ảnh. Để trộn cả bộ, mở **Tất cả**, chọn thời lượng **3 phút** trong menu đồng hồ rồi bật **Ngẫu nhiên**. Mỗi ảnh hiện một lần trong một vòng 7 giờ 36 phút. Tiến độ được lưu khi khởi động lại. Bạn cũng có thể lọc theo chủ đề rồi áp dụng lịch cho nhóm đang xem.
+- Trong **Cảnh nền** trên taskbar, duyệt 19 trang ảnh hoặc dùng **Bộ cảnh cổ điển** cho ba cảnh hồ OpenGL và sáu cảnh minh họa. Bấm mũi tên cạnh tên cảnh để chuyển nhanh.
 - Chọn **Tắt**, **Tĩnh** hoặc **Động** cho từng lớp. Taskbar và desktop dùng chung lịch. Tắt Desktop để hiện lại hình nền Windows. Bản cài mới mặc định tắt Desktop.
 - Độ phủ taskbar điều chỉnh độ đậm. Ưu tiên biểu tượng giữ biểu tượng ở phía trước. Trên máy có OpenGL 3.3, các hiệu ứng và mô hình 3D chạy trực tiếp trên ảnh chụp. 18 ảnh có chuyển động cho chính các con vật trong ảnh, gồm chớp mắt, nhịp thở, chuyển động tai, cánh và vây. Động tác được mô phỏng từ một góc chụp. Cá nhỏ ở xa chuyển động theo đàn. Khi thiếu OpenGL, bộ 4K dùng ảnh tĩnh.
 
-[Nguồn ảnh và giấy phép](devqueue/vistas/CREDITS.md) · Xem [cách đọc số liệu và các giới hạn](docs/specs/taskbar-widget.md).
+[Nguồn và giấy phép của 152 ảnh](devqueue/vistas/CREDITS.md) · [48 liên kết Pexels để tham khảo](docs/anh-pexels.md) · Xem [cách đọc số liệu và các giới hạn](docs/specs/taskbar-widget.md).
 
 ## Phát triển
 
