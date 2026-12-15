@@ -34,7 +34,10 @@ CLASSICS = {"alpine": "Hoàng hôn", "dawn": "Ban mai", "moon": "Trăng xanh", *
 
 def read_vistas(folder: Path) -> dict:
     try:
-        rows = json.loads((folder / "catalog.json").read_text(encoding="utf-8"))
+        path = folder / "stills.json"
+        if not path.is_file():
+            path = folder / "catalog.json"
+        rows = json.loads(path.read_text(encoding="utf-8"))
         return {row["id"]: row["title"] for row in rows}
     except (OSError, ValueError, KeyError, TypeError):
         return {}

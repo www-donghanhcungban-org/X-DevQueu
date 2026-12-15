@@ -210,7 +210,17 @@ class Wallpaper:  # pragma: no cover - Explorer và GDI+ trên Windows
             self.last = now
             return .42
         photo = name in n.VISTAS
-        if photo or name in n.LAKES:
+        if photo and config["desktopStill"]:
+            from widget_vistas import draw_still
+            if self.lake:
+                self.lake.close()
+                self.lake = None
+            if self.stage:
+                self.stage.close()
+                self.surface.close()
+                self.surface = self.stage = None
+            draw_still(self.gp, self.pixels, *self.rect, name)
+        elif photo or name in n.LAKES:
             if self.lake and self.is_photo != photo:
                 self.lake.close()
                 self.lake = None

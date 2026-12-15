@@ -79,6 +79,28 @@ class Vistas(unittest.TestCase):
         self.assertLess(f.jump("lagoon", 0, .84).x, f.jump("lagoon", 0).x)
         self.assertNotEqual(list(f.actors("reef", 1)), list(f.actors("reef", 2)))
 
+    def test_personal_still_collection_preserves_playlist_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            library = Path(tmp)
+            base = [{"id": "turtle", "title": "Rùa"}]
+            (library/"catalog.json").write_text(json.dumps(base), encoding="utf-8")
+            self.assertEqual(nature.read_vistas(library), {"turtle": "Rùa"})
+            extra = [{"id": "neon", "title": "Phố đêm"}, *base]
+            (library/"stills.json").write_text(json.dumps(extra), encoding="utf-8")
+            self.assertEqual(list(nature.read_vistas(library)), ["neon", "turtle"])
+
+    @unittest.skipUnless(sys.platform == "win32", "cần GDI+")
+    def test_still_draws_directly_without_an_opengl_context(self):
+        gp, token = nature.gdiplus(), ctypes.c_size_t()
+        self.assertEqual(gp.GdiplusStartup(ctypes.byref(token), (ctypes.c_uint32*6)(1), None), 0)
+        self.addCleanup(gp.GdiplusShutdown, token.value)
+        pixels = (ctypes.c_ubyte*(640*400*4))()
+        v.draw_still(gp, pixels, 640, 400, "turtle")
+        original = bytes(pixels)
+        self.assertTrue(any(original))
+        v.draw_still(gp, pixels, 640, 400, "moraine")
+        self.assertNotEqual(original, bytes(pixels))
+
     def test_crop_and_transition(self):
         self.assertEqual(v.view_rect(3840, 2400, .2), (0., 0., 1., 1.))
         for w, h in [(3840, 120), (2160, 3840), (3840, 2160), (2560, 1600)]:

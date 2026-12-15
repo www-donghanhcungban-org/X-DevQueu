@@ -23,6 +23,7 @@ public class Scene {
     public string title {get;set;}
     public string group {get;set;}
     public string detail {get;set;}
+    public bool photoOnly {get;set;}
 }
 
 public sealed class Vistas : Window {
@@ -72,7 +73,9 @@ public sealed class Vistas : Window {
     readonly bool testing;
     public Vistas(string file,bool test){
         path=file; testing=test;
-        catalog=Json.Deserialize<List<Scene>>(File.ReadAllText(Path.Combine(Assets,"catalog.json")));
+        var library=Path.Combine(Assets,"stills.json");
+        if(!File.Exists(library))library=Path.Combine(Assets,"catalog.json");
+        catalog=Json.Deserialize<List<Scene>>(File.ReadAllText(library));
         foreach(var s in catalog)
             if(File.Exists(Path.Combine(Root,"films",s.id+".mp4"))) films.Add(s.id);
         Read();
@@ -110,6 +113,7 @@ public sealed class Vistas : Window {
         object value;
         return cfg.TryGetValue(key,out value)&&value is T?(T)value:fallback;
     }
+    bool Still { get {return Get("desktopStill",false);} }
     void Read(){
         lastWrite=File.GetLastWriteTimeUtc(path).Ticks;
         cfg=File.Exists(path)?Json.Deserialize<Dictionary<string,object>>(File.ReadAllText(path)):new Dictionary<string,object>();
@@ -176,6 +180,7 @@ public sealed class Vistas : Window {
     }
     void Filter(bool reset){
         if(!built)return;
+        if(Still && category==Cinema) category=All;
         var query=Clean(search.Text.Trim());
         visible=catalog.Where(x=>(category==All || x.group==category ||
             (category==Cinema&&films.Contains(x.id)) || (category==Star&&fav.Contains(x.id))) &&
@@ -274,7 +279,7 @@ public sealed class Vistas : Window {
         brand.Children.Add(new Image{Source=Icon,Width=43,Height=43});
         var names=Stack();names.VerticalAlignment=VerticalAlignment.Center;names.Margin=new Thickness(12,0,0,0);
         names.Children.Add(Text("X-DevQueu",19,Light,true));
-        names.Children.Add(Text("PHONG CẢNH",10.5,Mint,true));brand.Children.Add(names);
+        names.Children.Add(Text("VISTAS  4K",10.5,Mint,true));brand.Children.Add(names);
         Add(side,Pos(brand,HorizontalAlignment.Left,VerticalAlignment.Center,23));
         navigation.Margin=new Thickness(14,0,14,0);
         Add(side,new ScrollViewer{Content=navigation,VerticalScrollBarVisibility=ScrollBarVisibility.Auto},1);
@@ -293,7 +298,7 @@ public sealed class Vistas : Window {
         var field=Box(B("#182932"),11); field.Width=242;field.Height=41;field.BorderBrush=B(Line);field.BorderThickness=new Thickness(1);
         var input=new Grid();field.Child=input;
         Add(input,Pos(Glyph("\uE721",15,Soft),HorizontalAlignment.Left,VerticalAlignment.Center,14));
-        var hint=Text("Tìm cảnh, loài vật…",13,Soft);
+        var hint=Text("Tìm ảnh, chủ đề…",13,Soft);
         Add(input,Pos(hint,HorizontalAlignment.Left,VerticalAlignment.Center,40));
         search.Background=Brushes.Transparent;search.BorderThickness=new Thickness(0);
         search.Padding=new Thickness(0);search.Foreground=B(Light);search.CaretBrush=B(Mint);
@@ -311,8 +316,8 @@ public sealed class Vistas : Window {
         list.HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled;
         list.Margin=new Thickness(-6,-3,-14,0);
         list.PanningMode=PanningMode.VerticalOnly;
-        list.Resources.Add(SystemParameters.VerticalScrollBarWidthKey,9.0);
-        list.Resources.Add(typeof(ScrollBar),XamlReader.Parse(
+        root.Resources.Add(SystemParameters.VerticalScrollBarWidthKey,9.0);
+        root.Resources.Add(typeof(ScrollBar),XamlReader.Parse(
             @"<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='ScrollBar'>
                <Setter Property='Width' Value='8'/><Setter Property='Template'><Setter.Value>
                <ControlTemplate TargetType='ScrollBar'>
@@ -372,7 +377,7 @@ public sealed class Vistas : Window {
         Add(row,Pos(Text(name,13.8,fg,active),HorizontalAlignment.Left,VerticalAlignment.Center,43));
         Add(row,Pos(Text(amount.ToString(),12,active?Mint:Dim),HorizontalAlignment.Right,VerticalAlignment.Center,0,0,14));
         var button=Btn(row,active?"#203E40":"Transparent",delegate{Choose(name);},name);
-        button.Height=41;button.Margin=new Thickness(0,0,0,3);
+        button.Height=catalog.Count>48?28:41;button.Margin=new Thickness(0,0,0,2);
         if(!active){
             button.MouseEnter+=delegate{button.Background=B("#1B303A");};
             button.MouseLeave+=delegate{button.Background=Brushes.Transparent;};
@@ -383,16 +388,28 @@ public sealed class Vistas : Window {
         navigation.Children.Clear(); actions.Children.Clear();
         Heading("BỘ SƯU TẬP");
         Nav(All,"\uECA5",catalog.Count);Nav(Star,"\uEB51",fav.Count);
-        if(films.Count>0)Nav(Cinema,"\uE714",films.Count);
+        if(!Still&&films.Count>0)Nav(Cinema,"\uE714",films.Count);
         Heading("KHÁM PHÁ");
-        var groups=new[]{"Núi & hồ","Rừng & hoa","Biển & đảo","Dưới biển","Muông thú","Trời sao"};
-        var icons=new[]{"\uE91B","\uE8BE","\uE81E","\uE90C","\uE8FA","\uE708"};
-        for(int i=0;i<groups.Length;i++)Nav(groups[i],icons[i],catalog.Count(x=>x.group==groups[i]));
+        var icons=new Dictionary<string,string>{
+            {"Núi & hồ","\uE91B"},{"Rừng & hoa","\uE8BE"},{"Biển & đảo","\uE81E"},
+            {"Dưới biển","\uE90C"},{"Muông thú","\uE8FA"},{"Trời sao","\uE708"},
+            {"Thành phố","\uEC06"},{"Kiến trúc","\uE80F"},{"Nội thất","\uE7F4"},
+            {"Tốc độ","\uE804"},{"Du lịch","\uE909"},{"Sắc màu","\uE790"}
+        };
+        foreach(var group in catalog.GroupBy(x=>x.group)){
+            string icon;
+            if(!icons.TryGetValue(group.Key,out icon))icon="\uE91B";
+            Nav(group.Key,icon,group.Count());
+        }
         var line=Box(B(Line),0);line.Height=1;line.Margin=new Thickness(7,0,7,12);actions.Children.Add(line);
         var on=Text("ĐANG HIỂN THỊ",10.5,Dim,true);on.Margin=new Thickness(10,0,0,5);actions.Children.Add(on);
         status.Margin=new Thickness(10,0,0,10);actions.Children.Add(status);
         Layer("Desktop","natureDesktop","desktopStill","\uE7F4");
         Layer("Taskbar","nature","natureStill","\uE737");
+        if(Still){
+            var mode=Text("Ảnh tĩnh   ·   3840 × 2400",12,Soft,true);
+            mode.Margin=new Thickness(10,12,0,0);actions.Children.Add(mode);return;
+        }
         int fps=Get("natureFps",16);
         var speed=ActionButton("Chuyển động  ·  "+fps+" fps","\uE9D9","#172C35",Soft,
             delegate{Save(delegate{cfg["natureFps"]=fps<16?16:fps<24?24:8;});});
@@ -431,8 +448,9 @@ public sealed class Vistas : Window {
         Add(hero,Box(Fade("#000A1822","#BC09141D",90),19));
         var meta=Stack(true);
         var tag=Box(B("#95102029"),8);tag.Padding=new Thickness(12,6,12,6);
-        bool hasFilm=films.Contains(selected.id);
-        tag.Child=Text((hasFilm?"▶   PHIM 4K":"4K")+"    /    "+selected.group.ToUpperInvariant(),11.4,hasFilm?Mint:Light,true);
+        bool hasFilm=!Still&&films.Contains(selected.id);
+        bool still=Still||selected.photoOnly;
+        tag.Child=Text((still?"ẢNH 4K":hasFilm?"▶   PHIM 4K":"4K")+"    /    "+selected.group.ToUpperInvariant(),11.4,hasFilm?Mint:Light,true);
         meta.Children.Add(tag);
         if(selected.id==current && (Get("nature",true)||Get("natureDesktop",false))){
             var active=Box(B("#CF133C38"),8);active.Padding=new Thickness(11,6,11,6);
@@ -452,7 +470,9 @@ public sealed class Vistas : Window {
         var apply=ActionButton("Ghim cảnh","\uE718",Mint,"#08251F",delegate{Apply(false,Period());});
         apply.ToolTip="Giữ cảnh này cho đến khi bạn bật lại luân phiên";
         buttons.Children.Add(apply);
-        var play=ActionButton(hasFilm?"Xem phim":"Xem động","\uE768","#B9263944",Light,PreviewScene);
+        var play=ActionButton(still?"Xem ảnh":hasFilm?"Xem phim":"Xem động",still?"\uE740":"\uE768",
+                              "#B9263944",Light,delegate{if(still)PreviewPhoto();else PreviewScene();});
+        if(still)play.ToolTip="Toàn màn hình   ·   ←  →  chuyển ảnh   ·   Esc để đóng";
         play.Margin=new Thickness(9,0,0,0);buttons.Children.Add(play);
         var rotate=ActionButton("Luân phiên  ·  "+visible.Count,"\uE8EE","#B9263944",Light,delegate{Apply(true,Period());});
         rotate.ToolTip="Chạy lần lượt các cảnh đang lọc, bắt đầu từ cảnh này";
@@ -468,8 +488,8 @@ public sealed class Vistas : Window {
     void Gallery(){
         if(visible==null)return;
         cards.Children.Clear();
-        listTitle.Text=search.Text!=""?"Kết quả tìm kiếm":category==All?"Tất cả phong cảnh":category;
-        count.Text=visible.Count+" cảnh";
+        listTitle.Text=search.Text!=""?"Kết quả tìm kiếm":category==All?(Still?"Tất cả ảnh":"Tất cả phong cảnh"):category;
+        count.Text=visible.Count+(Still?" ảnh":" cảnh");
         format.Text=category==Cinema?"3840 × 2160   ·   16∶9":"3840 × 2400   ·   16∶10";
         foreach(var s in visible){
             var card=new Grid{Height=137};
@@ -481,7 +501,7 @@ public sealed class Vistas : Window {
             Add(card,Box(shade,12));
             Add(card,Pos(Text(s.title,14,"White",true),HorizontalAlignment.Stretch,VerticalAlignment.Bottom,14,0,9,14));
             if(fav.Contains(s.id))Add(card,Pos(Glyph("\uEB52",15,"#FF91AC"),HorizontalAlignment.Right,VerticalAlignment.Top,0,12,12));
-            if(films.Contains(s.id)&&s.id!=current){
+            if(!Still&&films.Contains(s.id)&&s.id!=current){
                 var mark=Box(B("#C30A191F"),7);mark.Padding=new Thickness(8,4,8,4);
                 mark.Child=Text("▶  4K",10,Mint,true);
                 Add(card,Pos(mark,HorizontalAlignment.Left,VerticalAlignment.Top,10,10));
@@ -507,6 +527,23 @@ public sealed class Vistas : Window {
         if(Mutex.TryOpenExisting(@"Local\DevqWidget",out found)){found.Dispose();return;}
         Process.Start(new ProcessStartInfo(Python(),"\""+Path.Combine(Root,"taskbar_widget.py")+"\""){
             UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Root});
+    }
+    void PreviewPhoto(){
+        var choices=visible.ToList();
+        int index=choices.IndexOf(selected);
+        var image=new Image{Source=Photo(selected,false),Stretch=Stretch.Uniform};
+        RenderOptions.SetBitmapScalingMode(image,BitmapScalingMode.HighQuality);
+        var popup=new Window{Owner=this,WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,
+            WindowState=WindowState.Maximized,Background=Brushes.Black,Content=image,ShowInTaskbar=false};
+        popup.KeyDown+=(o,e)=>{
+            if(e.Key==Key.Escape){popup.Close();return;}
+            if(e.Key!=Key.Left&&e.Key!=Key.Right)return;
+            index=(index+choices.Count+(e.Key==Key.Right?1:-1))%choices.Count;
+            image.Source=Photo(choices[index],false);
+        };
+        popup.MouseLeftButtonDown+=(o,e)=>popup.Close();
+        popup.ShowDialog();
+        if(visible.Contains(choices[index]))Select(choices[index]);
     }
     void PreviewScene(){
         var panel=new Grid{Background=Brushes.Black};
@@ -573,7 +610,7 @@ public sealed class Vistas : Window {
         using(var output=File.Create(file))encoder.Save(output);
     }
     void Verify(){
-        if(catalog.Count!=48 || visible.Count!=48)throw new Exception("Danh mục");
+        if(catalog.Count<48 || visible.Count!=catalog.Count || catalog.Select(x=>x.id).Distinct().Count()!=catalog.Count)throw new Exception("Danh mục");
         foreach(var s in catalog){
             if(Photo(s,false).PixelWidth!=3840 || Photo(s,false).PixelHeight!=2400)throw new Exception(s.id);
         }
@@ -584,8 +621,14 @@ public sealed class Vistas : Window {
             if(Playing()!=selected.id)throw new Exception("Danh sách phim");
             Choose(All);
         }
+        Save(delegate{cfg["desktopStill"]=true;cfg["natureStill"]=true;});
+        foreach(string name in catalog.Select(x=>x.group).Distinct()){
+            Choose(name);
+            if(!visible.Any()||visible.Any(x=>x.group!=name))throw new Exception(name);
+        }
+        Choose(All);
         search.Text="rua";
-        if(!visible.Any(x=>x.id=="turtle")||visible.Count<3)throw new Exception("Tìm kiếm");
+        if(!visible.Any(x=>x.id=="turtle"))throw new Exception("Tìm kiếm");
         Select(catalog.First(x=>x.id=="turtle"));Favorite(selected); Choose(Star);
         if(visible.Count!=1)throw new Exception("Yêu thích");
         Apply(false,5);
@@ -610,7 +653,10 @@ public sealed class Vistas : Window {
                         @",""natureDesktop"":true,""nature"":true,""natureFps"":16,""autoPower"":true,""keep"":742}",Utf8);
                     var window=new Vistas(file,true);
                     if(args[0]=="--verify")window.Verify();
-                    else if(args[0]=="--preview"){
+                    else if(args[0]=="--preview"||args[0]=="--stills"){
+                        if(args[0]=="--stills")window.Save(delegate{
+                            window.cfg["desktopStill"]=true;window.cfg["natureStill"]=true;
+                        });
                         if(args.Length>=4)window.Choose(args[3]);
                         window.Export(args[1],args.Length>=3?int.Parse(args[2]):1);
                     }

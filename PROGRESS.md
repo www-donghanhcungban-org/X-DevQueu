@@ -3,7 +3,7 @@
 ## Ô CPU/RAM
 
 - Dải ghép, AC nhanh, DC cân bằng, US mặc định. Chưa bấm thử ENG ở 250%.
-- Đã cài 20 phim 4K riêng trong DevqWidget/films, giữ ảnh gốc. Đã kiểm cả desktop và dải, 30 test Windows đạt. Giữ phim ngoài Git.
+- Đã cài 80 ảnh tĩnh 3840 × 2400, 12 nhóm, 5 phút/ảnh. Video tắt, taskbar xanh đen. Bộ bổ sung ở DevqWidget/vistas/stills.json. Đã thử đủ 80 ảnh.
 
 ## Làm đẹp widget taskbar
 

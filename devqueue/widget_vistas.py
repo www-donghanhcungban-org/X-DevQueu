@@ -98,6 +98,7 @@ def raster(gp, name, width, height, rect):  # pragma: no cover - GDI+ trên Wind
         try:
             if gp.GdipGetImageGraphicsContext(target, c.byref(graphics)):
                 raise OSError("Không tạo được bề mặt vẽ")
+            gp.GdipSetInterpolationMode(graphics, 7)  # HighQualityBicubic
             source = [round(x*n) for x, n in zip(rect, (3840, 2400, 3840, 2400))]
             if gp.GdipDrawImageRectRectI(graphics, image, 0, 0, width, height, *source, 2, None, None, None):
                 raise OSError("Không vẽ được cảnh " + name)
@@ -106,6 +107,13 @@ def raster(gp, name, width, height, rect):  # pragma: no cover - GDI+ trên Wind
                 gp.GdipDeleteGraphics(graphics)
             gp.GdipDisposeImage(target)
     return pixels
+
+
+def draw_still(gp, pixels, width, height, name):  # pragma: no cover - GDI+ trên Windows
+    """Chỉ giải mã một lần khi đổi ảnh. Vẽ vào DIB đúng kích thước màn hình."""
+    area = view_rect(width, height, .5)
+    data = raster(gp, name, width, height, area)
+    c.memmove(pixels, data, len(data))
 
 
 class Landscape(Renderer):  # pragma: no cover - OpenGL trên Windows
@@ -362,7 +370,7 @@ class Landscape(Renderer):  # pragma: no cover - OpenGL trên Windows
         self.ActiveTexture(0x84C0)
         self.gl.glBindTexture(0x0DE1, self.picture)
         self.gl.glTexSubImage2D(0x0DE1, 0, 0, 0, 3840, 2400, 0x80E1, 0x1401, image)
-        style, focus, x, y = PROFILES[name]
+        style, focus, x, y = PROFILES.get(name, (0, .5, .5, .5))
         left, top, sx, sy = view_rect(self.width, self.height, focus)
         self.Uniform1i(self.GetUniformLocation(self.active, b"style"), style)
         for key, a, b in ((b"origin", left, top), (b"span", sx, sy), (b"source", x, y)):
@@ -386,7 +394,7 @@ class Landscape(Renderer):  # pragma: no cover - OpenGL trên Windows
         movie = not changed and self.video(seconds)
         alpha = 1. if self.start is None else fade_amount((seconds-self.start)*FADE/self.transition)
         self.Uniform1f(self.fade, alpha)
-        original = not animate or self.clip or (name in motion.SCENES and not self.can_pose)
+        original = not animate or name not in PROFILES or self.clip or (name in motion.SCENES and not self.can_pose)
         self.Uniform1i(self.mode, 2 if movie else 1 if original else 0)
         if original:
             self.present(seconds, pixels)
@@ -433,7 +441,7 @@ class Vista:  # pragma: no cover - Windows
             except OSError:
                 self.close()
         if self.name != name:
-            rect = view_rect(self.width, self.height, PROFILES[name][1])
+            rect = view_rect(self.width, self.height, PROFILES.get(name, (0, .5))[1])
             self.cached = raster(self.gp, name, self.width, self.height, rect)
             self.name = name
         c.memmove(pixels, self.cached, len(self.cached))
